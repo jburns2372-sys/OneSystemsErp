@@ -6,7 +6,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { applyProjectRlsSessionVars } from '@/lib/uboq/project-ownership';
 import {
   buildCanonicalContractIdentityKey,
-  evaluateProjectCreationIdentity,
+  scanAllProjectsForIdentityCheck,
 } from '@/lib/uboq/document-ownership-guard';
 
 export type ProjectCreateResult =
@@ -63,6 +63,14 @@ function isUniqueConstraintViolation(err: unknown): boolean {
   return msg.includes('23505') || msg.includes('duplicate key value violates unique constraint');
 }
 
+class DuplicateContractIdentityAbortError extends Error {
+  readonly result: ProjectCreateResult;
+  constructor(result: ProjectCreateResult) {
+    super('PROJECT_ALREADY_EXISTS');
+    this.result = result;
+  }
+}
+
 export async function createProjectProfile(formData: FormData): Promise<ProjectCreateResult> {
   const actor = await verifyOperationalSession();
   if (!actor) return { error: 'Please sign in again.' };
@@ -110,67 +118,39 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
     contractNumber: contractNumber || null,
   });
 
-  // Phase 2 & 3: Project identity uniqueness check (similar names warn, confirmed duplicate contracts hard-block).
-  if (typeof prisma.project?.findMany === 'function') {
-    const existingProjects = await prisma.project.findMany({
-      select: {
-        id: true,
-        name: true,
-        projectCategory: true,
-        client: true,
-        contractNumber: true,
-        contractAmount: true,
-        boqLocked: true,
-        managerId: true,
-        userAssignments: {
-          where: { userId: actor.userId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
-          select: { id: true },
-          take: 1,
-        },
-      },
-      take: 500,
-    });
-
-    const isGlobalReader = ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE', 'PRESIDENT', 'VP_OPERATIONS'].includes(
-      actor.role.toUpperCase()
-    );
-    const decision = evaluateProjectCreationIdentity(
-      { name, sector, client: client || null, contractNumber: contractNumber || null },
-      existingProjects.map((p) => ({
-        id: p.id,
-        name: p.name,
-        projectCategory: p.projectCategory,
-        client: p.client,
-        contractNumber: p.contractNumber,
-        contractAmount: p.contractAmount,
-        boqLocked: p.boqLocked,
-        actorCanAccess: isGlobalReader || p.managerId === actor.userId || p.userAssignments.length > 0,
-      }))
-    );
-
-    if (decision.decision === 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT') {
-      return {
-        error: decision.message,
-        code: 'PROJECT_ALREADY_EXISTS',
-        existingProjectId: decision.existingProjectId,
-        canOpenExistingProject: decision.canOpenExistingProject,
-      };
-    }
-
-    if (decision.decision === 'WARN_SIMILAR_NAME' && !confirmSimilarName) {
-      return {
-        warning: decision.message,
-        code: 'POSSIBLE_EXISTING_PROJECT',
-        similarProjectCount: decision.similarProjectCount,
-      };
-    }
-  }
-
   // Creating the project never writes BOQ, contract-authority, tax, or cost baselines.
   // Sector is captured here; a tax profile must be explicitly selected at BOQ intake.
   const projectId = submissionToken.length >= 16
     ? deriveServerBoundProjectId(actor.userId, submissionToken)
     : randomUUID();
+
+  // Phase 2 & 3 (Requirement 1A/1E/1F): Complete project identity scan (zero take:500 truncation).
+  const preCheck = await scanAllProjectsForIdentityCheck(prisma, {
+    actorUserId: actor.userId,
+    actorRole: actor.role,
+    incoming: { name, sector, client: client || null, contractNumber: contractNumber || null },
+    // Pre-tx check does not hold signed RLS context yet; in-tx check below executes with signed RLS + advisory lock.
+  });
+  if (!preCheck.scanComplete) {
+    return {
+      error: 'Unable to complete project uniqueness verification across all existing projects. Please retry.',
+    };
+  }
+  if (preCheck.decision.decision === 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT') {
+    return {
+      error: preCheck.decision.message,
+      code: 'PROJECT_ALREADY_EXISTS',
+      existingProjectId: preCheck.decision.existingProjectId,
+      canOpenExistingProject: preCheck.decision.canOpenExistingProject,
+    };
+  }
+  if (preCheck.decision.decision === 'WARN_SIMILAR_NAME' && !confirmSimilarName) {
+    return {
+      warning: preCheck.decision.message,
+      code: 'POSSIBLE_EXISTING_PROJECT',
+      similarProjectCount: preCheck.decision.similarProjectCount,
+    };
+  }
 
   const work = (async (): Promise<ProjectCreateResult> => {
     try {
@@ -178,9 +158,31 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
         await applyProjectRlsSessionVars(tx, {
           projectId, userId: actor.userId, sessionVersion: actor.sessionVersion,
         });
-        // Phase 3 Case E: Transaction-scoped advisory lock serializes concurrent creations of the same verified contract identity.
-        if (canonicalContractKey && typeof tx.$executeRaw === 'function') {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${canonicalContractKey}))`;
+        // Phase 3 Case E (Requirement 1B): Acquire PostgreSQL transaction-scoped advisory lock
+        // AND recheck authoritative project identity INSIDE THE SAME TRANSACTION before inserting.
+        if (canonicalContractKey) {
+          if (typeof tx.$executeRaw === 'function') {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${canonicalContractKey}))`;
+          }
+          const inTxCheck = await scanAllProjectsForIdentityCheck(tx, {
+            actorUserId: actor.userId,
+            actorRole: actor.role,
+            incoming: { name, sector, client: client || null, contractNumber: contractNumber || null },
+            rlsScopeProjectId: projectId,
+          });
+          if (!inTxCheck.scanComplete) {
+            throw new DuplicateContractIdentityAbortError({
+              error: 'Unable to complete transactional project uniqueness verification. Please retry.',
+            });
+          }
+          if (inTxCheck.decision.decision === 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT') {
+            throw new DuplicateContractIdentityAbortError({
+              error: inTxCheck.decision.message,
+              code: 'PROJECT_ALREADY_EXISTS',
+              existingProjectId: inTxCheck.decision.existingProjectId,
+              canOpenExistingProject: inTxCheck.decision.canOpenExistingProject,
+            });
+          }
         }
         // The bounded command rechecks the DB actor/session/RBAC and creates only
         // this new project + its creator. Runtime PUA write privileges stay denied.
@@ -191,6 +193,9 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
       // No approval, sample project, or synthetic BOQ is created.
       return { projectId };
     } catch (err) {
+      if (err instanceof DuplicateContractIdentityAbortError) {
+        return err.result;
+      }
       // Durable cross-instance idempotency: if another serverless instance already committed
       // this exact server-derived projectId for the same authenticated creator, replay it
       // ONLY after verifying this actor owns an active creator assignment on that project.

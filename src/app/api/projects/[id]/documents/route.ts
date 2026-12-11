@@ -17,9 +17,8 @@ import {
 } from '@/lib/uboq/project-relevance';
 import {
   computeCanonicalDocumentFingerprint,
-  evaluateCrossProjectDocumentOwnership,
+  scanAndEvaluateCrossProjectDocumentOwnership,
   type CanonicalDocumentFingerprint,
-  type ExistingDocumentOwnershipRecord,
 } from '@/lib/uboq/document-ownership-guard';
 import { resolveUboqVaultStorageProvider } from '@/lib/uboq/storage/vault-storage';
 import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
@@ -140,7 +139,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
               projectRelevance = classifyDocumentProjectRelevance(selectedIdentity, wbSignals);
               fieldRelevance = classifyExtractedFieldRelevance({ workbookSignals: wbSignals });
               extractionVerified = true;
+              let boqVerification = null;
+              try {
+                const fullExtracted = await extractUniversalDocumentPackage(file.name, buffer, {
+                  declaredMimeType: file.type,
+                });
+                boqVerification = fullExtracted?.awardedBoqVerification ?? null;
+              } catch {
+                boqVerification = null;
+              }
               incomingFingerprint = computeCanonicalDocumentFingerprint({
+                boqVerification,
                 workbookSignals: wbSignals,
                 extractionVerified: true,
               });
@@ -202,60 +211,32 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
             incomingFingerprint = computeCanonicalDocumentFingerprint({ extractionVerified: false });
           }
 
-          // Shared Cross-Project Approved-Document Ownership Guard (NEVER overridable by confirmProjectAssociation!)
-          if (typeof prisma.uboqSourceDocument?.findMany === 'function' && scan.sha256Hash && incomingFingerprint) {
-            const crossDocs = await prisma.uboqSourceDocument.findMany({
-              where: { projectId: { not: projectId } },
-              select: {
-                id: true,
-                projectId: true,
-                sha256Hash: true,
-                documentRole: true,
-                metadataJson: true,
-                project: {
-                  select: {
-                    contractNumber: true,
-                    contractAmount: true,
-                    boqLocked: true,
-                    managerId: true,
-                  },
-                },
-              },
-              take: 200,
-            });
-            const isGlobalReader = ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE', 'PRESIDENT', 'VP_OPERATIONS'].includes(
-              actor.role.toUpperCase()
-            );
-            const existingOwnership: ExistingDocumentOwnershipRecord[] = crossDocs
-              .filter((cd) => cd && typeof cd.projectId === 'string' && cd.projectId !== projectId)
-              .map((cd) => {
-                const m = cd.metadataJson && typeof cd.metadataJson === 'object' ? (cd.metadataJson as Record<string, unknown>) : null;
-                const fp = m?.documentOwnership && typeof m.documentOwnership === 'object'
-                  ? (m.documentOwnership as Partial<CanonicalDocumentFingerprint>)
-                  : null;
-                const projObj = cd.project as { contractNumber?: string | null; contractAmount?: number | null; boqLocked?: boolean | null; managerId?: string | null } | undefined;
-                const isApproved = Boolean(
-                  projObj?.boqLocked ||
-                  (typeof projObj?.contractAmount === 'number' && projObj.contractAmount > 0)
-                );
-                return {
-                  documentId: cd.id,
-                  projectId: cd.projectId,
-                  sha256Hash: cd.sha256Hash,
-                  documentRole: cd.documentRole,
-                  isProjectApprovedOrVerified: isApproved,
-                  actorCanAccessOwningProject: isGlobalReader || projObj?.managerId === actor.userId,
-                  projectContractRefs: projObj?.contractNumber ? [projObj.contractNumber] : [],
-                  fingerprint: fp,
-                };
-              });
-
-            const ownershipDecision = evaluateCrossProjectDocumentOwnership({
+          // Shared Cross-Project Approved-Document Ownership Guard (Req 1A/1D/1E/1F — complete scan, NEVER overridable!)
+          if (scan.sha256Hash && incomingFingerprint) {
+            const { decision: ownershipDecision } = await scanAndEvaluateCrossProjectDocumentOwnership(prisma, {
               selectedProjectId: projectId,
+              actorUserId: actor.userId,
+              actorRole: actor.role,
               incomingSha256: scan.sha256Hash,
               incomingRole: documentRole,
               incomingFingerprint,
-              existingDocuments: existingOwnership,
+              deriveLegacyFromVault: async (legacyDoc) => {
+                const verified = await vault.getAndVerify({
+                  storageUri: legacyDoc.storageUri,
+                  expectedProjectId: legacyDoc.projectId,
+                  expectedSha256Hash: legacyDoc.sha256Hash,
+                });
+                const legacyExtracted = await extractUniversalDocumentPackage(
+                  legacyDoc.fileName || 'legacy-source',
+                  verified.buffer
+                );
+                return computeCanonicalDocumentFingerprint({
+                  boqVerification: legacyExtracted.awardedBoqVerification ?? null,
+                  contractExtraction: legacyExtracted.contractExtraction ?? null,
+                  extractedText: (legacyExtracted.extractedTextPages ?? []).map((p) => p.text).join('\n') || null,
+                  extractionVerified: true,
+                });
+              },
             });
 
             if (

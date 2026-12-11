@@ -10,9 +10,20 @@
  *    column-reordered, converted between PDF/JPEG/XLSX, or rescanned).
  *  - Confirmed cross-project duplicates = HARD BLOCK (HTTP 422), NEVER overridable by
  *    confirmProjectAssociation or allowDuplicateNewRevision.
- *  - Uncertain similarity / provisional conflict / failed OCR = HOLD (HTTP 409).
+ *  - Uncertain similarity / provisional conflict / failed OCR / unverifiable legacy doc = HOLD (HTTP 409).
  *  - Generic blank templates / standard forms with no project-specific contract data = ALLOW.
  *  - Privacy-safe: never expose confidential project metadata to unauthorized users.
+ *
+ * Hardening Guarantees (PR #32 Integrity Closeout):
+ *  - Complete scans: zero silent take:500 or take:200 truncation; uses indexed/RPC lookup
+ *    or full cursor pagination, failing closed if a scan cannot complete.
+ *  - Authoritative approval checks: derives approval from real governance records
+ *    (APPROVED UboqOperationalSnapshot / APPROVED UboqContractAuthority / locked AwardedBOQItem),
+ *    never from bare unverified proxy numbers alone.
+ *  - Legacy read-only derivation: existing source documents lacking stored documentOwnership
+ *    metadata derive fingerprints read-only from persisted candidates / contractExtraction /
+ *    immutable vault binaries, failing closed (HTTP 409) if an approved legacy document cannot
+ *    be verified rather than falsely treating it as unique.
  */
 
 import crypto from 'node:crypto';
@@ -44,6 +55,14 @@ const STOP_WORDS = new Set([
   'project', 'contract', 'works', 'work', 'construction', 'building', 'site',
   'phase', 'boq', 'bill', 'quantities', 'awarded', 'inc', 'corp', 'corporation',
   'company', 'co', 'ltd', 'philippines',
+]);
+
+export const GLOBAL_TENANT_READER_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'EXECUTIVE',
+  'PRESIDENT',
+  'VP_OPERATIONS',
 ]);
 
 export function normalizeContractToken(raw: string | null | undefined): string {
@@ -86,6 +105,65 @@ function nameOverlapRatio(a: string | null | undefined, b: string | null | undef
   return shared / Math.min(wa.size, wb.size);
 }
 
+// ---------------------------------------------------------------------------
+// Authoritative Project & Document Approval Status (Requirement 1F)
+// ---------------------------------------------------------------------------
+
+export interface ProjectApprovalEvidence {
+  readonly approvedSnapshotCount?: number;
+  readonly approvedContractAuthorityCount?: number;
+  readonly awardedBoqItemCount?: number;
+  readonly boqLocked?: boolean | null;
+  readonly contractAmount?: number | null;
+  /** Explicit pre-verified flag (used by DB RPC outputs and pure unit tests) */
+  readonly hasApprovedBaseline?: boolean;
+}
+
+/**
+ * Determines whether a project has authoritative approved/verified contract or BOQ ownership.
+ * Never relies solely on a bare unverified numeric contractAmount proxy when no approved snapshot,
+ * approved contract authority, locked BOQ, or persisted AwardedBOQItem baseline exists.
+ */
+export function resolveAuthoritativeProjectApprovalState(ev: ProjectApprovalEvidence): boolean {
+  if (ev.hasApprovedBaseline === true) return true;
+  if ((ev.approvedSnapshotCount ?? 0) > 0) return true;
+  if ((ev.approvedContractAuthorityCount ?? 0) > 0) return true;
+  const hasLockedBoqEvidence =
+    Boolean(ev.boqLocked) &&
+    ((ev.awardedBoqItemCount ?? 0) > 0 || (typeof ev.contractAmount === 'number' && ev.contractAmount > 0));
+  if (hasLockedBoqEvidence) return true;
+  // Legacy July Production projects with populated AwardedBOQItem baseline + positive contract amount
+  if ((ev.awardedBoqItemCount ?? 0) > 0 && typeof ev.contractAmount === 'number' && ev.contractAmount > 0) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Determines whether a persisted UboqSourceDocument represents authoritative active evidence
+ * (as opposed to an unverified hold, pending confirmation, or superseded draft).
+ */
+export function isAuthoritativeOwnedDocument(
+  metadataJson: unknown,
+  linkedToApprovedSnapshot = false
+): boolean {
+  if (linkedToApprovedSnapshot) return true;
+  if (!metadataJson || typeof metadataJson !== 'object') return true;
+  const m = metadataJson as Record<string, unknown>;
+  const reviewState = String(m.reviewState ?? '').toUpperCase();
+  if (
+    reviewState === 'PENDING_PROJECT_RELEVANCE_CONFIRMATION' ||
+    reviewState === 'UNVERIFIED_EXTRACTION_HOLD' ||
+    reviewState === 'REJECTED' ||
+    reviewState === 'SUPERSEDED'
+  ) {
+    return false;
+  }
+  if (m.operationalProcessingHeld === true) return false;
+  if (m.superseded === true || String(m.status ?? '').toUpperCase() === 'SUPERSEDED') return false;
+  return true;
+}
+
 /**
  * Computes a deterministic canonical contract identity key when a meaningful contract reference
  * and contracting entity/sector exist. Returns null for provisional projects without verified refs.
@@ -110,6 +188,9 @@ export interface ExistingProjectIdentityRecord {
   readonly contractNumber?: string | null;
   readonly contractAmount?: number | null;
   readonly boqLocked?: boolean | null;
+  readonly approvedSnapshotCount?: number;
+  readonly approvedContractAuthorityCount?: number;
+  readonly awardedBoqItemCount?: number;
   readonly hasApprovedBaseline?: boolean;
   readonly actorCanAccess?: boolean;
 }
@@ -174,13 +255,25 @@ export function evaluateProjectCreationIdentity(
         !existingClient ||
         incomingClient === existingClient ||
         nameOverlapRatio(incomingClient, existingClient) >= 0.6;
-      const isAuthoritativeExisting =
-        Boolean(proj.hasApprovedBaseline) ||
-        Boolean(proj.boqLocked) ||
-        (typeof proj.contractAmount === 'number' && proj.contractAmount > 0) ||
-        Boolean(existingRef && existingClient && incomingClient && existingClient === incomingClient);
+      const hasApprovedState = resolveAuthoritativeProjectApprovalState({
+        approvedSnapshotCount: proj.approvedSnapshotCount,
+        approvedContractAuthorityCount: proj.approvedContractAuthorityCount,
+        awardedBoqItemCount: proj.awardedBoqItemCount,
+        boqLocked: proj.boqLocked,
+        contractAmount: proj.contractAmount,
+        hasApprovedBaseline: proj.hasApprovedBaseline,
+      });
+      const exactVerifiedContractIdentity = Boolean(
+        existingRef &&
+          existingClient &&
+          incomingClient &&
+          (existingClient === incomingClient || nameOverlapRatio(incomingClient, existingClient) >= 0.6) &&
+          (!proj.projectCategory ||
+            !incoming.sector ||
+            proj.projectCategory.toUpperCase() === incoming.sector.toUpperCase())
+      );
 
-      if (clientCompatible && isAuthoritativeExisting) {
+      if (clientCompatible && (hasApprovedState || exactVerifiedContractIdentity)) {
         const canAccess = Boolean(proj.actorCanAccess);
         return {
           decision: 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT',
@@ -242,7 +335,7 @@ export function evaluateProjectCreationIdentity(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 6 — Deterministic Canonical Content Fingerprinting
+// Phase 6 — Deterministic Canonical Content Fingerprinting & Legacy Derivation
 // ---------------------------------------------------------------------------
 
 export interface CanonicalDocumentFingerprint {
@@ -255,6 +348,71 @@ export interface CanonicalDocumentFingerprint {
   readonly recalculatedTotal: number | null;
   readonly isGenericTemplate: boolean;
   readonly substantiveSignalsCount: number;
+}
+
+export interface CanonicalBoqLineTupleInput {
+  readonly itemCode?: string | null;
+  readonly description?: string | null;
+  readonly unit?: string | null;
+  readonly quantity?: number | null;
+  readonly unitPrice?: number | null;
+  readonly lineAmount?: number | null;
+  readonly recalculatedAmount?: number | null;
+}
+
+/**
+ * Single deterministic BOQ structure hash builder shared by fresh extraction
+ * AND read-only legacy derivation from persisted UboqExtractionCandidate rows.
+ */
+export function computeBoqStructureHashFromLines(
+  pricedPayItems: ReadonlyArray<CanonicalBoqLineTupleInput>,
+  explicitTotal?: number | null
+): { boqStructureHash: string | null; payItemCount: number; recalculatedTotal: number | null } {
+  const validItems = pricedPayItems.filter((r) => {
+    const amt = r.recalculatedAmount ?? r.lineAmount ?? null;
+    const qty = r.quantity ?? null;
+    const rate = r.unitPrice ?? null;
+    return (
+      (amt !== null && Number.isFinite(amt) && amt > 0) ||
+      (qty !== null && Number.isFinite(qty) && qty > 0 && rate !== null && Number.isFinite(rate) && rate > 0)
+    );
+  });
+
+  const payItemCount = validItems.length;
+  const computedSum = validItems.reduce((acc, r) => {
+    const amt =
+      r.recalculatedAmount ??
+      r.lineAmount ??
+      ((r.quantity ?? 0) * (r.unitPrice ?? 0));
+    return acc + (Number.isFinite(amt) ? amt : 0);
+  }, 0);
+  const recalculatedTotal =
+    typeof explicitTotal === 'number' && Number.isFinite(explicitTotal) && explicitTotal > 0
+      ? explicitTotal
+      : computedSum > 0
+        ? Number(computedSum.toFixed(2))
+        : null;
+
+  if (validItems.length < 2 || recalculatedTotal === null || recalculatedTotal <= 0) {
+    return { boqStructureHash: null, payItemCount, recalculatedTotal };
+  }
+
+  const canonicalTuples = validItems
+    .map((r) => {
+      const code = normalizeContractToken(r.itemCode);
+      const desc = normalizeEntityName(r.description);
+      const unit = normalizeEntityName(r.unit);
+      const qty = typeof r.quantity === 'number' && Number.isFinite(r.quantity) ? Number(r.quantity.toFixed(4)) : 0;
+      const amt = r.recalculatedAmount ?? r.lineAmount ?? (qty * (r.unitPrice ?? 0));
+      const cleanAmt = Number.isFinite(amt) ? Number(amt.toFixed(2)) : 0;
+      const effRate = qty > 0 ? Number((cleanAmt / qty).toFixed(2)) : Number((r.unitPrice ?? 0).toFixed(2));
+      return `${code}|${desc}|${unit}|${qty}|${effRate}|${cleanAmt}`;
+    })
+    .sort();
+
+  const payload = `BOQ_V1|N=${canonicalTuples.length}|TOT=${recalculatedTotal.toFixed(2)}|${canonicalTuples.join('\n')}`;
+  const boqStructureHash = crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+  return { boqStructureHash, payItemCount, recalculatedTotal };
 }
 
 /**
@@ -296,33 +454,14 @@ export function computeCanonicalDocumentFingerprint(params: {
   let recalculatedTotal: number | null = null;
 
   if (params.boqVerification) {
-    const pricedPayItems = params.boqVerification.classifiedRows.filter(
-      (r) =>
-        r.classification === 'PAY_ITEM' &&
-        ((r.recalculatedAmount !== null && r.recalculatedAmount > 0) ||
-          (r.lineAmount !== null && r.lineAmount > 0) ||
-          (r.quantity !== null && r.quantity > 0 && r.unitPrice !== null && r.unitPrice > 0))
+    const payRows = params.boqVerification.classifiedRows.filter((r) => r.classification === 'PAY_ITEM');
+    const boqResult = computeBoqStructureHashFromLines(
+      payRows,
+      params.boqVerification.recalculatedTotal > 0 ? params.boqVerification.recalculatedTotal : null
     );
-    payItemCount = pricedPayItems.length;
-    recalculatedTotal =
-      params.boqVerification.recalculatedTotal > 0 ? params.boqVerification.recalculatedTotal : null;
-
-    if (pricedPayItems.length >= 2 && recalculatedTotal !== null && recalculatedTotal > 0) {
-      const canonicalTuples = pricedPayItems
-        .map((r) => {
-          const code = normalizeContractToken(r.itemCode);
-          const desc = normalizeEntityName(r.description);
-          const unit = normalizeEntityName(r.unit);
-          const qty = r.quantity !== null ? Number(r.quantity.toFixed(4)) : 0;
-          const amt = r.recalculatedAmount ?? r.lineAmount ?? 0;
-          const effRate = qty > 0 ? Number((amt / qty).toFixed(2)) : Number((r.unitPrice ?? 0).toFixed(2));
-          return `${code}|${desc}|${unit}|${qty}|${effRate}|${Number(amt.toFixed(2))}`;
-        })
-        .sort();
-
-      const payload = `BOQ_V1|N=${canonicalTuples.length}|TOT=${recalculatedTotal.toFixed(2)}|${canonicalTuples.join('\n')}`;
-      boqStructureHash = crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
-    }
+    boqStructureHash = boqResult.boqStructureHash;
+    payItemCount = boqResult.payItemCount;
+    recalculatedTotal = boqResult.recalculatedTotal;
   }
 
   // 2. Contract Document Substantive Identity Fingerprint (cross-format PDF <-> JPEG/OCR)
@@ -333,9 +472,10 @@ export function computeCanonicalDocumentFingerprint(params: {
     const refsList = [...contractRefs].sort();
     const client = normalizeEntityName(f.clientName?.value);
     const contractor = normalizeEntityName(f.awardedContractor?.value);
-    const amt = typeof f.awardedAmount?.value === 'number' && f.awardedAmount.value > 0
-      ? f.awardedAmount.value.toFixed(2)
-      : '';
+    const amt =
+      typeof f.awardedAmount?.value === 'number' && f.awardedAmount.value > 0
+        ? f.awardedAmount.value.toFixed(2)
+        : '';
     const commDate = String(f.commencementDate?.value ?? '').trim();
     const projName = normalizeEntityName(f.projectName?.value);
 
@@ -426,6 +566,146 @@ export function computeCanonicalDocumentFingerprint(params: {
   };
 }
 
+/**
+ * Requirement 1D — Authorized Read-Only Legacy Fingerprint Derivation.
+ * Derives canonical ownership metadata on-the-fly for existing source documents that predate
+ * persisted metadataJson.documentOwnership, using already-persisted metadataJson and/or
+ * UboqExtractionCandidate rows (zero database mutations).
+ */
+export function deriveLegacyDocumentFingerprintFromPersistedData(params: {
+  readonly metadataJson: unknown;
+  readonly candidates?: ReadonlyArray<{ readonly parsedJson: unknown }>;
+}): {
+  readonly fingerprint: Partial<CanonicalDocumentFingerprint> | null;
+  readonly derivedFrom: 'STORED_METADATA' | 'PERSISTED_CANDIDATES' | 'CONTRACT_EXTRACTION' | 'INCOMPLETE_LEGACY';
+  readonly legacyBoqTotal: number | null;
+  readonly legacyPayItemCount: number | null;
+} {
+  const m = params.metadataJson && typeof params.metadataJson === 'object'
+    ? (params.metadataJson as Record<string, unknown>)
+    : null;
+
+  // 1. Already has stored documentOwnership
+  if (m?.documentOwnership && typeof m.documentOwnership === 'object') {
+    const stored = m.documentOwnership as Partial<CanonicalDocumentFingerprint>;
+    if (stored.boqStructureHash || stored.contractIdentityHash || stored.normalizedTextHash || stored.isGenericTemplate) {
+      return {
+        fingerprint: stored,
+        derivedFrom: 'STORED_METADATA',
+        legacyBoqTotal: typeof stored.recalculatedTotal === 'number' ? stored.recalculatedTotal : null,
+        legacyPayItemCount: typeof stored.payItemCount === 'number' ? stored.payItemCount : null,
+      };
+    }
+  }
+
+  const verObj = m?.awardedBoqVerification && typeof m.awardedBoqVerification === 'object'
+    ? (m.awardedBoqVerification as Record<string, unknown>)
+    : null;
+  const legacyBoqTotal =
+    typeof verObj?.recalculatedTotal === 'number' && Number.isFinite(verObj.recalculatedTotal)
+      ? verObj.recalculatedTotal
+      : null;
+  const countsObj = verObj?.counts && typeof verObj.counts === 'object'
+    ? (verObj.counts as Record<string, unknown>)
+    : null;
+  const legacyPayItemCount =
+    typeof countsObj?.payItems === 'number' && Number.isFinite(countsObj.payItems)
+      ? countsObj.payItems
+      : null;
+
+  // 2. Contract extraction already stored in metadataJson
+  let contractFp: CanonicalDocumentFingerprint | null = null;
+  if (m?.contractExtraction && typeof m.contractExtraction === 'object') {
+    contractFp = computeCanonicalDocumentFingerprint({
+      contractExtraction: m.contractExtraction as ExtractedContractDocument,
+      extractionVerified: true,
+    });
+  }
+
+  // 3. Read-only derivation from persisted L2 UboqExtractionCandidate rows (exact same canonical hash!)
+  if (params.candidates && params.candidates.length > 0) {
+    const payLineInputs: CanonicalBoqLineTupleInput[] = [];
+    for (const c of params.candidates) {
+      const pJson = c.parsedJson && typeof c.parsedJson === 'object'
+        ? (c.parsedJson as Record<string, unknown>)
+        : null;
+      if (!pJson) continue;
+      const rowClass = String(pJson.rowClassification ?? '').toUpperCase();
+      if (rowClass && rowClass !== 'PAY_ITEM') continue;
+      const fields = (
+        (pJson.effectiveCanonicalFields && typeof pJson.effectiveCanonicalFields === 'object'
+          ? pJson.effectiveCanonicalFields
+          : pJson.mappedFields) ?? {}
+      ) as Record<string, unknown>;
+      const num = (v: unknown): number | null => {
+        if (typeof v === 'number' && Number.isFinite(v)) return v;
+        if (typeof v === 'string' && v.trim() !== '') {
+          const parsed = Number(v.replace(/[,\s₱$]/g, ''));
+          return Number.isFinite(parsed) ? parsed : null;
+        }
+        return null;
+      };
+      const qty = num(fields.original_qty ?? fields.quantity);
+      const unitPrice = num(fields.contract_unit_rate ?? fields.unit_price ?? fields.unit_cost);
+      const lineAmount = num(fields.contract_line_amount ?? fields.total_cost ?? fields.line_amount);
+      if (lineAmount === null && (qty === null || unitPrice === null)) continue;
+      payLineInputs.push({
+        itemCode: typeof fields.item_code === 'string' ? fields.item_code : null,
+        description: typeof fields.work_description === 'string'
+          ? fields.work_description
+          : typeof fields.description === 'string'
+            ? fields.description
+            : null,
+        unit: typeof fields.unit_raw === 'string'
+          ? fields.unit_raw
+          : typeof fields.unit === 'string'
+            ? fields.unit
+            : null,
+        quantity: qty,
+        unitPrice,
+        lineAmount,
+        recalculatedAmount: lineAmount,
+      });
+    }
+
+    const boqHashResult = computeBoqStructureHashFromLines(payLineInputs, legacyBoqTotal);
+    if (boqHashResult.boqStructureHash) {
+      return {
+        fingerprint: {
+          kind: 'BOQ_SUBSTANTIVE',
+          boqStructureHash: boqHashResult.boqStructureHash,
+          contractIdentityHash: contractFp?.contractIdentityHash ?? null,
+          normalizedTextHash: contractFp?.normalizedTextHash ?? null,
+          contractRefs: contractFp?.contractRefs ?? [],
+          payItemCount: boqHashResult.payItemCount,
+          recalculatedTotal: boqHashResult.recalculatedTotal,
+          isGenericTemplate: false,
+          substantiveSignalsCount: Math.max(contractFp?.substantiveSignalsCount ?? 0, 3),
+        },
+        derivedFrom: 'PERSISTED_CANDIDATES',
+        legacyBoqTotal: boqHashResult.recalculatedTotal,
+        legacyPayItemCount: boqHashResult.payItemCount,
+      };
+    }
+  }
+
+  if (contractFp && (contractFp.contractIdentityHash || contractFp.contractRefs.length > 0)) {
+    return {
+      fingerprint: contractFp,
+      derivedFrom: 'CONTRACT_EXTRACTION',
+      legacyBoqTotal,
+      legacyPayItemCount,
+    };
+  }
+
+  return {
+    fingerprint: null,
+    derivedFrom: 'INCOMPLETE_LEGACY',
+    legacyBoqTotal,
+    legacyPayItemCount,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Phases 5, 7, 8, 9 — Shared Cross-Project Document Ownership Policy
 // ---------------------------------------------------------------------------
@@ -436,9 +716,15 @@ export interface ExistingDocumentOwnershipRecord {
   readonly sha256Hash: string;
   readonly documentRole: string;
   readonly isProjectApprovedOrVerified: boolean;
+  /** False for held/unconfirmed/superseded uploads so they never trigger false hard-blocks */
+  readonly isAuthoritativeDocument?: boolean;
   readonly actorCanAccessOwningProject: boolean;
   readonly projectContractRefs: ReadonlyArray<string>;
   readonly fingerprint?: Partial<CanonicalDocumentFingerprint> | null;
+  /** True when a legacy document has no stored or derivable fingerprint (must NEVER be silently treated as unique) */
+  readonly isLegacyFingerprintMissing?: boolean;
+  readonly legacyBoqTotal?: number | null;
+  readonly legacyPayItemCount?: number | null;
 }
 
 export type DocumentOwnershipDecision =
@@ -483,9 +769,11 @@ export type DocumentOwnershipDecision =
  *
  * Strictly enforces:
  *  - Same project, same SHA-256 -> idempotent reuse (never duplicates).
- *  - Different approved/verified project, exact SHA-256 OR substantive BOQ/contract content match
- *    OR foreign approved contract ref -> HARD BLOCK (HTTP 422, overridePermitted: false).
- *  - Different UNAPPROVED/provisional project match -> HOLD (HTTP 409) until ownership resolved.
+ *  - Different approved/verified project (backed by authoritative approval state & authoritative doc),
+ *    exact SHA-256 OR substantive BOQ/contract content match OR foreign approved contract ref
+ *    -> HARD BLOCK (HTTP 422, overridePermitted: false).
+ *  - Different UNAPPROVED/provisional project match OR non-authoritative doc match -> HOLD (HTTP 409).
+ *  - Incomplete ownership scan OR unverifiable legacy approved doc of matching family/total -> HOLD (HTTP 409) (fail-closed).
  *  - Generic blank template -> ALLOW (never transfers project-specific data).
  *  - Privacy-safe: exposes owningProjectId ONLY when actorCanAccessOwningProject is true.
  */
@@ -496,13 +784,16 @@ export function evaluateCrossProjectDocumentOwnership(params: {
   readonly incomingFingerprint: CanonicalDocumentFingerprint;
   readonly allowDuplicateNewRevision?: boolean;
   readonly existingDocuments: ReadonlyArray<ExistingDocumentOwnershipRecord>;
+  readonly scanComplete?: boolean;
 }): DocumentOwnershipDecision {
   const {
     selectedProjectId,
     incomingSha256,
+    incomingRole,
     incomingFingerprint,
     allowDuplicateNewRevision = false,
     existingDocuments,
+    scanComplete = true,
   } = params;
 
   // Case A: Exact file already stored on the SAME project -> idempotent reuse (never duplicate!)
@@ -519,16 +810,9 @@ export function evaluateCrossProjectDocumentOwnership(params: {
     };
   }
 
-  // Case G: Generic blank template / standard form with zero substantive project-specific data -> ALLOW
-  if (incomingFingerprint.isGenericTemplate) {
-    return {
-      decision: 'ALLOW_GENERIC_TEMPLATE',
-      httpStatus: 201,
-      code: 'OK',
-    };
-  }
-
   const otherProjectDocs = existingDocuments.filter((d) => d.projectId !== selectedProjectId);
+  const isApprovedOwned = (d: ExistingDocumentOwnershipRecord): boolean =>
+    d.isProjectApprovedOrVerified && d.isAuthoritativeDocument !== false;
 
   const buildHardBlock = (
     doc: ExistingDocumentOwnershipRecord,
@@ -545,14 +829,15 @@ export function evaluateCrossProjectDocumentOwnership(params: {
     overridePermitted: false,
   });
 
-  // Case C: Exact SHA-256 match in another project
-  const crossExactMatches = otherProjectDocs.filter((d) => d.sha256Hash === incomingSha256);
-  const approvedExact = crossExactMatches.find((d) => d.isProjectApprovedOrVerified);
+  // Case C (runs BEFORE generic-template allow!): Exact SHA-256 match against another project's non-generic document
+  const crossExactMatches = otherProjectDocs.filter(
+    (d) => d.sha256Hash === incomingSha256 && d.fingerprint?.isGenericTemplate !== true
+  );
+  const approvedExact = crossExactMatches.find(isApprovedOwned);
   if (approvedExact) {
     return buildHardBlock(approvedExact, 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE', 'EXACT_SHA256');
   }
-  if (crossExactMatches.length > 0) {
-    // Case H: Exists in an unapproved/provisional project -> HOLD until ownership established
+  if (crossExactMatches.length > 0 && !incomingFingerprint.isGenericTemplate) {
     return {
       decision: 'HOLD_UNCERTAIN_OWNERSHIP',
       httpStatus: 409,
@@ -563,12 +848,21 @@ export function evaluateCrossProjectDocumentOwnership(params: {
     };
   }
 
+  // Case G: Generic blank template / standard form with zero substantive project-specific data -> ALLOW
+  if (incomingFingerprint.isGenericTemplate) {
+    return {
+      decision: 'ALLOW_GENERIC_TEMPLATE',
+      httpStatus: 201,
+      code: 'OK',
+    };
+  }
+
   // Case D: Substantive BOQ content fingerprint match across projects (renamed, reformatted, reordered columns!)
   if (incomingFingerprint.boqStructureHash) {
     const boqMatches = otherProjectDocs.filter(
       (d) => d.fingerprint?.boqStructureHash && d.fingerprint.boqStructureHash === incomingFingerprint.boqStructureHash
     );
-    const approvedBoq = boqMatches.find((d) => d.isProjectApprovedOrVerified);
+    const approvedBoq = boqMatches.find(isApprovedOwned);
     if (approvedBoq) {
       return buildHardBlock(approvedBoq, 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE', 'CANONICAL_BOQ_CONTENT');
     }
@@ -591,7 +885,7 @@ export function evaluateCrossProjectDocumentOwnership(params: {
         d.fingerprint?.contractIdentityHash &&
         d.fingerprint.contractIdentityHash === incomingFingerprint.contractIdentityHash
     );
-    const approvedContract = contractMatches.find((d) => d.isProjectApprovedOrVerified);
+    const approvedContract = contractMatches.find(isApprovedOwned);
     if (approvedContract) {
       return buildHardBlock(approvedContract, 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE', 'CANONICAL_CONTRACT_CONTENT');
     }
@@ -616,7 +910,7 @@ export function evaluateCrossProjectDocumentOwnership(params: {
       ]);
       const matchedRef = incomingFingerprint.contractRefs.find((r) => otherRefs.has(r));
       if (!matchedRef) continue;
-      if (other.isProjectApprovedOrVerified) {
+      if (isApprovedOwned(other)) {
         return buildHardBlock(other, 'HARD_BLOCK_FOREIGN_CONTRACT_IDENTITY', 'FOREIGN_CONTRACT_REF');
       }
       return {
@@ -630,13 +924,13 @@ export function evaluateCrossProjectDocumentOwnership(params: {
     }
   }
 
-  // Case F: High-similarity normalized text match without confirmed identity -> HOLD
+  // Case F: High-similarity normalized text match without confirmed identity -> HOLD (or HARD BLOCK if approved + substantive)
   if (incomingFingerprint.normalizedTextHash) {
     const textMatch = otherProjectDocs.find(
       (d) => d.fingerprint?.normalizedTextHash && d.fingerprint.normalizedTextHash === incomingFingerprint.normalizedTextHash
     );
     if (textMatch) {
-      if (textMatch.isProjectApprovedOrVerified && incomingFingerprint.substantiveSignalsCount >= 2) {
+      if (isApprovedOwned(textMatch) && incomingFingerprint.substantiveSignalsCount >= 2) {
         return buildHardBlock(textMatch, 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE', 'CANONICAL_CONTRACT_CONTENT');
       }
       return {
@@ -648,6 +942,58 @@ export function evaluateCrossProjectDocumentOwnership(params: {
         overridePermitted: false,
       };
     }
+  }
+
+  // Requirement 1D — Fail-closed legacy protection:
+  // Never silently treat a missing legacy fingerprint on an approved project document as proof of uniqueness.
+  if (
+    incomingFingerprint.kind === 'BOQ_SUBSTANTIVE' ||
+    incomingFingerprint.kind === 'CONTRACT_SUBSTANTIVE'
+  ) {
+    const unverifiableLegacyApproved = otherProjectDocs.find((d) => {
+      if (!isApprovedOwned(d) || !d.isLegacyFingerprintMissing) return false;
+      const incomingIsBoq = incomingFingerprint.kind === 'BOQ_SUBSTANTIVE' || incomingRole === 'CONTRACT_BOQ';
+      const legacyIsBoq = d.documentRole === 'CONTRACT_BOQ';
+      if (incomingIsBoq && legacyIsBoq) {
+        // If legacy total is known and clearly different from incoming total, do not false-hold;
+        // if legacy total is unknown OR matches within 0.01, hold for verification!
+        if (
+          typeof d.legacyBoqTotal === 'number' &&
+          typeof incomingFingerprint.recalculatedTotal === 'number' &&
+          Math.abs(d.legacyBoqTotal - incomingFingerprint.recalculatedTotal) > 0.01
+        ) {
+          return false;
+        }
+        return true;
+      }
+      if (!incomingIsBoq && !legacyIsBoq && d.documentRole === incomingRole) {
+        return true;
+      }
+      return false;
+    });
+
+    if (unverifiableLegacyApproved) {
+      return {
+        decision: 'HOLD_UNCERTAIN_OWNERSHIP',
+        httpStatus: 409,
+        code: 'UBOQ_OWNERSHIP_VERIFICATION_REQUIRED',
+        reason: 'An existing approved project document lacks stored ownership fingerprint metadata and could not be verified automatically; ownership must be verified before import.',
+        message: MSG_DOCUMENT_ASSOCIATION_UNVERIFIED,
+        overridePermitted: false,
+      };
+    }
+  }
+
+  // Requirement 1A — Fail-closed if duplicate scan was incomplete (NEVER silently treat incomplete scan as unique!)
+  if (!scanComplete) {
+    return {
+      decision: 'HOLD_UNCERTAIN_OWNERSHIP',
+      httpStatus: 409,
+      code: 'UBOQ_OWNERSHIP_VERIFICATION_REQUIRED',
+      reason: 'Cross-project ownership scan could not verify all existing project documents; upload is held until full verification completes.',
+      message: MSG_DOCUMENT_ASSOCIATION_UNVERIFIED,
+      overridePermitted: false,
+    };
   }
 
   // Case B: Legitimate new revision on the SAME project
@@ -664,5 +1010,574 @@ export function evaluateCrossProjectDocumentOwnership(params: {
     decision: 'ALLOW_NEW_OWNERSHIP',
     httpStatus: 201,
     code: 'OK',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Requirements 1A, 1D, 1E, 1F — Complete Bounded Paginated & RPC-Aware Scanners
+// ---------------------------------------------------------------------------
+
+const PROJECT_SCAN_PAGE_SIZE = 250;
+const PROJECT_SCAN_MAX_PAGES = 400; // 100,000 projects safety bound; fails closed if exceeded
+const DOC_SCAN_PAGE_SIZE = 200;
+const DOC_SCAN_MAX_PAGES = 500; // 100,000 documents safety bound; fails closed if exceeded
+
+function isUndefinedFunctionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; meta?: { code?: string }; message?: string };
+  if (e.code === '42883' || e.meta?.code === '42883') return true;
+  const msg = String(e.message ?? '');
+  return msg.includes('42883') || /function\s+public\.phase9_check_.*does not exist/i.test(msg);
+}
+
+/**
+ * Requirement 1A + 1E + 1F: Complete project identity scan with ZERO silent 500-project truncation.
+ * 1) Uses DB-level SECURITY DEFINER RPC `public.phase9_check_project_identity_scope` when available
+ *    (full tenant coverage under forced single-project RLS with zero confidential data leakage).
+ * 2) Otherwise executes complete cursor-paginated `project.findMany` across all rows, failing
+ *    closed (`scanComplete: false`) if pagination ever hits the safety bound without completing.
+ */
+export async function scanAllProjectsForIdentityCheck(
+  db: unknown,
+  params: {
+    readonly actorUserId: string;
+    readonly actorRole: string;
+    readonly incoming: {
+      readonly name: string;
+      readonly sector: string;
+      readonly client?: string | null;
+      readonly contractNumber?: string | null;
+    };
+    readonly rlsScopeProjectId?: string;
+    readonly pageSize?: number;
+    readonly maxPages?: number;
+  }
+): Promise<{
+  readonly decision: ProjectCreationIdentityDecision;
+  readonly scanComplete: boolean;
+  readonly scannedCount: number;
+  readonly scanMode: 'RLS_RPC' | 'COMPLETE_PAGINATED' | 'INCOMPLETE_FAIL_CLOSED';
+}> {
+  const client = db as {
+    $queryRaw?: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
+    project?: {
+      findMany?: (args: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>;
+    };
+  };
+
+  // Path 1: Authorized RLS-safe DB RPC (when deployed on Preview/PostgreSQL with forced single-project RLS)
+  if (typeof client?.$queryRaw === 'function' && params.rlsScopeProjectId) {
+    try {
+      const rpcRows = (await client.$queryRaw`SELECT public.phase9_check_project_identity_scope(
+        ${params.rlsScopeProjectId},
+        ${params.incoming.name},
+        ${params.incoming.client ?? null},
+        ${params.incoming.contractNumber ?? null},
+        ${params.incoming.sector}
+      ) AS result`) as Array<{ result?: Record<string, unknown> }>;
+      const res = rpcRows?.[0]?.result;
+      if (res && typeof res === 'object' && typeof res.decision === 'string') {
+        const scannedCount = typeof res.scannedCount === 'number' ? res.scannedCount : 0;
+        if (res.decision === 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT') {
+          return {
+            decision: {
+              decision: 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT',
+              code: 'PROJECT_ALREADY_EXISTS',
+              message: MSG_DUPLICATE_PROJECT,
+              existingProjectId: res.canOpenExistingProject === true && typeof res.existingProjectId === 'string'
+                ? res.existingProjectId
+                : null,
+              canOpenExistingProject: res.canOpenExistingProject === true,
+              canonicalContractKey: String(res.canonicalContractKey ?? ''),
+            },
+            scanComplete: true,
+            scannedCount,
+            scanMode: 'RLS_RPC',
+          };
+        }
+        if (res.decision === 'WARN_SIMILAR_NAME') {
+          return {
+            decision: {
+              decision: 'WARN_SIMILAR_NAME',
+              code: 'POSSIBLE_EXISTING_PROJECT',
+              message: MSG_SIMILAR_PROJECT_NAME,
+              similarProjectCount: typeof res.similarProjectCount === 'number' ? res.similarProjectCount : 1,
+              canonicalContractKey: typeof res.canonicalContractKey === 'string' ? res.canonicalContractKey : null,
+            },
+            scanComplete: true,
+            scannedCount,
+            scanMode: 'RLS_RPC',
+          };
+        }
+        return {
+          decision: {
+            decision: res.decision === 'ALLOW_DIFFERENT_CONTRACT' ? 'ALLOW_DIFFERENT_CONTRACT' : 'ALLOW_PROVISIONAL',
+            code: 'OK',
+            identityState: res.decision === 'ALLOW_DIFFERENT_CONTRACT' ? 'VERIFIED_REF_READY' : 'PROVISIONAL',
+            canonicalContractKey: typeof res.canonicalContractKey === 'string' ? res.canonicalContractKey : null,
+          },
+          scanComplete: true,
+          scannedCount,
+          scanMode: 'RLS_RPC',
+        };
+      }
+    } catch (err) {
+      if (!isUndefinedFunctionError(err)) {
+        throw err;
+      }
+      // RPC migration not yet applied in this environment -> fall through to complete cursor pagination
+    }
+  }
+
+  // Path 2: Complete Cursor-Paginated Scan (zero take:500 cap!)
+  if (typeof client?.project?.findMany !== 'function') {
+    const decision = evaluateProjectCreationIdentity(params.incoming, []);
+    return { decision, scanComplete: true, scannedCount: 0, scanMode: 'COMPLETE_PAGINATED' };
+  }
+
+  const pageSize = params.pageSize ?? PROJECT_SCAN_PAGE_SIZE;
+  const maxPages = params.maxPages ?? PROJECT_SCAN_MAX_PAGES;
+  const isGlobalReader = GLOBAL_TENANT_READER_ROLES.has(params.actorRole.toUpperCase());
+
+  const seenIds = new Set<string>();
+  const allProjects: ExistingProjectIdentityRecord[] = [];
+  let cursorId: string | undefined;
+  let scanComplete = false;
+
+  for (let page = 0; page < maxPages; page++) {
+    const batch = await client.project.findMany({
+      select: {
+        id: true,
+        name: true,
+        projectCategory: true,
+        client: true,
+        contractNumber: true,
+        contractAmount: true,
+        boqLocked: true,
+        managerId: true,
+        userAssignments: {
+          where: { userId: params.actorUserId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+          select: { id: true },
+          take: 1,
+        },
+        uboqOperationalSnapshots: {
+          where: { status: 'APPROVED', approvedAt: { not: null } },
+          select: { id: true },
+          take: 1,
+        },
+        uboqContractAuthorities: {
+          where: { status: 'APPROVED', approvedAt: { not: null } },
+          select: { id: true },
+          take: 1,
+        },
+        awardedBoqItems: {
+          select: { id: true },
+          take: 1,
+        },
+      },
+      orderBy: { id: 'asc' },
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      take: pageSize,
+    });
+
+    if (!Array.isArray(batch) || batch.length === 0) {
+      scanComplete = true;
+      break;
+    }
+
+    let addedThisPage = 0;
+    for (const p of batch) {
+      const id = typeof p?.id === 'string' ? p.id : null;
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+      addedThisPage++;
+      const ua = Array.isArray(p.userAssignments) ? p.userAssignments : [];
+      const snaps = Array.isArray(p.uboqOperationalSnapshots) ? p.uboqOperationalSnapshots : [];
+      const auths = Array.isArray(p.uboqContractAuthorities) ? p.uboqContractAuthorities : [];
+      const boqItems = Array.isArray(p.awardedBoqItems) ? p.awardedBoqItems : [];
+      allProjects.push({
+        id,
+        name: String(p.name ?? ''),
+        projectCategory: typeof p.projectCategory === 'string' ? p.projectCategory : null,
+        client: typeof p.client === 'string' ? p.client : null,
+        contractNumber: typeof p.contractNumber === 'string' ? p.contractNumber : null,
+        contractAmount: typeof p.contractAmount === 'number' ? p.contractAmount : null,
+        boqLocked: typeof p.boqLocked === 'boolean' ? p.boqLocked : null,
+        approvedSnapshotCount: snaps.length,
+        approvedContractAuthorityCount: auths.length,
+        awardedBoqItemCount: boqItems.length,
+        hasApprovedBaseline: p.hasApprovedBaseline === true,
+        actorCanAccess: isGlobalReader || p.managerId === params.actorUserId || ua.length > 0,
+      });
+    }
+
+    const lastRow = batch[batch.length - 1];
+    const nextCursor = typeof lastRow?.id === 'string' ? lastRow.id : undefined;
+
+    if (batch.length < pageSize || addedThisPage === 0 || !nextCursor || nextCursor === cursorId) {
+      scanComplete = true;
+      break;
+    }
+    cursorId = nextCursor;
+  }
+
+  const decision = evaluateProjectCreationIdentity(params.incoming, allProjects);
+  return {
+    decision,
+    scanComplete,
+    scannedCount: allProjects.length,
+    scanMode: scanComplete ? 'COMPLETE_PAGINATED' : 'INCOMPLETE_FAIL_CLOSED',
+  };
+}
+
+/**
+ * Requirement 1A + 1D + 1E + 1F: Complete cross-project document ownership scan with ZERO silent 200-doc cap.
+ * 1) Uses DB-level SECURITY DEFINER RPC `public.phase9_check_document_ownership_scope` when available
+ *    (full tenant coverage under forced single-project RLS with zero confidential data leakage).
+ * 2) Otherwise executes indexed exact SHA-256 lookup + complete cursor-paginated scan across ALL
+ *    cross-project UboqSourceDocument rows, with read-only legacy fingerprint derivation and fail-closed
+ *    handling for incomplete scans or unverifiable legacy approved documents.
+ */
+export async function scanAndEvaluateCrossProjectDocumentOwnership(
+  db: unknown,
+  params: {
+    readonly selectedProjectId: string;
+    readonly actorUserId: string;
+    readonly actorRole: string;
+    readonly incomingSha256: string;
+    readonly incomingRole: string;
+    readonly incomingFingerprint: CanonicalDocumentFingerprint;
+    readonly allowDuplicateNewRevision?: boolean;
+    readonly deriveLegacyFromVault?: (legacyDoc: {
+      readonly documentId: string;
+      readonly projectId: string;
+      readonly fileName: string;
+      readonly storageUri: string;
+      readonly sha256Hash: string;
+      readonly documentRole: string;
+    }) => Promise<Partial<CanonicalDocumentFingerprint> | null>;
+    readonly pageSize?: number;
+    readonly maxPages?: number;
+  }
+): Promise<{
+  readonly decision: DocumentOwnershipDecision;
+  readonly scanComplete: boolean;
+  readonly scannedCount: number;
+  readonly scanMode: 'RLS_RPC' | 'COMPLETE_PAGINATED' | 'INCOMPLETE_FAIL_CLOSED';
+}> {
+  const client = db as {
+    $queryRaw?: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
+    uboqSourceDocument?: {
+      findMany?: (args: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>;
+    };
+    uboqExtractionCandidate?: {
+      findMany?: (args: Record<string, unknown>) => Promise<Array<{ parsedJson: unknown }>>;
+    };
+  };
+
+  // Path 1: Authorized RLS-safe DB RPC (tenant-wide under forced single-project RLS)
+  if (typeof client?.$queryRaw === 'function') {
+    try {
+      const rpcRows = (await client.$queryRaw`SELECT public.phase9_check_document_ownership_scope(
+        ${params.selectedProjectId},
+        ${params.incomingSha256},
+        ${params.incomingRole},
+        ${params.incomingFingerprint.boqStructureHash ?? null},
+        ${params.incomingFingerprint.contractIdentityHash ?? null},
+        ${params.incomingFingerprint.normalizedTextHash ?? null},
+        ${params.incomingFingerprint.contractRefs as string[]},
+        ${params.incomingFingerprint.recalculatedTotal ?? null},
+        ${params.incomingFingerprint.payItemCount},
+        ${params.incomingFingerprint.isGenericTemplate}
+      ) AS result`) as Array<{ result?: Record<string, unknown> }>;
+      const res = rpcRows?.[0]?.result;
+      if (res && typeof res === 'object' && typeof res.decision === 'string') {
+        const scannedCount = typeof res.scannedCount === 'number' ? res.scannedCount : 0;
+        if (res.decision === 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE' || res.decision === 'HARD_BLOCK_FOREIGN_CONTRACT_IDENTITY') {
+          const matchBasis = (res.matchBasis as 'EXACT_SHA256' | 'CANONICAL_BOQ_CONTENT' | 'CANONICAL_CONTRACT_CONTENT' | 'FOREIGN_CONTRACT_REF') || 'EXACT_SHA256';
+          return {
+            decision: {
+              decision: res.decision,
+              httpStatus: 422,
+              code: 'UBOQ_CROSS_PROJECT_DUPLICATE_BLOCKED',
+              matchBasis,
+              message: MSG_DOCUMENT_ALREADY_USED,
+              owningProjectId: res.canOpenExistingProject === true && typeof res.owningProjectId === 'string'
+                ? res.owningProjectId
+                : null,
+              canOpenExistingProject: res.canOpenExistingProject === true,
+              overridePermitted: false,
+            },
+            scanComplete: true,
+            scannedCount,
+            scanMode: 'RLS_RPC',
+          };
+        }
+        if (res.decision === 'HOLD_UNCERTAIN_OWNERSHIP') {
+          return {
+            decision: {
+              decision: 'HOLD_UNCERTAIN_OWNERSHIP',
+              httpStatus: 409,
+              code: 'UBOQ_OWNERSHIP_VERIFICATION_REQUIRED',
+              reason: typeof res.reason === 'string' ? res.reason : 'Ownership verification required.',
+              message: MSG_DOCUMENT_ASSOCIATION_UNVERIFIED,
+              overridePermitted: false,
+            },
+            scanComplete: true,
+            scannedCount,
+            scanMode: 'RLS_RPC',
+          };
+        }
+        if (res.decision === 'ALLOW_SAME_PROJECT_IDEMPOTENT' && typeof res.existingDocumentId === 'string') {
+          return {
+            decision: {
+              decision: 'ALLOW_SAME_PROJECT_IDEMPOTENT',
+              httpStatus: 200,
+              code: 'DOCUMENT_ALREADY_UPLOADED',
+              message: MSG_SAME_FILE_ALREADY_UPLOADED,
+              existingDocumentId: res.existingDocumentId,
+            },
+            scanComplete: true,
+            scannedCount,
+            scanMode: 'RLS_RPC',
+          };
+        }
+        return {
+          decision: {
+            decision: params.incomingFingerprint.isGenericTemplate ? 'ALLOW_GENERIC_TEMPLATE' : 'ALLOW_NEW_OWNERSHIP',
+            httpStatus: 201,
+            code: 'OK',
+          },
+          scanComplete: true,
+          scannedCount,
+          scanMode: 'RLS_RPC',
+        };
+      }
+    } catch (err) {
+      if (!isUndefinedFunctionError(err)) {
+        throw err;
+      }
+      // RPC migration not yet applied in this environment -> fall through to complete cursor pagination
+    }
+  }
+
+  // Path 2: Complete Cursor-Paginated Scan (zero take:200 cap!) + Read-Only Legacy Derivation
+  if (typeof client?.uboqSourceDocument?.findMany !== 'function') {
+    const decision = evaluateCrossProjectDocumentOwnership({
+      selectedProjectId: params.selectedProjectId,
+      incomingSha256: params.incomingSha256,
+      incomingRole: params.incomingRole,
+      incomingFingerprint: params.incomingFingerprint,
+      allowDuplicateNewRevision: params.allowDuplicateNewRevision,
+      existingDocuments: [],
+      scanComplete: true,
+    });
+    return { decision, scanComplete: true, scannedCount: 0, scanMode: 'COMPLETE_PAGINATED' };
+  }
+
+  const pageSize = params.pageSize ?? DOC_SCAN_PAGE_SIZE;
+  const maxPages = params.maxPages ?? DOC_SCAN_MAX_PAGES;
+  const isGlobalReader = GLOBAL_TENANT_READER_ROLES.has(params.actorRole.toUpperCase());
+
+  const docSelect = {
+    id: true,
+    projectId: true,
+    fileName: true,
+    storageUri: true,
+    sha256Hash: true,
+    documentRole: true,
+    metadataJson: true,
+    snapshots: {
+      where: { status: 'APPROVED', approvedAt: { not: null } },
+      select: { id: true },
+      take: 1,
+    },
+    project: {
+      select: {
+        contractNumber: true,
+        contractAmount: true,
+        boqLocked: true,
+        managerId: true,
+        userAssignments: {
+          where: { userId: params.actorUserId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+          select: { id: true },
+          take: 1,
+        },
+        uboqOperationalSnapshots: {
+          where: { status: 'APPROVED', approvedAt: { not: null } },
+          select: { id: true },
+          take: 1,
+        },
+        uboqContractAuthorities: {
+          where: { status: 'APPROVED', approvedAt: { not: null } },
+          select: { id: true },
+          take: 1,
+        },
+        awardedBoqItems: {
+          select: { id: true },
+          take: 1,
+        },
+      },
+    },
+  };
+
+  const mapRawDoc = async (cd: Record<string, unknown>): Promise<ExistingDocumentOwnershipRecord | null> => {
+    const id = typeof cd?.id === 'string' ? cd.id : null;
+    const projId = typeof cd?.projectId === 'string' ? cd.projectId : null;
+    if (!id || !projId || projId === params.selectedProjectId) return null;
+
+    const projObj = (cd.project && typeof cd.project === 'object' ? cd.project : null) as Record<string, unknown> | null;
+    const docApprovedSnaps = Array.isArray(cd.snapshots) ? cd.snapshots : [];
+    const projApprovedSnaps = Array.isArray(projObj?.uboqOperationalSnapshots) ? projObj.uboqOperationalSnapshots : [];
+    const projApprovedAuths = Array.isArray(projObj?.uboqContractAuthorities) ? projObj.uboqContractAuthorities : [];
+    const projAwardedItems = Array.isArray(projObj?.awardedBoqItems) ? projObj.awardedBoqItems : [];
+    const projUa = Array.isArray(projObj?.userAssignments) ? projObj.userAssignments : [];
+
+    const isProjectApproved = resolveAuthoritativeProjectApprovalState({
+      approvedSnapshotCount: Math.max(docApprovedSnaps.length, projApprovedSnaps.length),
+      approvedContractAuthorityCount: projApprovedAuths.length,
+      awardedBoqItemCount: projAwardedItems.length,
+      boqLocked: typeof projObj?.boqLocked === 'boolean' ? projObj.boqLocked : null,
+      contractAmount: typeof projObj?.contractAmount === 'number' ? projObj.contractAmount : null,
+      hasApprovedBaseline: projObj?.hasApprovedBaseline === true,
+    });
+    const isAuthDoc = isAuthoritativeOwnedDocument(cd.metadataJson, docApprovedSnaps.length > 0);
+    const actorCanAccess = isGlobalReader || projObj?.managerId === params.actorUserId || projUa.length > 0;
+
+    // Requirement 1D: Derive fingerprint read-only for legacy docs without stored documentOwnership
+    let derived = deriveLegacyDocumentFingerprintFromPersistedData({ metadataJson: cd.metadataJson });
+
+    if (
+      derived.derivedFrom === 'INCOMPLETE_LEGACY' &&
+      !params.incomingFingerprint.isGenericTemplate &&
+      (params.incomingFingerprint.boqStructureHash || params.incomingFingerprint.contractIdentityHash)
+    ) {
+      // 1) Try read-only derivation from persisted L2 UboqExtractionCandidate rows (zero DB writes)
+      if (
+        typeof client.uboqExtractionCandidate?.findMany === 'function' &&
+        (cd.documentRole === 'CONTRACT_BOQ' || params.incomingFingerprint.boqStructureHash)
+      ) {
+        const legacyTotalMatchesOrUnknown =
+          derived.legacyBoqTotal === null ||
+          params.incomingFingerprint.recalculatedTotal === null ||
+          Math.abs(derived.legacyBoqTotal - params.incomingFingerprint.recalculatedTotal) <= 0.01;
+        if (legacyTotalMatchesOrUnknown) {
+          try {
+            const cands = await client.uboqExtractionCandidate.findMany({
+              where: { sourceDocumentId: id },
+              select: { parsedJson: true },
+            });
+            if (Array.isArray(cands) && cands.length > 0) {
+              derived = deriveLegacyDocumentFingerprintFromPersistedData({
+                metadataJson: cd.metadataJson,
+                candidates: cands,
+              });
+            }
+          } catch {
+            // Leave as INCOMPLETE_LEGACY -> fail-closed handling below
+          }
+        }
+      }
+
+      // 2) Try optional read-only derivation from immutable vault binary (zero DB writes)
+      if (
+        derived.derivedFrom === 'INCOMPLETE_LEGACY' &&
+        typeof params.deriveLegacyFromVault === 'function' &&
+        typeof cd.storageUri === 'string' &&
+        typeof cd.sha256Hash === 'string'
+      ) {
+        try {
+          const vaultFp = await params.deriveLegacyFromVault({
+            documentId: id,
+            projectId: projId,
+            fileName: String(cd.fileName ?? ''),
+            storageUri: cd.storageUri,
+            sha256Hash: cd.sha256Hash,
+            documentRole: String(cd.documentRole ?? 'OTHER'),
+          });
+          if (vaultFp && (vaultFp.boqStructureHash || vaultFp.contractIdentityHash || vaultFp.normalizedTextHash)) {
+            derived = {
+              fingerprint: vaultFp,
+              derivedFrom: 'STORED_METADATA',
+              legacyBoqTotal: typeof vaultFp.recalculatedTotal === 'number' ? vaultFp.recalculatedTotal : derived.legacyBoqTotal,
+              legacyPayItemCount: typeof vaultFp.payItemCount === 'number' ? vaultFp.payItemCount : derived.legacyPayItemCount,
+            };
+          }
+        } catch {
+          // Leave as INCOMPLETE_LEGACY -> fail-closed handling below
+        }
+      }
+    }
+
+    return {
+      documentId: id,
+      projectId: projId,
+      sha256Hash: String(cd.sha256Hash ?? ''),
+      documentRole: String(cd.documentRole ?? 'OTHER'),
+      isProjectApprovedOrVerified: isProjectApproved,
+      isAuthoritativeDocument: isAuthDoc,
+      actorCanAccessOwningProject: actorCanAccess,
+      projectContractRefs: typeof projObj?.contractNumber === 'string' ? [projObj.contractNumber] : [],
+      fingerprint: derived.fingerprint,
+      isLegacyFingerprintMissing: derived.derivedFrom === 'INCOMPLETE_LEGACY',
+      legacyBoqTotal: derived.legacyBoqTotal,
+      legacyPayItemCount: derived.legacyPayItemCount,
+    };
+  };
+
+  const seenDocIds = new Set<string>();
+  const existingOwnership: ExistingDocumentOwnershipRecord[] = [];
+  let cursorId: string | undefined;
+  let scanComplete = false;
+
+  for (let page = 0; page < maxPages; page++) {
+    const batch = await client.uboqSourceDocument.findMany({
+      where: { projectId: { not: params.selectedProjectId } },
+      select: docSelect,
+      orderBy: { id: 'asc' },
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      take: pageSize,
+    });
+
+    if (!Array.isArray(batch) || batch.length === 0) {
+      scanComplete = true;
+      break;
+    }
+
+    let addedThisPage = 0;
+    for (const cd of batch) {
+      const id = typeof cd?.id === 'string' ? cd.id : null;
+      if (!id || seenDocIds.has(id)) continue;
+      seenDocIds.add(id);
+      addedThisPage++;
+      const mapped = await mapRawDoc(cd);
+      if (mapped) existingOwnership.push(mapped);
+    }
+
+    const lastRow = batch[batch.length - 1];
+    const nextCursor = typeof lastRow?.id === 'string' ? lastRow.id : undefined;
+
+    if (batch.length < pageSize || addedThisPage === 0 || !nextCursor || nextCursor === cursorId) {
+      scanComplete = true;
+      break;
+    }
+    cursorId = nextCursor;
+  }
+
+  const decision = evaluateCrossProjectDocumentOwnership({
+    selectedProjectId: params.selectedProjectId,
+    incomingSha256: params.incomingSha256,
+    incomingRole: params.incomingRole,
+    incomingFingerprint: params.incomingFingerprint,
+    allowDuplicateNewRevision: params.allowDuplicateNewRevision,
+    existingDocuments: existingOwnership,
+    scanComplete,
+  });
+
+  return {
+    decision,
+    scanComplete,
+    scannedCount: existingOwnership.length,
+    scanMode: scanComplete ? 'COMPLETE_PAGINATED' : 'INCOMPLETE_FAIL_CLOSED',
   };
 }

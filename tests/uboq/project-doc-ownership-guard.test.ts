@@ -8,12 +8,18 @@ import * as XLSX from 'xlsx';
 import { extractUniversalDocumentPackage } from '../../src/lib/uboq/intake/parsers';
 import { extractContractDocumentFromPages } from '../../src/lib/uboq/contract-document-extractor';
 import {
+  buildCanonicalContractIdentityKey,
   computeCanonicalDocumentFingerprint,
+  deriveLegacyDocumentFingerprintFromPersistedData,
   evaluateCrossProjectDocumentOwnership,
   evaluateProjectCreationIdentity,
+  isAuthoritativeOwnedDocument,
   MSG_DOCUMENT_ALREADY_USED,
   MSG_DUPLICATE_PROJECT,
   MSG_SIMILAR_PROJECT_NAME,
+  resolveAuthoritativeProjectApprovalState,
+  scanAllProjectsForIdentityCheck,
+  scanAndEvaluateCrossProjectDocumentOwnership,
   type ExistingDocumentOwnershipRecord,
   type ExistingProjectIdentityRecord,
 } from '../../src/lib/uboq/document-ownership-guard';
@@ -286,9 +292,433 @@ async function main() {
     existingDocuments: existingDocs,
   });
   assert.equal(newRev.decision, 'ALLOW_SAME_PROJECT_REVISION');
-  console.log('PASS [4/4]: Generic blank template allowed, provisional conflict held (409), same-project revision allowed');
+  console.log('PASS [4/8]: Generic blank template allowed, provisional conflict held (409), same-project revision allowed');
 
-  console.log('\nALL PROJECT IDENTITY & APPROVED-DOCUMENT OWNERSHIP GUARD TESTS PASSED.');
+  // ---------------------------------------------------------------------------
+  // SUITE 5 (Req 1A): Complete Paginated Scans BEYOND 500 Projects & BEYOND 200 Documents + Fail-Closed Incomplete Scan
+  // ---------------------------------------------------------------------------
+  const largeProjectTable: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < 650; i++) {
+    largeProjectTable.push({
+      id: `proj-${String(i).padStart(4, '0')}`,
+      name: `Synthetic Road Package ${i}`,
+      projectCategory: 'GOVERNMENT',
+      client: `Regional Office ${i}`,
+      contractNumber: `DPWH-2026-ROAD-${String(i).padStart(4, '0')}`,
+      contractAmount: 0,
+      boqLocked: false,
+      managerId: 'user-other',
+      userAssignments: [],
+      uboqOperationalSnapshots: [],
+      uboqContractAuthorities: [],
+      awardedBoqItems: [],
+    });
+  }
+  // Place confirmed duplicate at index 649 (WELL BEYOND previous 500-project cap!)
+  largeProjectTable.push({
+    id: 'proj-0650',
+    name: 'UP-PGH Main Chiller Plant',
+    projectCategory: 'GOVERNMENT',
+    client: 'UP-Philippine General Hospital',
+    contractNumber: 'PGH-2026-BEYOND500',
+    contractAmount: 50_000_000,
+    boqLocked: true,
+    managerId: 'user-other',
+    userAssignments: [],
+    uboqOperationalSnapshots: [{ id: 'snap-approved-650' }],
+    uboqContractAuthorities: [],
+    awardedBoqItems: [],
+  });
+
+  const mockPagedProjectDb = {
+    project: {
+      findMany: async (args: { cursor?: { id: string }; skip?: number; take?: number }) => {
+        let start = 0;
+        if (args.cursor?.id) {
+          const idx = largeProjectTable.findIndex((r) => r.id === args.cursor!.id);
+          start = idx >= 0 ? idx + (args.skip ?? 0) : largeProjectTable.length;
+        }
+        return largeProjectTable.slice(start, start + (args.take ?? 250));
+      },
+    },
+  };
+
+  const beyond500Result = await scanAllProjectsForIdentityCheck(mockPagedProjectDb, {
+    actorUserId: 'user-pm-unassigned',
+    actorRole: 'PROJECT_MANAGER',
+    incoming: {
+      name: 'Renamed Duplicate Beyond 500',
+      sector: 'GOVERNMENT',
+      client: 'UP-Philippine General Hospital',
+      contractNumber: 'PGH-2026-BEYOND500',
+    },
+  });
+  assert.equal(beyond500Result.scanComplete, true);
+  assert.equal(beyond500Result.scannedCount, 651, 'Must scan all 651 projects beyond previous 500 cap');
+  assert.equal(beyond500Result.decision.decision, 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT');
+  assert.equal(beyond500Result.decision.existingProjectId, null, 'Unauthorized actor must not discover confidential project beyond 500');
+
+  // Verify fail-closed if scan hits maxPages without completing
+  const truncatedProjScan = await scanAllProjectsForIdentityCheck(mockPagedProjectDb, {
+    actorUserId: 'user-pm-unassigned',
+    actorRole: 'PROJECT_MANAGER',
+    incoming: { name: 'Unique Project', sector: 'CORPORATE', client: 'New Client', contractNumber: 'NEW-2026-999' },
+    pageSize: 100,
+    maxPages: 2,
+  });
+  assert.equal(truncatedProjScan.scanComplete, false, 'Truncated project scan must report scanComplete=false');
+  assert.equal(truncatedProjScan.scanMode, 'INCOMPLETE_FAIL_CLOSED');
+
+  // Beyond 200 documents: place matching approved BOQ at index 340 out of 350 cross-project docs
+  const largeDocTable: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < 340; i++) {
+    largeDocTable.push({
+      id: `doc-${String(i).padStart(4, '0')}`,
+      projectId: `proj-other-${i}`,
+      fileName: `other_${i}.xlsx`,
+      storageUri: `vault://other/${i}`,
+      sha256Hash: crypto.createHash('sha256').update(`other-${i}`).digest('hex'),
+      documentRole: 'CONTRACT_BOQ',
+      metadataJson: { documentOwnership: { boqStructureHash: crypto.createHash('sha256').update(`boq-${i}`).digest('hex') } },
+      snapshots: [],
+      project: {
+        contractNumber: `OTH-${i}`,
+        contractAmount: 0,
+        boqLocked: false,
+        managerId: 'user-other',
+        userAssignments: [],
+        uboqOperationalSnapshots: [],
+        uboqContractAuthorities: [],
+        awardedBoqItems: [],
+      },
+    });
+  }
+  largeDocTable.push({
+    id: 'doc-0340',
+    projectId: 'proj-approved-340',
+    fileName: 'Original_Approved_BOQ.xlsx',
+    storageUri: 'vault://approved/340',
+    sha256Hash: sha256(boqBuf1),
+    documentRole: 'CONTRACT_BOQ',
+    metadataJson: { documentOwnership: fp1 },
+    snapshots: [{ id: 'snap-approved-340' }],
+    project: {
+      contractNumber: 'PGH-2026-HVAC-340',
+      contractAmount: 550000,
+      boqLocked: true,
+      managerId: 'user-other',
+      userAssignments: [],
+      uboqOperationalSnapshots: [{ id: 'snap-approved-340' }],
+      uboqContractAuthorities: [],
+      awardedBoqItems: [],
+    },
+  });
+
+  const mockPagedDocDb = {
+    uboqSourceDocument: {
+      findMany: async (args: { cursor?: { id: string }; skip?: number; take?: number }) => {
+        let start = 0;
+        if (args.cursor?.id) {
+          const idx = largeDocTable.findIndex((r) => r.id === args.cursor!.id);
+          start = idx >= 0 ? idx + (args.skip ?? 0) : largeDocTable.length;
+        }
+        return largeDocTable.slice(start, start + (args.take ?? 200));
+      },
+    },
+  };
+
+  const beyond200Result = await scanAndEvaluateCrossProjectDocumentOwnership(mockPagedDocDb, {
+    selectedProjectId: 'proj-target-new',
+    actorUserId: 'user-pm-unassigned',
+    actorRole: 'PROJECT_MANAGER',
+    incomingSha256: sha256(boqBufReordered), // different binary hash, column-reordered!
+    incomingRole: 'CONTRACT_BOQ',
+    incomingFingerprint: fpReordered,
+  });
+  assert.equal(beyond200Result.scanComplete, true);
+  assert.equal(beyond200Result.scannedCount, 341, 'Must scan all 341 documents beyond previous 200 cap');
+  assert.equal(beyond200Result.decision.decision, 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE');
+  assert.equal(beyond200Result.decision.httpStatus, 422);
+  assert.equal(beyond200Result.decision.owningProjectId, null, 'Privacy-safe: unauthorized user cannot see owningProjectId');
+
+  // Verify fail-closed HTTP 409 when document scan cannot complete
+  const truncatedDocScan = await scanAndEvaluateCrossProjectDocumentOwnership(mockPagedDocDb, {
+    selectedProjectId: 'proj-target-new',
+    actorUserId: 'user-pm-unassigned',
+    actorRole: 'PROJECT_MANAGER',
+    incomingSha256: '1'.repeat(64),
+    incomingRole: 'CONTRACT_BOQ',
+    incomingFingerprint: { ...fp1, boqStructureHash: '2'.repeat(64) },
+    pageSize: 100,
+    maxPages: 2,
+  });
+  assert.equal(truncatedDocScan.scanComplete, false);
+  assert.equal(truncatedDocScan.decision.decision, 'HOLD_UNCERTAIN_OWNERSHIP');
+  assert.equal(truncatedDocScan.decision.httpStatus, 409);
+  console.log('PASS [5/8]: Scans beyond 500 projects & 200 documents catch duplicates; incomplete scans fail closed (409)');
+
+  // ---------------------------------------------------------------------------
+  // SUITE 6 (Req 1D): Existing Legacy Approved Documents Without Stored documentOwnership
+  // ---------------------------------------------------------------------------
+  // 6a. Read-only derivation from persisted L2 UboqExtractionCandidate rows (zero DB writes) -> HARD BLOCK 422!
+  const legacyPersistedCandidates = [
+    {
+      parsedJson: {
+        rowClassification: 'PAY_ITEM',
+        effectiveCanonicalFields: {
+          item_code: 'A.1',
+          work_description: 'Supply & Install VRF Outdoor Unit 20HP',
+          unit_raw: 'units',
+          original_qty: 4,
+          contract_unit_rate: 250000,
+          contract_line_amount: 1000000,
+        },
+      },
+    },
+    {
+      parsedJson: {
+        rowClassification: 'PAY_ITEM',
+        effectiveCanonicalFields: {
+          item_code: 'A.2',
+          work_description: 'Supply & Install Copper Refrigerant Piping',
+          unit_raw: 'm',
+          original_qty: 200,
+          contract_unit_rate: 1500,
+          contract_line_amount: 300000,
+        },
+      },
+    },
+    {
+      parsedJson: {
+        rowClassification: 'HEADER_META',
+        effectiveCanonicalFields: { work_description: '(2)' },
+      },
+    },
+  ];
+  const derivedFromCands = deriveLegacyDocumentFingerprintFromPersistedData({
+    metadataJson: { awardedBoqVerification: { recalculatedTotal: 1300000, counts: { payItems: 2 } } },
+    candidates: legacyPersistedCandidates,
+  });
+  assert.equal(derivedFromCands.derivedFrom, 'PERSISTED_CANDIDATES');
+  assert.equal(
+    derivedFromCands.fingerprint?.boqStructureHash,
+    fp1.boqStructureHash,
+    'Read-only legacy candidate derivation MUST match fresh BOQ canonical hash byte-for-byte!'
+  );
+
+  const mockLegacyCandidateDb = {
+    uboqSourceDocument: {
+      findMany: async () => [
+        {
+          id: 'doc-legacy-approved-1',
+          projectId: 'proj-legacy-approved',
+          fileName: 'Legacy_PGH_BOQ.xlsx',
+          storageUri: 'vault://legacy/1',
+          sha256Hash: 'a'.repeat(64), // different binary hash than reordered upload
+          documentRole: 'CONTRACT_BOQ',
+          metadataJson: { awardedBoqVerification: { recalculatedTotal: 1300000, counts: { payItems: 2 } } }, // NO documentOwnership!
+          snapshots: [{ id: 'snap-legacy-approved' }],
+          project: {
+            contractNumber: 'LEGACY-PGH-001',
+            contractAmount: 1300000,
+            boqLocked: true,
+            managerId: 'user-other',
+            userAssignments: [],
+            uboqOperationalSnapshots: [{ id: 'snap-legacy-approved' }],
+            uboqContractAuthorities: [],
+            awardedBoqItems: [],
+          },
+        },
+      ],
+    },
+    uboqExtractionCandidate: {
+      findMany: async () => legacyPersistedCandidates,
+    },
+  };
+
+  const legacyBlockRes = await scanAndEvaluateCrossProjectDocumentOwnership(mockLegacyCandidateDb, {
+    selectedProjectId: 'proj-new-target',
+    actorUserId: 'user-other',
+    actorRole: 'PROJECT_MANAGER',
+    incomingSha256: sha256(boqBufReordered),
+    incomingRole: 'CONTRACT_BOQ',
+    incomingFingerprint: fpReordered,
+  });
+  assert.equal(legacyBlockRes.decision.decision, 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE');
+  assert.equal(legacyBlockRes.decision.matchBasis, 'CANONICAL_BOQ_CONTENT');
+  assert.equal(legacyBlockRes.decision.httpStatus, 422);
+
+  // 6b. Unverifiable legacy approved BOQ (no stored fingerprint, no candidates, vault unavailable) -> FAIL CLOSED HTTP 409!
+  const mockUnverifiableLegacyDb = {
+    uboqSourceDocument: {
+      findMany: async () => [
+        {
+          id: 'doc-legacy-unverifiable',
+          projectId: 'proj-legacy-approved',
+          fileName: 'Legacy_NoMeta_BOQ.xlsx',
+          storageUri: 'vault://legacy/missing',
+          sha256Hash: '7'.repeat(64),
+          documentRole: 'CONTRACT_BOQ',
+          metadataJson: {}, // NO documentOwnership, NO awardedBoqVerification
+          snapshots: [{ id: 'snap-legacy-approved' }],
+          project: {
+            contractNumber: 'LEGACY-PGH-002',
+            contractAmount: 550000,
+            boqLocked: true,
+            managerId: 'user-other',
+            userAssignments: [],
+            uboqOperationalSnapshots: [{ id: 'snap-legacy-approved' }],
+            uboqContractAuthorities: [],
+            awardedBoqItems: [],
+          },
+        },
+      ],
+    },
+    uboqExtractionCandidate: { findMany: async () => [] },
+  };
+  const legacyHoldRes = await scanAndEvaluateCrossProjectDocumentOwnership(mockUnverifiableLegacyDb, {
+    selectedProjectId: 'proj-new-target',
+    actorUserId: 'user-other',
+    actorRole: 'PROJECT_MANAGER',
+    incomingSha256: sha256(boqBufReordered),
+    incomingRole: 'CONTRACT_BOQ',
+    incomingFingerprint: fpReordered,
+    deriveLegacyFromVault: async () => null,
+  });
+  assert.equal(legacyHoldRes.decision.decision, 'HOLD_UNCERTAIN_OWNERSHIP');
+  assert.equal(legacyHoldRes.decision.httpStatus, 409);
+  console.log('PASS [6/8]: Legacy approved docs without stored fingerprints blocked via read-only derivation (422) or held fail-closed (409)');
+
+  // ---------------------------------------------------------------------------
+  // SUITE 7 (Req 1F): Authoritative Approval State vs Misleading Proxy Fields
+  // ---------------------------------------------------------------------------
+  // Bare contractAmount > 0 WITHOUT approved snapshot / contract authority / locked BOQ / AwardedBOQItem is NOT approved!
+  assert.equal(
+    resolveAuthoritativeProjectApprovalState({
+      contractAmount: 500000,
+      boqLocked: false,
+      approvedSnapshotCount: 0,
+      approvedContractAuthorityCount: 0,
+      awardedBoqItemCount: 0,
+    }),
+    false,
+    'Bare contractAmount > 0 without governance approval must NOT be treated as approved'
+  );
+  assert.equal(
+    resolveAuthoritativeProjectApprovalState({ approvedSnapshotCount: 1, contractAmount: 0 }),
+    true,
+    'Approved UboqOperationalSnapshot proves authoritative approval'
+  );
+  assert.equal(
+    resolveAuthoritativeProjectApprovalState({ approvedContractAuthorityCount: 1, contractAmount: 0 }),
+    true,
+    'Approved UboqContractAuthority proves authoritative approval'
+  );
+  assert.equal(
+    resolveAuthoritativeProjectApprovalState({ awardedBoqItemCount: 10, contractAmount: 1000000 }),
+    true,
+    'Legacy July Production AwardedBOQItem baseline + contractAmount proves authoritative approval'
+  );
+  // Held/unconfirmed document on an approved project must NOT be treated as authoritative owned evidence
+  assert.equal(isAuthoritativeOwnedDocument({ reviewState: 'PENDING_PROJECT_RELEVANCE_CONFIRMATION' }, false), false);
+  assert.equal(isAuthoritativeOwnedDocument({ operationalProcessingHeld: true }, false), false);
+  assert.equal(isAuthoritativeOwnedDocument({ superseded: true }, false), false);
+  assert.equal(isAuthoritativeOwnedDocument({ reviewState: 'VERIFIED' }, false), true);
+
+  // Confirm a held upload on an approved project yields HOLD (409), NOT false HARD BLOCK (422)
+  const heldDocDecision = evaluateCrossProjectDocumentOwnership({
+    selectedProjectId: 'proj-new-99',
+    incomingSha256: 'e'.repeat(64),
+    incomingRole: 'CONTRACT_BOQ',
+    incomingFingerprint: fp1,
+    existingDocuments: [
+      {
+        documentId: 'doc-held-on-approved',
+        projectId: 'proj-approved-1',
+        sha256Hash: 'e'.repeat(64),
+        documentRole: 'CONTRACT_BOQ',
+        isProjectApprovedOrVerified: true,
+        isAuthoritativeDocument: false,
+        actorCanAccessOwningProject: true,
+        projectContractRefs: ['PGH-2026-HVAC-001'],
+        fingerprint: fp1,
+      },
+    ],
+  });
+  assert.equal(heldDocDecision.decision, 'HOLD_UNCERTAIN_OWNERSHIP');
+  assert.equal(heldDocDecision.httpStatus, 409);
+  console.log('PASS [7/8]: Authoritative approval state (snapshots/authority/awarded BOQ) and non-held doc checks verified');
+
+  // ---------------------------------------------------------------------------
+  // SUITE 8 (Req 1B): Concurrent Project Creation Serialization (Advisory Lock + In-Tx Recheck)
+  // ---------------------------------------------------------------------------
+  // Simulate PostgreSQL pg_advisory_xact_lock serialization between two simultaneous requests
+  // carrying DIFFERENT submissionTokens for the EXACT SAME verified contract identity.
+  const persistedProjects: Array<Record<string, unknown>> = [];
+  let lockChain = Promise.resolve();
+  const acquireSimulatedAdvisoryLock = () => {
+    let release!: () => void;
+    const prev = lockChain;
+    lockChain = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return prev.then(() => release);
+  };
+
+  async function simulatedCreateVerifiedProject(reqName: string, token: string) {
+    const incoming = {
+      name: reqName,
+      sector: 'GOVERNMENT',
+      client: 'UP-Philippine General Hospital',
+      contractNumber: 'PGH-2026-CONC-777',
+    };
+    const key = buildCanonicalContractIdentityKey(incoming);
+    assert.ok(key, 'Verified contract must produce canonical lock key');
+    const release = await acquireSimulatedAdvisoryLock();
+    try {
+      // Simulate brief async delay inside locked transaction before recheck + insert
+      await new Promise((r) => setTimeout(r, 15));
+      const inTxRecheck = await scanAllProjectsForIdentityCheck(
+        { project: { findMany: async () => [...persistedProjects] } },
+        { actorUserId: 'user-pm-1', actorRole: 'PROJECT_MANAGER', incoming }
+      );
+      if (inTxRecheck.decision.decision === 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT') {
+        return { blocked: true, code: inTxRecheck.decision.code, projectId: null };
+      }
+      const newId = `proj-${token}`;
+      persistedProjects.push({
+        id: newId,
+        name: incoming.name,
+        projectCategory: incoming.sector,
+        client: incoming.client,
+        contractNumber: incoming.contractNumber,
+        contractAmount: 0,
+        boqLocked: false,
+        managerId: 'user-pm-1',
+        userAssignments: [{ id: 'ua-1' }],
+        uboqOperationalSnapshots: [],
+        uboqContractAuthorities: [],
+        awardedBoqItems: [],
+      });
+      return { blocked: false, code: 'CREATED', projectId: newId };
+    } finally {
+      release();
+    }
+  }
+
+  const [rA, rB] = await Promise.all([
+    simulatedCreateVerifiedProject('PGH Chiller Concurrent A', 'token-aaaa-1111'),
+    simulatedCreateVerifiedProject('PGH Chiller Concurrent B', 'token-bbbb-2222'),
+  ]);
+  const created = [rA, rB].filter((r) => !r.blocked);
+  const blocked = [rA, rB].filter((r) => r.blocked);
+  assert.equal(created.length, 1, 'Exactly ONE concurrent request may create the verified contract project');
+  assert.equal(blocked.length, 1, 'Second concurrent request with different token must be blocked by post-lock recheck');
+  assert.equal(blocked[0].code, 'PROJECT_ALREADY_EXISTS');
+  assert.equal(persistedProjects.length, 1);
+  console.log('PASS [8/8]: Concurrent identical contract creations with distinct submissionTokens produce exactly ONE project');
+
+  console.log('\nALL 8 PROJECT IDENTITY & APPROVED-DOCUMENT OWNERSHIP GUARD SUITES PASSED.');
 }
 
 main().catch((err) => {

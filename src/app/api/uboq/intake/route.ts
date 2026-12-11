@@ -17,9 +17,8 @@ import {
 } from '@/lib/uboq/project-relevance';
 import {
   computeCanonicalDocumentFingerprint,
-  evaluateCrossProjectDocumentOwnership,
+  scanAndEvaluateCrossProjectDocumentOwnership,
   type CanonicalDocumentFingerprint,
-  type ExistingDocumentOwnershipRecord,
 } from '@/lib/uboq/document-ownership-guard';
 import type { ReconcilerWorksheetInput } from '@/lib/uboq/awarded-boq-reconciler';
 import {
@@ -33,6 +32,16 @@ import { tryAutoSyncProjectScheduleLinks } from '@/lib/uboq/adapters/schedule-li
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+class OwnershipGuardHttpError extends Error {
+  readonly status: number;
+  readonly payload: Record<string, unknown>;
+  constructor(status: number, payload: Record<string, unknown>) {
+    super(String(payload.error || 'UBOQ_OWNERSHIP_GUARD_REJECTED'));
+    this.status = status;
+    this.payload = payload;
+  }
+}
 
 export async function POST(request: NextRequest) {
   const actor = await verifyOperationalSession();
@@ -99,6 +108,7 @@ export async function POST(request: NextRequest) {
                 })
               : null;
 
+          let persistedIncomingFingerprint: CanonicalDocumentFingerprint | null = null;
           if (!existingStored) {
             const priorDocs =
               typeof prisma.uboqSourceDocument?.findMany === 'function'
@@ -141,7 +151,18 @@ export async function POST(request: NextRequest) {
                 const wbSignals = extractWorkbookIdentitySignals(file.name, previewSheets, documentRole);
                 relevance = classifyDocumentProjectRelevance(selectedIdentity, wbSignals);
                 extractionVerified = true;
+                // Full BOQ verification ensures canonical boqStructureHash is computed BEFORE vault/DB writes (Req 1C)
+                let boqVerification = null;
+                try {
+                  const fullExtracted = await extractUniversalDocumentPackage(file.name, buffer, {
+                    declaredMimeType: file.type,
+                  });
+                  boqVerification = fullExtracted?.awardedBoqVerification ?? null;
+                } catch {
+                  boqVerification = null;
+                }
                 incomingFingerprint = computeCanonicalDocumentFingerprint({
+                  boqVerification,
                   workbookSignals: wbSignals,
                   extractionVerified: true,
                 });
@@ -216,71 +237,38 @@ export async function POST(request: NextRequest) {
               incomingFingerprint = computeCanonicalDocumentFingerprint({ extractionVerified: false });
             }
 
-            // Global Cross-Project Approved-Document Ownership Guard (NEVER overridable by confirmProjectAssociation or allowDuplicateNewRevision!)
-            if (typeof prisma.uboqSourceDocument?.findMany === 'function' && scan.sha256Hash && incomingFingerprint) {
-              const crossDocs = await prisma.uboqSourceDocument.findMany({
-                where: { projectId: { not: projectId } },
-                select: {
-                  id: true,
-                  projectId: true,
-                  sha256Hash: true,
-                  documentRole: true,
-                  metadataJson: true,
-                  project: {
-                    select: {
-                      contractNumber: true,
-                      contractAmount: true,
-                      boqLocked: true,
-                      managerId: true,
-                    },
-                  },
-                },
-                take: 200,
-              });
-              const isGlobalReader = ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE', 'PRESIDENT', 'VP_OPERATIONS'].includes(
-                actor.role.toUpperCase()
-              );
-              const existingOwnership: ExistingDocumentOwnershipRecord[] = crossDocs
-                .filter((cd) => cd && typeof cd.projectId === 'string' && cd.projectId !== projectId)
-                .map((cd) => {
-                  const m = cd.metadataJson && typeof cd.metadataJson === 'object' ? (cd.metadataJson as Record<string, unknown>) : null;
-                  const fp = m?.documentOwnership && typeof m.documentOwnership === 'object'
-                    ? (m.documentOwnership as Partial<CanonicalDocumentFingerprint>)
-                    : null;
-                  const projObj = cd.project as { contractNumber?: string | null; contractAmount?: number | null; boqLocked?: boolean | null; managerId?: string | null } | undefined;
-                  const isApproved = Boolean(
-                    projObj?.boqLocked ||
-                    (typeof projObj?.contractAmount === 'number' && projObj.contractAmount > 0)
-                  );
-                  return {
-                    documentId: cd.id,
-                    projectId: cd.projectId,
-                    sha256Hash: cd.sha256Hash,
-                    documentRole: cd.documentRole,
-                    isProjectApprovedOrVerified: isApproved,
-                    actorCanAccessOwningProject: isGlobalReader || projObj?.managerId === actor.userId,
-                    projectContractRefs: projObj?.contractNumber ? [projObj.contractNumber] : [],
-                    fingerprint: fp,
-                  };
-                });
+            persistedIncomingFingerprint = incomingFingerprint;
 
-              const ownershipDecision = evaluateCrossProjectDocumentOwnership({
+            // Global Cross-Project Approved-Document Ownership Guard (Req 1A/1D/1E/1F — complete scan, NEVER overridable!)
+            if (scan.sha256Hash && incomingFingerprint) {
+              const { decision: ownershipDecision } = await scanAndEvaluateCrossProjectDocumentOwnership(prisma, {
                 selectedProjectId: projectId,
+                actorUserId: actor.userId,
+                actorRole: actor.role,
                 incomingSha256: scan.sha256Hash,
                 incomingRole: documentRole,
                 incomingFingerprint,
                 allowDuplicateNewRevision,
-                existingDocuments: existingOwnership,
               });
 
               if (
                 ownershipDecision.decision === 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE' ||
                 ownershipDecision.decision === 'HARD_BLOCK_FOREIGN_CONTRACT_IDENTITY'
               ) {
-                throw new Error(`${ownershipDecision.code}: ${ownershipDecision.message}`);
+                throw new OwnershipGuardHttpError(422, {
+                  error: ownershipDecision.code,
+                  message: ownershipDecision.message,
+                  matchBasis: ownershipDecision.matchBasis,
+                  owningProjectId: ownershipDecision.owningProjectId,
+                  canOpenExistingProject: ownershipDecision.canOpenExistingProject,
+                });
               }
               if (ownershipDecision.decision === 'HOLD_UNCERTAIN_OWNERSHIP') {
-                throw new Error(`${ownershipDecision.code}: ${ownershipDecision.message}`);
+                throw new OwnershipGuardHttpError(409, {
+                  error: ownershipDecision.code,
+                  message: ownershipDecision.message,
+                  reason: ownershipDecision.reason,
+                });
               }
             }
 
@@ -314,6 +302,7 @@ export async function POST(request: NextRequest) {
             sectorType,
             taxProfileCode,
             allowDuplicateNewRevision,
+            documentOwnership: persistedIncomingFingerprint,
           });
         }
       );
@@ -451,6 +440,12 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'UBOQ_UNSUPPORTED_INTAKE_ACTION' }, { status: 400 });
   } catch (err) {
+    if (err instanceof OwnershipGuardHttpError) {
+      return NextResponse.json(err.payload, {
+        status: err.status,
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
     const msg = err instanceof Error ? err.message : 'UBOQ_INTAKE_ERROR';
     const status = /UNAUTHORIZED|FORBIDDEN|SPOOFING|DENIED|RBAC/i.test(msg)
       ? 403
