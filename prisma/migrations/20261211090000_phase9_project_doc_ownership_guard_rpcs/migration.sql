@@ -5,11 +5,19 @@
 -- Security Model (matches 20261118090000_phase9_project_creator_bootstrap):
 --   - Owned by existing NOLOGIN oserp_migrations_owner (NOT granted to oserp_compat_app).
 --   - Zero table-level RLS weakening, zero runtime SELECT grants widened to cross-project rows.
---   - Verifies session_user membership in oserp_compat_app, signed RLS proof
---     (public.uboq_verify_signed_rls_proof), active user status, and sessionVersion.
+--   - Enforces session_user membership in oserp_compat_app, signed RLS proof
+--     (public.uboq_verify_signed_rls_proof), active user status, sessionVersion,
+--     PROJECT_MANAGEMENT.canCreate (for project creation check), and
+--     public.uboq_verify_bound_actor_for_project (for document ownership check).
+--   - Honors organizational/employer scope (Project.employerId) whenever populated.
 --   - Never leaks confidential owning project IDs/titles/clients to unauthorized actors;
---     reveals existingProjectId / owningProjectId ONLY when the verified actor is global admin,
+--     reveals existingProjectId / owningProjectId ONLY when the verified actor is global admin
+--     (SUPER_ADMIN, SYSTEM_ADMIN, PRESIDENT, VP_OPERATIONS — aligned with uboq_verify_bound_actor_for_project),
 --     project manager, or holds an active ProjectUserAssignment on the owning project.
+--   - Forward-only rollback: create a Neon recovery branch/snapshot of br-jolly-bird-bcrfzacf before
+--     applying; because _prisma_migrations is immutable once applied, logical rollback uses a
+--     forward corrective migration (DROP FUNCTION IF EXISTS ...; DROP INDEX IF EXISTS ...) or
+--     Neon PITR branch restore. Zero existing rows are deleted, reassigned, approved, or rewritten.
 
 DO $$
 BEGIN
@@ -25,7 +33,8 @@ CREATE INDEX IF NOT EXISTS "UboqSourceDocument_sha256Hash_idx"
   ON public."UboqSourceDocument" ("sha256Hash");
 
 -- Read-only privileges strictly scoped to the NOLOGIN SECURITY DEFINER owner role
-GRANT SELECT ON public."User", public."Project", public."ProjectUserAssignment",
+GRANT SELECT ON public."User", public."Role", public."RolePermission",
+                public."Project", public."ProjectUserAssignment",
                 public."UboqSourceDocument", public."UboqOperationalSnapshot",
                 public."UboqContractAuthority", public."AwardedBOQItem"
   TO oserp_migrations_owner;
@@ -45,6 +54,7 @@ DECLARE
   v_version text := NULLIF(current_setting('app.current_session_version', true), '');
   v_role text;
   v_is_global boolean := false;
+  v_selected_employer_id text := NULL;
   v_norm_ref text := pg_catalog.regexp_replace(pg_catalog.upper(pg_catalog.btrim(COALESCE(p_contract_number, ''))), '[^A-Z0-9]', '', 'g');
   v_meaningful_ref boolean := false;
   v_norm_client text := pg_catalog.btrim(pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.lower(COALESCE(p_client, '')), '[^a-z0-9\s]', ' ', 'g'), '\s+', ' ', 'g'));
@@ -80,9 +90,25 @@ BEGIN
     RAISE EXCEPTION 'Actor session is no longer operational' USING ERRCODE = '42501';
   END IF;
 
+  -- Check 2: Enforce PROJECT_MANAGEMENT.canCreate directly in DB (matches phase9_create_project_profile)
+  PERFORM rp.id
+  FROM public."RolePermission" rp
+  JOIN public."Role" r ON r.id = rp."roleId"
+  WHERE r."roleCode" = v_role AND r."isActive"
+    AND rp."moduleName" = 'PROJECT_MANAGEMENT' AND rp."canCreate";
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Actor lacks PROJECT_MANAGEMENT create permission' USING ERRCODE = '42501';
+  END IF;
+
+  -- Check 3: Aligned strictly with public.uboq_verify_bound_actor_for_project global admin roles
   v_is_global := pg_catalog.upper(COALESCE(v_role, '')) IN (
-    'SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE', 'PRESIDENT', 'VP_OPERATIONS'
+    'SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS'
   );
+
+  -- Check 1: Determine optional organizational scope if caller project already carries an employerId
+  SELECT p."employerId" INTO v_selected_employer_id
+  FROM public."Project" p
+  WHERE p.id = p_project;
 
   v_meaningful_ref := (
     pg_catalog.length(v_norm_ref) >= 4
@@ -96,7 +122,7 @@ BEGIN
       || '::' || v_norm_ref;
   END IF;
 
-  -- Complete scan across ALL projects in tenant (zero 500-project truncation)
+  -- Complete scan across ALL projects in the applicable organizational scope (zero 500-project cap)
   FOR rec IN
     SELECT
       p.id,
@@ -125,6 +151,7 @@ BEGIN
           AND pg_catalog.upper(COALESCE(pua."assignmentStatus", '')) = 'ACTIVE'
       ) AS has_assignment
     FROM public."Project" p
+    WHERE (v_selected_employer_id IS NULL OR p."employerId" IS NULL OR p."employerId" = v_selected_employer_id)
   LOOP
     v_scanned := v_scanned + 1;
     v_rec_ref := pg_catalog.regexp_replace(pg_catalog.upper(pg_catalog.btrim(COALESCE(rec."contractNumber", ''))), '[^A-Z0-9]', '', 'g');
@@ -206,11 +233,13 @@ DECLARE
   v_version text := NULLIF(current_setting('app.current_session_version', true), '');
   v_role text;
   v_is_global boolean := false;
+  v_selected_employer_id text := NULL;
   v_same_doc_id text;
   v_scanned integer := 0;
   v_hold_reason text := NULL;
   rec record;
   v_fp jsonb;
+  v_ce_fields jsonb;
   v_review_state text;
   v_is_auth_doc boolean;
   v_is_approved boolean;
@@ -220,16 +249,21 @@ DECLARE
   v_rec_text_hash text;
   v_legacy_missing boolean;
   v_legacy_total numeric;
-  v_proj_ref text;
+  v_legacy_refs text[];
+  v_legacy_ref_candidate text;
+  v_incoming_has_refs boolean := (p_contract_refs IS NOT NULL AND pg_catalog.array_length(p_contract_refs, 1) > 0);
+  v_legacy_distinct_by_ref boolean;
   v_ref text;
 BEGIN
+  -- Check 2: Enforce signed RLS proof AND authoritative actor-to-project binding in DB (matches uboq_check_tenant_rls)
   IF NOT pg_has_role(session_user, 'oserp_compat_app', 'MEMBER')
      OR pg_has_role(session_user, 'oserp_legacy_app', 'MEMBER')
      OR p_project IS NULL OR p_project = ''
      OR p_project IS DISTINCT FROM NULLIF(current_setting('app.current_project_id', true), '')
      OR public.uboq_verify_signed_rls_proof(p_project, v_actor, v_version,
-          NULLIF(current_setting('app.current_rls_proof', true), '')) IS NOT TRUE THEN
-    RAISE EXCEPTION 'Document ownership scope check requires signed actor context' USING ERRCODE = '42501';
+          NULLIF(current_setting('app.current_rls_proof', true), '')) IS NOT TRUE
+     OR public.uboq_verify_bound_actor_for_project(p_project, v_actor, v_version) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Document ownership scope check requires signed authorized project context' USING ERRCODE = '42501';
   END IF;
 
   SELECT u.role INTO v_role
@@ -243,9 +277,15 @@ BEGIN
     RAISE EXCEPTION 'Actor session is no longer operational' USING ERRCODE = '42501';
   END IF;
 
+  -- Check 3: Aligned strictly with public.uboq_verify_bound_actor_for_project global admin roles
   v_is_global := pg_catalog.upper(COALESCE(v_role, '')) IN (
-    'SUPER_ADMIN', 'SYSTEM_ADMIN', 'EXECUTIVE', 'PRESIDENT', 'VP_OPERATIONS'
+    'SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS'
   );
+
+  -- Check 1: Determine selected project's organizational/employer boundary
+  SELECT p."employerId" INTO v_selected_employer_id
+  FROM public."Project" p
+  WHERE p.id = p_project;
 
   -- Case A: Same project, exact SHA-256 -> idempotent reuse
   SELECT d.id INTO v_same_doc_id
@@ -260,7 +300,7 @@ BEGIN
     );
   END IF;
 
-  -- Case C-precheck: Exact SHA-256 match against an approved non-generic document runs BEFORE generic-template allow
+  -- Case C-precheck: Exact SHA-256 match against an approved authoritative non-generic document runs BEFORE generic-template allow
   IF COALESCE(p_is_generic_template, false) THEN
     FOR rec IN
       SELECT
@@ -292,10 +332,21 @@ BEGIN
         ) AS has_assignment
       FROM public."UboqSourceDocument" d
       JOIN public."Project" p ON p.id = d."projectId"
-      WHERE d."projectId" <> p_project AND d."sha256Hash" = p_sha256
+      WHERE d."projectId" <> p_project
+        AND d."sha256Hash" = p_sha256
+        AND (v_selected_employer_id IS NULL OR p."employerId" IS NULL OR p."employerId" = v_selected_employer_id)
     LOOP
       v_fp := rec.meta -> 'documentOwnership';
-      IF COALESCE((v_fp ->> 'isGenericTemplate')::boolean, false) = false THEN
+      v_review_state := pg_catalog.upper(COALESCE(rec.meta ->> 'reviewState', ''));
+      v_is_auth_doc := (
+        rec.doc_approved_snap
+        OR (
+          v_review_state NOT IN ('PENDING_PROJECT_RELEVANCE_CONFIRMATION', 'UNVERIFIED_EXTRACTION_HOLD', 'REJECTED', 'SUPERSEDED')
+          AND COALESCE((rec.meta ->> 'operationalProcessingHeld')::boolean, false) = false
+          AND COALESCE((rec.meta ->> 'superseded')::boolean, false) = false
+        )
+      );
+      IF v_is_auth_doc AND COALESCE((v_fp ->> 'isGenericTemplate')::boolean, false) = false THEN
         v_is_approved := (
           rec.doc_approved_snap OR rec.proj_approved_snap OR rec.proj_approved_ca
           OR (COALESCE(rec.proj_boq_locked, false) AND (rec.proj_awarded_items OR COALESCE(rec.proj_contract_amount, 0) > 0))
@@ -319,7 +370,7 @@ BEGIN
     );
   END IF;
 
-  -- Complete scan across ALL cross-project documents (zero 200-doc cap!)
+  -- Complete scan across ALL cross-project documents in the applicable organizational scope (zero 200-doc cap!)
   FOR rec IN
     SELECT
       d.id AS doc_id,
@@ -355,9 +406,11 @@ BEGIN
     FROM public."UboqSourceDocument" d
     JOIN public."Project" p ON p.id = d."projectId"
     WHERE d."projectId" <> p_project
+      AND (v_selected_employer_id IS NULL OR p."employerId" IS NULL OR p."employerId" = v_selected_employer_id)
   LOOP
     v_scanned := v_scanned + 1;
     v_fp := rec.meta -> 'documentOwnership';
+    v_ce_fields := rec.meta -> 'contractExtraction' -> 'fields';
     v_review_state := pg_catalog.upper(COALESCE(rec.meta ->> 'reviewState', ''));
     v_is_auth_doc := (
       rec.doc_approved_snap
@@ -379,6 +432,23 @@ BEGIN
     v_rec_boq_hash := NULLIF(COALESCE(v_fp ->> 'boqStructureHash', ''), '');
     v_rec_contract_hash := NULLIF(COALESCE(v_fp ->> 'contractIdentityHash', ''), '');
     v_rec_text_hash := NULLIF(COALESCE(v_fp ->> 'normalizedTextHash', ''), '');
+
+    -- Build normalized meaningful contract references from Project + legacy contractExtraction + documentOwnership
+    v_legacy_refs := ARRAY[]::text[];
+    FOREACH v_legacy_ref_candidate IN ARRAY ARRAY[
+      rec.proj_contract_number,
+      v_ce_fields -> 'contractReference' ->> 'value',
+      v_ce_fields -> 'projectReference' ->> 'value',
+      v_ce_fields -> 'noticeOfAwardRef' ->> 'value',
+      v_ce_fields -> 'noticeToProceedRef' ->> 'value'
+    ] LOOP
+      v_legacy_ref_candidate := pg_catalog.regexp_replace(pg_catalog.upper(pg_catalog.btrim(COALESCE(v_legacy_ref_candidate, ''))), '[^A-Z0-9]', '', 'g');
+      IF pg_catalog.length(v_legacy_ref_candidate) >= 4
+         AND pg_catalog.lower(v_legacy_ref_candidate) NOT IN ('0','00','000','001','1','na','tbd','none','test','draft','temp','sample')
+         AND (v_legacy_ref_candidate ~ '[A-Z]' OR pg_catalog.length(v_legacy_ref_candidate) >= 5) THEN
+        v_legacy_refs := pg_catalog.array_append(v_legacy_refs, v_legacy_ref_candidate);
+      END IF;
+    END LOOP;
 
     -- 1. Exact SHA-256 cross-project match
     IF rec.doc_sha256 = p_sha256 THEN
@@ -425,11 +495,10 @@ BEGIN
       END IF;
     END IF;
 
-    -- 4. Foreign contract reference match
-    IF p_contract_refs IS NOT NULL AND pg_catalog.array_length(p_contract_refs, 1) > 0 THEN
-      v_proj_ref := pg_catalog.regexp_replace(pg_catalog.upper(COALESCE(rec.proj_contract_number, '')), '[^A-Z0-9]', '', 'g');
+    -- 4. Foreign contract reference match (covers BOTH fingerprinted AND legacy contractExtraction/Project refs!)
+    IF v_incoming_has_refs THEN
       FOREACH v_ref IN ARRAY p_contract_refs LOOP
-        IF (v_proj_ref <> '' AND v_proj_ref = v_ref)
+        IF (v_ref = ANY(v_legacy_refs))
            OR (v_fp ? 'contractRefs' AND v_fp -> 'contractRefs' @> pg_catalog.to_jsonb(v_ref)) THEN
           IF v_is_approved AND v_is_auth_doc THEN
             RETURN pg_catalog.jsonb_build_object(
@@ -451,20 +520,40 @@ BEGIN
       v_hold_reason := COALESCE(v_hold_reason, 'Document text closely matches a file in another project without confirmed separate contract identity.');
     END IF;
 
-    -- 6. Fail-closed legacy protection: approved doc lacking documentOwnership metadata
+    -- 6. Checks 4 & 5: Legacy approved document protection WITHOUT falsely holding verifiably distinct unrelated projects
     v_legacy_missing := (v_fp IS NULL OR (v_rec_boq_hash IS NULL AND v_rec_contract_hash IS NULL AND v_rec_text_hash IS NULL));
     IF v_is_approved AND v_is_auth_doc AND v_legacy_missing THEN
-      IF p_boq_hash IS NOT NULL AND rec.doc_role = 'CONTRACT_BOQ' THEN
-        BEGIN
-          v_legacy_total := (rec.meta -> 'awardedBoqVerification' ->> 'recalculatedTotal')::numeric;
-        EXCEPTION WHEN OTHERS THEN
-          v_legacy_total := NULL;
-        END;
-        IF v_legacy_total IS NULL OR p_recalculated_total IS NULL OR pg_catalog.abs(v_legacy_total - p_recalculated_total) <= 0.01 THEN
-          v_hold_reason := COALESCE(v_hold_reason, 'An existing approved project document lacks stored ownership fingerprint metadata and requires verification before import.');
+      -- If BOTH sides carry verified meaningful contract refs and zero overlap (already checked in #4), they are verifiably distinct!
+      v_legacy_distinct_by_ref := (v_incoming_has_refs AND pg_catalog.array_length(v_legacy_refs, 1) > 0);
+
+      IF NOT v_legacy_distinct_by_ref THEN
+        IF p_boq_hash IS NOT NULL AND rec.doc_role = 'CONTRACT_BOQ' THEN
+          BEGIN
+            v_legacy_total := COALESCE(
+              (rec.meta -> 'awardedBoqVerification' ->> 'recalculatedTotal')::numeric,
+              CASE WHEN COALESCE(rec.proj_contract_amount, 0) > 0 THEN rec.proj_contract_amount::numeric ELSE NULL END
+            );
+          EXCEPTION WHEN OTHERS THEN
+            v_legacy_total := NULL;
+          END;
+          -- Hold ONLY when legacy total is unknown or matches incoming total within 0.01
+          IF v_legacy_total IS NULL OR p_recalculated_total IS NULL OR pg_catalog.abs(v_legacy_total - p_recalculated_total) <= 0.01 THEN
+            v_hold_reason := COALESCE(v_hold_reason, 'An existing approved project BOQ lacks stored ownership fingerprint metadata and requires verification before import.');
+          END IF;
+        ELSIF p_contract_hash IS NOT NULL AND rec.doc_role = p_role THEN
+          BEGIN
+            v_legacy_total := COALESCE(
+              (v_ce_fields -> 'awardedAmount' ->> 'value')::numeric,
+              CASE WHEN COALESCE(rec.proj_contract_amount, 0) > 0 THEN rec.proj_contract_amount::numeric ELSE NULL END
+            );
+          EXCEPTION WHEN OTHERS THEN
+            v_legacy_total := NULL;
+          END;
+          -- Hold ONLY when legacy contract cannot be verified distinct by contract ref OR contract amount
+          IF v_legacy_total IS NULL OR p_recalculated_total IS NULL OR pg_catalog.abs(v_legacy_total - p_recalculated_total) <= 0.01 THEN
+            v_hold_reason := COALESCE(v_hold_reason, 'An existing approved contract document lacks stored ownership fingerprint metadata and requires verification before import.');
+          END IF;
         END IF;
-      ELSIF p_contract_hash IS NOT NULL AND rec.doc_role = p_role THEN
-        v_hold_reason := COALESCE(v_hold_reason, 'An existing approved contract document lacks stored ownership fingerprint metadata and requires verification before import.');
       END IF;
     END IF;
   END LOOP;

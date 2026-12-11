@@ -587,7 +587,45 @@ async function main() {
   });
   assert.equal(legacyHoldRes.decision.decision, 'HOLD_UNCERTAIN_OWNERSHIP');
   assert.equal(legacyHoldRes.decision.httpStatus, 409);
-  console.log('PASS [6/8]: Legacy approved docs without stored fingerprints blocked via read-only derivation (422) or held fail-closed (409)');
+
+  // 6c (Preflight Check 5): Missing legacy fingerprint MUST NOT falsely hold a verifiably distinct unrelated project!
+  const distinctProjectContractDecision = evaluateCrossProjectDocumentOwnership({
+    selectedProjectId: 'proj-distinct-new',
+    incomingSha256: '4'.repeat(64),
+    incomingRole: 'CONTRACT',
+    incomingFingerprint: {
+      kind: 'CONTRACT_SUBSTANTIVE',
+      boqStructureHash: null,
+      contractIdentityHash: '5'.repeat(64),
+      normalizedTextHash: null,
+      contractRefs: ['NEWCLIENT2026999'],
+      payItemCount: 0,
+      recalculatedTotal: 2500000,
+      isGenericTemplate: false,
+      substantiveSignalsCount: 4,
+    },
+    existingDocuments: [
+      {
+        documentId: 'doc-legacy-contract-nometa',
+        projectId: 'proj-legacy-approved',
+        sha256Hash: '6'.repeat(64),
+        documentRole: 'CONTRACT',
+        isProjectApprovedOrVerified: true,
+        isAuthoritativeDocument: true,
+        actorCanAccessOwningProject: false,
+        projectContractRefs: ['LEGACY-PGH-2025-001'],
+        fingerprint: null,
+        isLegacyFingerprintMissing: true,
+        legacyBoqTotal: 43106674.89,
+      },
+    ],
+  });
+  assert.equal(
+    distinctProjectContractDecision.decision,
+    'ALLOW_NEW_OWNERSHIP',
+    'Missing legacy fingerprint must NOT falsely hold an unrelated project with verifiably distinct contract ref / total'
+  );
+  console.log('PASS [6/8]: Legacy approved docs without stored fingerprints blocked via read-only derivation (422), held fail-closed (409) when indistinguishable, and NEVER falsely block verifiably distinct projects');
 
   // ---------------------------------------------------------------------------
   // SUITE 7 (Req 1F): Authoritative Approval State vs Misleading Proxy Fields

@@ -60,7 +60,6 @@ const STOP_WORDS = new Set([
 export const GLOBAL_TENANT_READER_ROLES = new Set([
   'SUPER_ADMIN',
   'SYSTEM_ADMIN',
-  'EXECUTIVE',
   'PRESIDENT',
   'VP_OPERATIONS',
 ]);
@@ -944,19 +943,31 @@ export function evaluateCrossProjectDocumentOwnership(params: {
     }
   }
 
-  // Requirement 1D — Fail-closed legacy protection:
-  // Never silently treat a missing legacy fingerprint on an approved project document as proof of uniqueness.
+  // Requirement 1D + Preflight Checks 4 & 5 — Fail-closed legacy protection WITHOUT falsely holding verifiably distinct projects:
+  // Never silently treat a missing legacy fingerprint on an approved project document as proof of uniqueness,
+  // but DO allow unrelated projects whose contract references or contract/BOQ totals are verifiably distinct!
   if (
     incomingFingerprint.kind === 'BOQ_SUBSTANTIVE' ||
     incomingFingerprint.kind === 'CONTRACT_SUBSTANTIVE'
   ) {
+    const incomingRefsSet = new Set(incomingFingerprint.contractRefs.map(normalizeContractToken).filter(Boolean));
     const unverifiableLegacyApproved = otherProjectDocs.find((d) => {
       if (!isApprovedOwned(d) || !d.isLegacyFingerprintMissing) return false;
+
+      // If BOTH sides carry verified meaningful contract refs (and zero overlap, already checked in Case E), they are verifiably distinct!
+      const legacyRefs = [
+        ...d.projectContractRefs,
+        ...(d.fingerprint?.contractRefs ?? []),
+      ]
+        .filter(isMeaningfulContractRef)
+        .map(normalizeContractToken);
+      if (incomingRefsSet.size > 0 && legacyRefs.length > 0) {
+        return false;
+      }
+
       const incomingIsBoq = incomingFingerprint.kind === 'BOQ_SUBSTANTIVE' || incomingRole === 'CONTRACT_BOQ';
       const legacyIsBoq = d.documentRole === 'CONTRACT_BOQ';
       if (incomingIsBoq && legacyIsBoq) {
-        // If legacy total is known and clearly different from incoming total, do not false-hold;
-        // if legacy total is unknown OR matches within 0.01, hold for verification!
         if (
           typeof d.legacyBoqTotal === 'number' &&
           typeof incomingFingerprint.recalculatedTotal === 'number' &&
@@ -967,6 +978,13 @@ export function evaluateCrossProjectDocumentOwnership(params: {
         return true;
       }
       if (!incomingIsBoq && !legacyIsBoq && d.documentRole === incomingRole) {
+        if (
+          typeof d.legacyBoqTotal === 'number' &&
+          typeof incomingFingerprint.recalculatedTotal === 'number' &&
+          Math.abs(d.legacyBoqTotal - incomingFingerprint.recalculatedTotal) > 0.01
+        ) {
+          return false;
+        }
         return true;
       }
       return false;
