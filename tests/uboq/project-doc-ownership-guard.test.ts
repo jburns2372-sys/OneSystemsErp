@@ -754,9 +754,99 @@ async function main() {
   assert.equal(blocked.length, 1, 'Second concurrent request with different token must be blocked by post-lock recheck');
   assert.equal(blocked[0].code, 'PROJECT_ALREADY_EXISTS');
   assert.equal(persistedProjects.length, 1);
-  console.log('PASS [8/8]: Concurrent identical contract creations with distinct submissionTokens produce exactly ONE project');
+  console.log('PASS [8/9]: Concurrent identical contract creations with distinct submissionTokens produce exactly ONE project');
 
-  console.log('\nALL 8 PROJECT IDENTITY & APPROVED-DOCUMENT OWNERSHIP GUARD SUITES PASSED.');
+  // ---------------------------------------------------------------------------
+  // SUITE 9 (Section B Organizational Scope): Legacy NULL-employer compatibility + strict multi-employer isolation
+  // ---------------------------------------------------------------------------
+  const multiOrgProjects: ExistingProjectIdentityRecord[] = [
+    {
+      id: 'proj-legacy-null',
+      name: 'Legacy Single-Org HVAC',
+      employerId: null,
+      projectCategory: 'GOVERNMENT',
+      client: 'UP-PGH',
+      contractNumber: 'LEGACY-2026-001',
+      hasApprovedBaseline: true,
+      actorCanAccess: true,
+    },
+    {
+      id: 'proj-emp-a',
+      name: 'Employer A Hospital Wing',
+      employerId: 'emp-A',
+      projectCategory: 'GOVERNMENT',
+      client: 'DOH Region 4',
+      contractNumber: 'MULTI-2026-888',
+      hasApprovedBaseline: true,
+      actorCanAccess: false,
+    },
+  ];
+
+  // Legacy NULL-employer still blocks duplicate within NULL-employer legacy pool
+  const legacyDup = evaluateProjectCreationIdentity(
+    { name: 'Legacy Copy', sector: 'GOVERNMENT', employerId: null, client: 'UP-PGH', contractNumber: 'LEGACY-2026-001' },
+    multiOrgProjects
+  );
+  assert.equal(legacyDup.decision, 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT');
+
+  // Legacy NULL-employer MUST NOT see or cross-match Employer A's assigned project
+  const legacyVsEmpA = evaluateProjectCreationIdentity(
+    { name: 'Employer A Hospital Wing', sector: 'GOVERNMENT', employerId: null, client: 'DOH Region 4', contractNumber: 'MULTI-2026-888' },
+    multiOrgProjects
+  );
+  assert.equal(legacyVsEmpA.decision, 'ALLOW_DIFFERENT_CONTRACT', 'NULL-employer legacy scope must not pull in assigned Employer A records');
+
+  // Employer B MUST NOT see or cross-match Employer A or Legacy NULL records
+  const empBVsEmpA = evaluateProjectCreationIdentity(
+    { name: 'Employer A Hospital Wing', sector: 'GOVERNMENT', employerId: 'emp-B', client: 'DOH Region 4', contractNumber: 'MULTI-2026-888' },
+    multiOrgProjects
+  );
+  assert.equal(empBVsEmpA.decision, 'ALLOW_DIFFERENT_CONTRACT', 'Employer B must be strictly isolated from Employer A');
+
+  // Same employer (Employer A) MUST hard-block duplicate contract inside Employer A
+  const empADup = evaluateProjectCreationIdentity(
+    { name: 'Renamed Copy In Emp A', sector: 'GOVERNMENT', employerId: 'emp-A', client: 'DOH Region 4', contractNumber: 'MULTI-2026-888' },
+    multiOrgProjects
+  );
+  assert.equal(empADup.decision, 'BLOCK_CONFIRMED_DUPLICATE_CONTRACT');
+  assert.equal(empADup.existingProjectId, null, 'Unauthorized user in Employer A still gets zero ID leakage');
+
+  // Document ownership: Employer B document check must NOT see Employer A or Legacy NULL documents
+  const multiOrgDocs: ExistingDocumentOwnershipRecord[] = [
+    {
+      documentId: 'doc-emp-a',
+      projectId: 'proj-emp-a',
+      employerId: 'emp-A',
+      sha256Hash: sha256(boqBuf1),
+      documentRole: 'CONTRACT_BOQ',
+      isProjectApprovedOrVerified: true,
+      actorCanAccessOwningProject: false,
+      projectContractRefs: ['MULTI-2026-888'],
+      fingerprint: fp1,
+    },
+  ];
+  const docEmpB = evaluateCrossProjectDocumentOwnership({
+    selectedProjectId: 'proj-emp-b',
+    selectedEmployerId: 'emp-B',
+    incomingSha256: sha256(boqBuf1),
+    incomingRole: 'CONTRACT_BOQ',
+    incomingFingerprint: fp1,
+    existingDocuments: multiOrgDocs,
+  });
+  assert.equal(docEmpB.decision, 'ALLOW_NEW_OWNERSHIP', 'Employer B must not cross-match Employer A documents');
+
+  const docEmpA = evaluateCrossProjectDocumentOwnership({
+    selectedProjectId: 'proj-emp-a-2',
+    selectedEmployerId: 'emp-A',
+    incomingSha256: sha256(boqBuf1),
+    incomingRole: 'CONTRACT_BOQ',
+    incomingFingerprint: fp1,
+    existingDocuments: multiOrgDocs,
+  });
+  assert.equal(docEmpA.decision, 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE', 'Duplicate within same Employer A must HARD BLOCK (422)');
+  console.log('PASS [9/9]: Organizational scope preserves legacy NULL compatibility while strictly isolating distinct employers');
+
+  console.log('\nALL 9 PROJECT IDENTITY & APPROVED-DOCUMENT OWNERSHIP GUARD SUITES PASSED.');
 }
 
 main().catch((err) => {

@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
           });
           const project = await prisma.project.findUnique({
             where: { id: projectId },
-            select: { id: true, name: true, projectCategory: true, contractNumber: true, client: true, location: true },
+            select: { id: true, name: true, projectCategory: true, contractNumber: true, client: true, location: true, employerId: true },
           });
           if (!project || project.projectCategory !== sectorType) {
             throw new Error('UBOQ_PROJECT_SECTOR_CONFIRMATION_REQUIRED');
@@ -243,6 +243,7 @@ export async function POST(request: NextRequest) {
             if (scan.sha256Hash && incomingFingerprint) {
               const { decision: ownershipDecision } = await scanAndEvaluateCrossProjectDocumentOwnership(prisma, {
                 selectedProjectId: projectId,
+                selectedEmployerId: project.employerId ?? null,
                 actorUserId: actor.userId,
                 actorRole: actor.role,
                 incomingSha256: scan.sha256Hash,

@@ -78,7 +78,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
             }),
             tx.project.findUnique({
               where: { id: projectId },
-              select: { id: true, name: true, contractNumber: true, client: true, location: true },
+              select: { id: true, name: true, contractNumber: true, client: true, location: true, employerId: true },
             }),
             tx.uboqSourceDocument.findMany({
               where: { projectId },
@@ -215,6 +215,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
           if (scan.sha256Hash && incomingFingerprint) {
             const { decision: ownershipDecision } = await scanAndEvaluateCrossProjectDocumentOwnership(prisma, {
               selectedProjectId: projectId,
+              selectedEmployerId: projectRecord.employerId ?? null,
               actorUserId: actor.userId,
               actorRole: actor.role,
               incomingSha256: scan.sha256Hash,

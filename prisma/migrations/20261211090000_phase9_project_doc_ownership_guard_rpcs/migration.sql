@@ -9,7 +9,9 @@
 --     (public.uboq_verify_signed_rls_proof), active user status, sessionVersion,
 --     PROJECT_MANAGEMENT.canCreate (for project creation check), and
 --     public.uboq_verify_bound_actor_for_project (for document ownership check).
---   - Honors organizational/employer scope (Project.employerId) whenever populated.
+--   - Honors strict organizational/employer scope (`p."employerId" IS NOT DISTINCT FROM v_selected_employer_id`):
+--     legacy single-company projects (`employerId IS NULL`) stay compatible with each other while
+--     strictly excluded from assigned multi-employer tenants, and distinct employers never cross-match.
 --   - Never leaks confidential owning project IDs/titles/clients to unauthorized actors;
 --     reveals existingProjectId / owningProjectId ONLY when the verified actor is global admin
 --     (SUPER_ADMIN, SYSTEM_ADMIN, PRESIDENT, VP_OPERATIONS — aligned with uboq_verify_bound_actor_for_project),
@@ -151,7 +153,7 @@ BEGIN
           AND pg_catalog.upper(COALESCE(pua."assignmentStatus", '')) = 'ACTIVE'
       ) AS has_assignment
     FROM public."Project" p
-    WHERE (v_selected_employer_id IS NULL OR p."employerId" IS NULL OR p."employerId" = v_selected_employer_id)
+    WHERE p."employerId" IS NOT DISTINCT FROM v_selected_employer_id
   LOOP
     v_scanned := v_scanned + 1;
     v_rec_ref := pg_catalog.regexp_replace(pg_catalog.upper(pg_catalog.btrim(COALESCE(rec."contractNumber", ''))), '[^A-Z0-9]', '', 'g');
@@ -334,7 +336,7 @@ BEGIN
       JOIN public."Project" p ON p.id = d."projectId"
       WHERE d."projectId" <> p_project
         AND d."sha256Hash" = p_sha256
-        AND (v_selected_employer_id IS NULL OR p."employerId" IS NULL OR p."employerId" = v_selected_employer_id)
+        AND p."employerId" IS NOT DISTINCT FROM v_selected_employer_id
     LOOP
       v_fp := rec.meta -> 'documentOwnership';
       v_review_state := pg_catalog.upper(COALESCE(rec.meta ->> 'reviewState', ''));
@@ -406,7 +408,7 @@ BEGIN
     FROM public."UboqSourceDocument" d
     JOIN public."Project" p ON p.id = d."projectId"
     WHERE d."projectId" <> p_project
-      AND (v_selected_employer_id IS NULL OR p."employerId" IS NULL OR p."employerId" = v_selected_employer_id)
+      AND p."employerId" IS NOT DISTINCT FROM v_selected_employer_id
   LOOP
     v_scanned := v_scanned + 1;
     v_fp := rec.meta -> 'documentOwnership';

@@ -182,6 +182,7 @@ export function buildCanonicalContractIdentityKey(input: {
 export interface ExistingProjectIdentityRecord {
   readonly id: string;
   readonly name: string;
+  readonly employerId?: string | null;
   readonly projectCategory?: string | null;
   readonly client?: string | null;
   readonly contractNumber?: string | null;
@@ -225,11 +226,17 @@ export function evaluateProjectCreationIdentity(
   incoming: {
     readonly name: string;
     readonly sector: string;
+    readonly employerId?: string | null;
     readonly client?: string | null;
     readonly contractNumber?: string | null;
   },
   existingProjects: ReadonlyArray<ExistingProjectIdentityRecord>
 ): ProjectCreationIdentityDecision {
+  const incomingEmployer = incoming.employerId ?? null;
+  // Strict organizational scope: NULL matches ONLY legacy NULL-employer projects; non-NULL matches ONLY same employerId.
+  const scopedExistingProjects = existingProjects.filter(
+    (proj) => (proj.employerId ?? null) === incomingEmployer
+  );
   const incomingKey = buildCanonicalContractIdentityKey({
     sector: incoming.sector,
     client: incoming.client,
@@ -242,7 +249,7 @@ export function evaluateProjectCreationIdentity(
 
   // Case A: Confirmed same verified contract identity (regardless of project name!)
   if (incomingRef) {
-    for (const proj of existingProjects) {
+    for (const proj of scopedExistingProjects) {
       const existingRef = isMeaningfulContractRef(proj.contractNumber)
         ? normalizeContractToken(proj.contractNumber)
         : null;
@@ -289,7 +296,7 @@ export function evaluateProjectCreationIdentity(
   // Case B: Similar project name (without confirmed duplicate contract) -> WARN, never hard-block!
   const normIncomingName = normalizeEntityName(incoming.name);
   let similarCount = 0;
-  for (const proj of existingProjects) {
+  for (const proj of scopedExistingProjects) {
     const normExistingName = normalizeEntityName(proj.name);
     if (!normExistingName) continue;
     // If both have distinct meaningful contract refs, they are legitimately different contracts (Case C)
@@ -712,6 +719,7 @@ export function deriveLegacyDocumentFingerprintFromPersistedData(params: {
 export interface ExistingDocumentOwnershipRecord {
   readonly documentId: string;
   readonly projectId: string;
+  readonly employerId?: string | null;
   readonly sha256Hash: string;
   readonly documentRole: string;
   readonly isProjectApprovedOrVerified: boolean;
@@ -778,6 +786,7 @@ export type DocumentOwnershipDecision =
  */
 export function evaluateCrossProjectDocumentOwnership(params: {
   readonly selectedProjectId: string;
+  readonly selectedEmployerId?: string | null;
   readonly incomingSha256: string;
   readonly incomingRole: string;
   readonly incomingFingerprint: CanonicalDocumentFingerprint;
@@ -787,6 +796,7 @@ export function evaluateCrossProjectDocumentOwnership(params: {
 }): DocumentOwnershipDecision {
   const {
     selectedProjectId,
+    selectedEmployerId = null,
     incomingSha256,
     incomingRole,
     incomingFingerprint,
@@ -809,7 +819,10 @@ export function evaluateCrossProjectDocumentOwnership(params: {
     };
   }
 
-  const otherProjectDocs = existingDocuments.filter((d) => d.projectId !== selectedProjectId);
+  // Strict organizational scope: NULL matches ONLY legacy NULL-employer projects; assigned employer matches ONLY same employerId.
+  const otherProjectDocs = existingDocuments.filter(
+    (d) => d.projectId !== selectedProjectId && (d.employerId ?? null) === (selectedEmployerId ?? null)
+  );
   const isApprovedOwned = (d: ExistingDocumentOwnershipRecord): boolean =>
     d.isProjectApprovedOrVerified && d.isAuthoritativeDocument !== false;
 
@@ -1167,6 +1180,7 @@ export async function scanAllProjectsForIdentityCheck(
       select: {
         id: true,
         name: true,
+        employerId: true,
         projectCategory: true,
         client: true,
         contractNumber: true,
@@ -1216,6 +1230,7 @@ export async function scanAllProjectsForIdentityCheck(
       allProjects.push({
         id,
         name: String(p.name ?? ''),
+        employerId: typeof p.employerId === 'string' ? p.employerId : null,
         projectCategory: typeof p.projectCategory === 'string' ? p.projectCategory : null,
         client: typeof p.client === 'string' ? p.client : null,
         contractNumber: typeof p.contractNumber === 'string' ? p.contractNumber : null,
@@ -1260,6 +1275,7 @@ export async function scanAndEvaluateCrossProjectDocumentOwnership(
   db: unknown,
   params: {
     readonly selectedProjectId: string;
+    readonly selectedEmployerId?: string | null;
     readonly actorUserId: string;
     readonly actorRole: string;
     readonly incomingSha256: string;
@@ -1412,6 +1428,7 @@ export async function scanAndEvaluateCrossProjectDocumentOwnership(
     },
     project: {
       select: {
+        employerId: true,
         contractNumber: true,
         contractAmount: true,
         boqLocked: true,
@@ -1530,6 +1547,7 @@ export async function scanAndEvaluateCrossProjectDocumentOwnership(
     return {
       documentId: id,
       projectId: projId,
+      employerId: typeof projObj?.employerId === 'string' ? projObj.employerId : null,
       sha256Hash: String(cd.sha256Hash ?? ''),
       documentRole: String(cd.documentRole ?? 'OTHER'),
       isProjectApprovedOrVerified: isProjectApproved,
@@ -1584,6 +1602,7 @@ export async function scanAndEvaluateCrossProjectDocumentOwnership(
 
   const decision = evaluateCrossProjectDocumentOwnership({
     selectedProjectId: params.selectedProjectId,
+    selectedEmployerId: params.selectedEmployerId ?? null,
     incomingSha256: params.incomingSha256,
     incomingRole: params.incomingRole,
     incomingFingerprint: params.incomingFingerprint,
