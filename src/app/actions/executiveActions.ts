@@ -143,8 +143,9 @@ export async function getPreviewCoverage(projectId: string) {
   const { user, effectiveRole, isRealSystemAdmin } = await _getAccessDetails();
   if (!isRealSystemAdmin || !['SUPER_ADMIN','SYSTEM_ADMIN'].includes(effectiveRole)) return null;
   const { listAuthorizedProjectsBasic } = await import('@/lib/uboq/project-discovery');
+  const active = (await cookies()).get('activeProjectId')?.value;
   const result = await listAuthorizedProjectsBasic(prisma, {userId:user.id,sessionVersion:user.sessionVersion ?? 0},
-    { previewRecent:true, fallbackActiveProjectId:projectId === 'ALL' ? null : projectId });
+    { previewRecent:true, fallbackActiveProjectId:projectId === 'ALL' ? active : projectId });
   if (!['DISCOVERY_RPC_UNAVAILABLE','OK'].includes(result.status)) return null;
   return {partial: result.status !== 'OK', projects: result.projects
     .filter(p=>projectId === 'ALL' || p.id === projectId)

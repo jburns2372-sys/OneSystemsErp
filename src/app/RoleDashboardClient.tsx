@@ -65,7 +65,7 @@ const ROLE_BOUNDARIES: Record<string, string> = {
   'FIELD': 'Field operations access for daily logs and site accomplishments.'
 };
 
-export default function RoleDashboardClient({ stats, coverage, isSystemAdmin, initialRole = 'PROJECT_DIRECTOR' }: { coverage?: {projects:VisibleProject[];partial:boolean} | null, stats: any, isSystemAdmin?: boolean, initialRole?: string }) {
+export default function RoleDashboardClient({ stats, scopedSummary, coverage, isSystemAdmin, initialRole = 'PROJECT_DIRECTOR' }: { scopedSummary?: React.ReactNode, coverage?: {projects:VisibleProject[];partial:boolean} | null, stats: any, isSystemAdmin?: boolean, initialRole?: string }) {
   const router = useRouter();
   const [simulatedRoleState, setSimulatedRole] = useState(initialRole);
   const simulatedRole = isSystemAdmin ? simulatedRoleState : initialRole;
@@ -153,6 +153,7 @@ export default function RoleDashboardClient({ stats, coverage, isSystemAdmin, in
       </div>
 
       {coverage && simulatedRole === initialRole && <ProjectCoverage {...coverage} />}
+      {simulatedRole === initialRole && scopedSummary}
       {/* Explicit Backend Metrics Unavailable Banner */}
       {statsUnavailable && (
         <div

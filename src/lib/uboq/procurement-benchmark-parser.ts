@@ -466,7 +466,8 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
     // Track section/division heading rows as active category context without importing them as payable lines
     if (qty === 0 && unitCost === 0 && totalCost === 0) {
       if (desc.length <= 140 && !/^note\b/i.test(desc)) {
-        currentCategory = desc;
+        currentCategory = /^(?:for\s+)?(?:ground|grounding|neutral|phase)\s*:?$/i.test(desc) && currentCategory
+          ? currentCategory.split(' › ')[0] + ' › ' + desc : desc;
       }
       skippedNonPayableRows++;
       continue;
