@@ -1,26 +1,38 @@
 // @ts-nocheck
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { backendPrisma } from '../lib/prismaRls';
 const prisma = backendPrisma;
 
 const router = Router();
+const GLOBAL_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS']);
 
-// Helper to get user authentication details
-async function getUserAuthDetails(sessionId: string | null) {
-  let user = null;
-  if (sessionId) {
-    user = await prisma.user.findUnique({ where: { id: sessionId } });
+function requireVerifiedActor(req: any) {
+  const userId = String(req.user?.id || req.headers['x-user-session'] || '').trim();
+  if (!userId) {
+    throw Object.assign(new Error('UNAUTHORIZED: Authenticated actor session is required'), { statusCode: 401 });
   }
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
+  return userId;
+}
+
+async function getUserAuthDetails(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, status: true },
+  });
+  if (!user || String(user.status || '').toUpperCase() !== 'ACTIVE') {
+    throw Object.assign(new Error('UNAUTHORIZED: Active user session required'), { statusCode: 401 });
+  }
+  const isSuperAdmin = GLOBAL_ADMIN_ROLES.has(String(user.role || '').toUpperCase());
   return { user, isSuperAdmin };
 }
 
-// Helper to construct project filtering conditions based on auth and active project ID
-function getProjectFilter(isSuperAdmin: boolean, sessionId: string | null, activeProjectId: string | null) {
+function getProjectFilter(isSuperAdmin: boolean, userId: string, activeProjectId: string | null) {
   const filter: any = {};
-  if (!isSuperAdmin && sessionId) {
-    filter.userAssignments = { some: { userId: sessionId, assignmentStatus: 'active' } };
+  if (!isSuperAdmin) {
+    filter.OR = [
+      { managerId: userId },
+      { userAssignments: { some: { userId, assignmentStatus: { in: ['active', 'ACTIVE'] } } } },
+    ];
   }
   if (activeProjectId) {
     filter.id = activeProjectId;
@@ -28,13 +40,14 @@ function getProjectFilter(isSuperAdmin: boolean, sessionId: string | null, activ
   return filter;
 }
 
-// AWS Express endpoint for getFinancialReport
+// AWS Express endpoint for getFinancialReport (P0 hardened: verified actor only, project-scoped payables)
 router.post('/getFinancialReport', async (req, res) => {
   try {
-    const { sessionId, activeProjectId } = req.body;
+    const userId = requireVerifiedActor(req);
+    const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
 
-    const { isSuperAdmin } = await getUserAuthDetails(sessionId);
-    const projectFilter = getProjectFilter(isSuperAdmin, sessionId, activeProjectId);
+    const { isSuperAdmin } = await getUserAuthDetails(userId);
+    const projectFilter = getProjectFilter(isSuperAdmin, userId, activeProjectId);
 
     const projects = await prisma.project.findMany({
       where: projectFilter,
@@ -43,47 +56,64 @@ router.post('/getFinancialReport', async (req, res) => {
         name: true,
         contractAmount: true,
         status: true,
-        expenses: {
-          select: { amount: true }
-        }
-      }
+        expenses: { select: { amount: true } },
+        projectCostLedgers: {
+          where: { approvalStatus: 'APPROVED' },
+          select: { netAmount: true },
+        },
+      },
     });
 
-    const unpaidPOs = await prisma.purchaseOrder.aggregate({
-      where: { status: { not: 'PAID' } },
-      _sum: { totalAmount: true }
-    });
+    const allowedProjectIds = projects.map((p) => p.id);
 
-    const report = projects.map(p => {
-      const totalExpenses = p.expenses.reduce((sum, exp) => sum + exp.amount, 0);
+    // Strictly scope unpaid PO payables to the actor's accessible projects (NEVER leak global payables!)
+    const unpaidPOs = allowedProjectIds.length > 0
+      ? await prisma.purchaseOrder.aggregate({
+          where: {
+            status: { not: 'PAID' },
+            OR: [
+              { mr: { projectId: { in: allowedProjectIds } } },
+              { canvassForm: { projectId: { in: allowedProjectIds } } },
+            ],
+          },
+          _sum: { totalAmount: true },
+        })
+      : { _sum: { totalAmount: 0 } };
+
+    const report = projects.map((p) => {
+      const ledgerTotal = (p.projectCostLedgers || []).reduce((sum, l) => sum + Number(l.netAmount || 0), 0);
+      const expenseTotal = (p.expenses || []).reduce((sum, exp) => sum + Number(exp.amount || 0), 0);
+      // Avoid double counting: use authoritative ProjectCostLedger when populated, else direct expenses
+      const totalActualCost = ledgerTotal > 0 ? ledgerTotal : expenseTotal;
       return {
         projectId: p.id,
         projectName: p.name,
         status: p.status,
         budget: p.contractAmount || 0,
-        expenses: totalExpenses,
-        balance: (p.contractAmount || 0) - totalExpenses
+        expenses: totalActualCost,
+        balance: (p.contractAmount || 0) - totalActualCost,
       };
     });
 
     res.json({
       success: true,
       projectFinancials: report,
-      globalOutstandingPayables: unpaidPOs._sum.totalAmount || 0
+      globalOutstandingPayables: unpaidPOs._sum.totalAmount || 0,
     });
   } catch (error: any) {
     console.error('Error in getFinancialReport:', error);
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error?.statusCode || 500).json({ success: false, error: error.message });
   }
 });
 
-// AWS Express endpoint for getProjectReport
+// AWS Express endpoint for getProjectReport (P0 hardened: verified actor only)
 router.post('/getProjectReport', async (req, res) => {
   try {
-    const { sessionId, activeProjectId } = req.body;
+    const userId = requireVerifiedActor(req);
+    const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
 
-    const { isSuperAdmin } = await getUserAuthDetails(sessionId);
-    const projectFilter = getProjectFilter(isSuperAdmin, sessionId, activeProjectId);
+    const { isSuperAdmin } = await getUserAuthDetails(userId);
+    const projectFilter = getProjectFilter(isSuperAdmin, userId, activeProjectId);
 
     const projects = await prisma.project.findMany({
       where: projectFilter,
@@ -94,15 +124,19 @@ router.post('/getProjectReport', async (req, res) => {
         startDate: true,
         endDate: true,
         awardedBoqItems: {
-          select: { percentageAccomplished: true }
-        }
-      }
+          select: { percentageAccomplished: true, totalCost: true, amountAccomplished: true },
+        },
+      },
     });
 
-    const report = projects.map(p => {
+    const report = projects.map((p) => {
       let avgAccomplishment = 0;
-      if (p.awardedBoqItems.length > 0) {
-        const sum = p.awardedBoqItems.reduce((acc, item) => acc + (item.percentageAccomplished || 0), 0);
+      const totalContract = p.awardedBoqItems.reduce((acc, item) => acc + Number(item.totalCost || 0), 0);
+      const totalEarned = p.awardedBoqItems.reduce((acc, item) => acc + Number(item.amountAccomplished || 0), 0);
+      if (totalContract > 0 && totalEarned > 0) {
+        avgAccomplishment = (totalEarned / totalContract) * 100;
+      } else if (p.awardedBoqItems.length > 0) {
+        const sum = p.awardedBoqItems.reduce((acc, item) => acc + Number(item.percentageAccomplished || 0), 0);
         avgAccomplishment = sum / p.awardedBoqItems.length;
       }
 
@@ -112,28 +146,31 @@ router.post('/getProjectReport', async (req, res) => {
         status: p.status,
         startDate: p.startDate,
         endDate: p.endDate,
-        accomplishment: avgAccomplishment
+        accomplishment: avgAccomplishment,
       };
     });
 
     res.json({ success: true, data: report });
   } catch (error: any) {
     console.error('Error in getProjectReport:', error);
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error?.statusCode || 500).json({ success: false, error: error.message });
   }
 });
 
-// AWS Express endpoint for getInventoryReport (STK-UI-01: reconciles resource-governed opening + delivered - issued stock!)
+// AWS Express endpoint for getInventoryReport (P0 hardened: verified actor only + STK-UI-01 stock ledger)
 router.post('/getInventoryReport', async (req, res) => {
   try {
-    const { sessionId, activeProjectId } = req.body;
-    const effectiveSessionId = req.user?.id || sessionId;
-    const { isSuperAdmin } = await getUserAuthDetails(effectiveSessionId);
+    const userId = requireVerifiedActor(req);
+    const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
+    const { isSuperAdmin } = await getUserAuthDetails(userId);
 
     const baseWhere: any = {};
-    if (!isSuperAdmin && effectiveSessionId) {
+    if (!isSuperAdmin) {
       baseWhere.project = {
-        userAssignments: { some: { userId: effectiveSessionId, assignmentStatus: { in: ['active', 'ACTIVE'] } } }
+        OR: [
+          { managerId: userId },
+          { userAssignments: { some: { userId, assignmentStatus: { in: ['active', 'ACTIVE'] } } } },
+        ],
       };
     }
     if (activeProjectId) {
@@ -158,17 +195,17 @@ router.post('/getInventoryReport', async (req, res) => {
               stockId: acct.id,
               consolidatedBoqItemId: item.id,
               isUboqResourceGoverned: true,
-              category: item.category || 'UBOQ_RESOURCE',
-              resourceCode: acct.resourceCode,
-              description: `${acct.resourceDescription} (${acct.resourceSpec})`,
+              projectId: item.projectId,
+              itemCode: acct.resourceCode,
+              description: acct.resourceDescription,
               unit: acct.resourceUomNormalized,
-              allocatedUsableStockQty: Number(acct.allocatedUsableStockQty),
-              deliveredReceivedQty: Number(acct.deliveredReceivedQty),
-              consumedIssuedQty: Number(acct.consumedIssuedQty),
-              damagedQuarantinedQty: Number(acct.damagedReturnedQty),
+              deliveredQty: Number(acct.deliveredReceivedQty),
+              openingStockQty: Number(acct.allocatedUsableStockQty),
+              consumedQty: Number(acct.consumedIssuedQty),
+              damagedQty: Number(acct.damagedReturnedQty),
               quantityOnHand: qoh,
-              estimatedUnitCost: unitCost,
-              totalEstimatedValue: Number((qoh * unitCost).toFixed(2)),
+              unitCost,
+              totalValue: qoh * unitCost,
             });
           }
         }
@@ -177,13 +214,19 @@ router.post('/getInventoryReport', async (req, res) => {
         if (qoh > 0) {
           report.push({
             stockId: item.id,
+            consolidatedBoqItemId: item.id,
             isUboqResourceGoverned: false,
-            category: item.category || 'Uncategorized',
+            projectId: item.projectId,
+            itemCode: item.itemCode,
             description: item.description,
             unit: item.unit,
+            deliveredQty: item.deliveredQty,
+            openingStockQty: 0,
+            consumedQty: item.consumedQty,
+            damagedQty: 0,
             quantityOnHand: qoh,
-            estimatedUnitCost: item.unitCost,
-            totalEstimatedValue: Number((qoh * item.unitCost).toFixed(2)),
+            unitCost: item.unitCost,
+            totalValue: qoh * item.unitCost,
           });
         }
       }
@@ -192,7 +235,7 @@ router.post('/getInventoryReport', async (req, res) => {
     res.json({ success: true, data: report });
   } catch (error: any) {
     console.error('Error in getInventoryReport:', error);
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error?.statusCode || 500).json({ success: false, error: error.message });
   }
 });
 

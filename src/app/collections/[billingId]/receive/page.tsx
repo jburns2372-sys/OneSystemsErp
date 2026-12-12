@@ -1,29 +1,77 @@
-import React from "react";
-import Link from "next/link";
-import { prisma } from "@/lib/prisma";
-import ReceivePaymentForm from "./ReceivePaymentForm";
+import React from 'react';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { prisma } from '@/lib/prisma';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import ReceivePaymentForm from './ReceivePaymentForm';
+
+export const dynamic = 'force-dynamic';
 
 export default async function ReceivePaymentPage({ params }: { params: Promise<{ billingId: string }> }) {
+  const actor = await verifyOperationalSession();
+  if (!actor) {
+    redirect('/login');
+  }
+
   const { billingId } = await params;
 
-  const billing = await prisma.billing.findUnique({
+  const billingHeader = await prisma.billing.findUnique({
     where: { id: billingId },
-    include: {
-      project: { select: { name: true } },
-      payments: true,
-      deductions: true,
-    },
+    select: { id: true, projectId: true },
   });
+
+  if (!billingHeader) {
+    return <div className="p-6 text-gray-500">Billing record not found.</div>;
+  }
+
+  let billing: Awaited<ReturnType<typeof prisma.billing.findUnique<{
+    where: { id: string };
+    include: { project: { select: { name: true } }; payments: true; deductions: true };
+  }>>> = null;
+
+  try {
+    billing = await withUboqRlsContext(
+      { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: billingHeader.projectId },
+      async () => {
+        await assertProjectGraphOwnership(prisma, {
+          userId: actor.userId,
+          userRole: actor.role,
+          projectId: billingHeader.projectId,
+        });
+        return await prisma.billing.findUnique({
+          where: { id: billingId },
+          include: {
+            project: { select: { name: true } },
+            payments: true,
+            deductions: true,
+          },
+        });
+      }
+    );
+  } catch {
+    return (
+      <div className="p-6 max-w-2xl mx-auto">
+        <div className="bg-red-50 border border-red-200 text-red-800 p-5 rounded-lg">
+          <h2 className="font-semibold mb-1">Access Restricted</h2>
+          <p className="text-sm">You are not authorized to access billing collections for this project.</p>
+          <Link href="/collections" className="text-blue-600 hover:underline mt-3 inline-block text-sm">
+            &larr; Back to Collections
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!billing) {
     return <div className="p-6 text-gray-500">Billing record not found.</div>;
   }
 
-  const netAmountDue = billing.deductions[0]?.netAmountDue || billing.currentBillingAmount;
+  const netAmountDue = billing.deductions[0]?.netAmountDue ?? billing.currentBillingAmount;
   const currentTotalPaid = billing.payments.reduce((sum, p) => sum + p.amountPaid, 0);
-  const balance = netAmountDue - currentTotalPaid;
+  const balance = Math.max(0, netAmountDue - currentTotalPaid);
 
-  if (balance <= 0) {
+  if (balance <= 0.009 || billing.status === 'PAID') {
     return (
       <div className="p-6 max-w-7xl mx-auto space-y-6">
         <div className="bg-green-50 border border-green-200 text-green-800 p-6 rounded-lg">
@@ -52,8 +100,8 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
-          <ReceivePaymentForm 
-            billingId={billingId} 
+          <ReceivePaymentForm
+            billingId={billingId}
             netAmountDue={netAmountDue}
             balance={balance}
             billingNumber={billing.billingNumber}
@@ -75,19 +123,19 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
               <li className="flex justify-between border-b pb-2">
                 <span className="text-gray-500">Gross Amount</span>
                 <span className="font-medium text-gray-900">
-                  {new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(billing.currentBillingAmount)}
+                  {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(billing.currentBillingAmount)}
                 </span>
               </li>
               <li className="flex justify-between border-b pb-2">
                 <span className="text-gray-500">Net Due</span>
                 <span className="font-medium text-gray-900">
-                  {new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(netAmountDue)}
+                  {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(netAmountDue)}
                 </span>
               </li>
               <li className="flex justify-between text-green-600 pt-1">
                 <span>Already Paid</span>
                 <span className="font-medium">
-                  {new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(currentTotalPaid)}
+                  {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(currentTotalPaid)}
                 </span>
               </li>
             </ul>
