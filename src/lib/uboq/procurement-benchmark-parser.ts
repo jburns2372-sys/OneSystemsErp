@@ -482,7 +482,8 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
       unit: neutralizeSpreadsheetFormulaForCsv((unit || 'LOT').slice(0, 40)),
       quantity: qty,
       unitCost: round2(unitCost),
-      totalCost: round2(totalCost),
+      // Preserve the source amount at workbook precision. Round the sum once.
+      totalCost,
       sourceSheet: grid.sheetName,
       sourceRowNumber: r.rowNumber,
     });
