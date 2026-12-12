@@ -165,12 +165,23 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
           reportTitle: 'BOQ Summary',
         },
       },
-      buildMasterBoqDatasetFromSource: () => ({ projectId: 'proj-1', rows: [] }),
+      buildMasterBoqDatasetFromSource: () => ({ projectId: 'proj-1', rows: [], recalculatedTotal: 500000 }),
       exportMasterReportToXlsxBuffer: async () => Buffer.from('xlsx'),
       previewOptionalInputMapping: () => ({}),
-      projectMasterBoqReport: () => ({}),
+      projectMasterBoqReport: (_dataset, config) => ({ configUsed: config }),
+      redactMasterDatasetForRole: (dataset, maskInternal) => ({ ...dataset, __maskedInternalCosts: Boolean(maskInternal) }),
+      sanitizeCalculatedColumns: (cols) => (Array.isArray(cols) ? cols.filter((c) => c && c.key && !String(c.leftKey || '').startsWith('calc:')) : []),
+      sanitizeColumnWidths: (w) => (w && typeof w === 'object' ? w : {}),
+      sanitizeFrozenColumns: (f) => (Array.isArray(f) ? f.slice(0, 5) : []),
     },
   });
+
+  async function get(actor) {
+    currentActor = actor;
+    const req = { url: 'http://localhost/api/projects/proj-1/master-boq-report' };
+    const res = await route.GET(req, { params: Promise.resolve({ id: 'proj-1' }) });
+    return { status: res.status, json: await res.json() };
+  }
 
   async function post(actor, body) {
     currentActor = actor;
@@ -179,7 +190,7 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
     return { status: res.status, json: await res.json() };
   }
 
-  return { post, rows, lockCalls };
+  return { get, post, rows, lockCalls };
 }
 
 test('PR #31: Authorized viewer can save/update own PRIVATE layout, but is blocked 403 from PROJECT_SHARED', async () => {
@@ -362,4 +373,48 @@ test('PR #31: Explicit RolePermission deny override blocks PROJECT_SHARED creati
   });
   assert.equal(rDenied.status, 403);
   assert.equal(rDenied.json.error, 'LAYOUT_SHARING_FORBIDDEN');
+});
+
+test('V1.2.1 Section 6: Server masks internal cost columns for EXTERNAL_VIEWER and persists frozenColumns/columnWidths/calculatedColumns', async () => {
+  const viewer = { userId: 'u-ext', role: 'VIEWER', sessionVersion: 1 };
+  const pm = { userId: 'u-pm', role: 'PROJECT_MANAGER', sessionVersion: 1 };
+  const h = createHarness({
+    actorCapsByUserId: {
+      'u-ext': { effectiveRole: 'VIEWER', fieldAccessRole: 'EXTERNAL_VIEWER', canWritePrivate: false, canShareProject: false, canReadFormalFinancialAudit: false },
+      'u-pm': { effectiveRole: 'PROJECT_MANAGER', fieldAccessRole: 'PROJECT_MANAGER', canWritePrivate: true, canShareProject: true, canReadFormalFinancialAudit: true },
+    },
+  });
+
+  // 1. GET for EXTERNAL_VIEWER masks internal cost columns server-side
+  const gExt = await h.get(viewer);
+  assert.equal(gExt.status, 200);
+  assert.equal(gExt.json.capabilities.maskInternalCostColumns, true);
+  assert.equal(gExt.json.masterSource.__maskedInternalCosts, true);
+
+  // 2. GET for PM with financial audit rights does NOT mask internal cost columns
+  const gPm = await h.get(pm);
+  assert.equal(gPm.status, 200);
+  assert.equal(gPm.json.capabilities.maskInternalCostColumns, false);
+  assert.equal(gPm.json.masterSource.__maskedInternalCosts, false);
+
+  // 3. SAVE_LAYOUT persists selected frozenColumns, columnWidths, and safe calculatedColumns in groupingRulesJson
+  const saved = await h.post(pm, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Executive Custom Columns',
+    sharingScope: 'PROJECT_SHARED',
+    config: {
+      purpose: 'BOQ_SUMMARY',
+      selectedColumns: ['itemCode', 'description', 'effectiveAwardedUnitRate', 'finalLineAmount', 'calc:rate_ratio'],
+      frozenColumns: ['itemCode', 'description'],
+      columnWidths: { itemCode: 120, description: 340 },
+      calculatedColumns: [
+        { key: 'calc:rate_ratio', label: 'Effective Rate Ratio', leftKey: 'finalLineAmount', op: 'DIV_SAFE', rightKey: 'quantity', format: 'currency' },
+      ],
+    },
+  });
+  assert.equal(saved.status, 201);
+  const storedRow = h.rows[h.rows.length - 1];
+  assert.deepEqual(storedRow.groupingRulesJson.frozenColumns, ['itemCode', 'description']);
+  assert.deepEqual(storedRow.groupingRulesJson.columnWidths, { itemCode: 120, description: 340 });
+  assert.equal(storedRow.groupingRulesJson.calculatedColumns.length, 1);
 });

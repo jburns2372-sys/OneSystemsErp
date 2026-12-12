@@ -13,6 +13,10 @@ import {
   MASTER_REPORT_PRESETS,
   previewOptionalInputMapping,
   projectMasterBoqReport,
+  redactMasterDatasetForRole,
+  sanitizeCalculatedColumns,
+  sanitizeColumnWidths,
+  sanitizeFrozenColumns,
   type MasterReportLayoutConfig,
   type MasterReportPurpose,
 } from '@/lib/uboq/master-report-builder';
@@ -37,11 +41,13 @@ async function resolveSharedLayoutEditAuthority(
   txInput: unknown,
   actor: { userId: string; role: string },
   projectId: string
-): Promise<{ effectiveRole: string; canShareProject: boolean }> {
+): Promise<{ effectiveRole: string; canShareProject: boolean; maskInternalCostColumns: boolean }> {
   const tx = txInput as Prisma.TransactionClient;
   const caps = await resolveActorLayoutCapabilities(tx, actor.userId, projectId);
+  const maskInternalCostColumns =
+    caps.fieldAccessRole === 'EXTERNAL_VIEWER' || !caps.canReadFormalFinancialAudit;
   if (!caps.canShareProject) {
-    return { effectiveRole: caps.effectiveRole, canShareProject: false };
+    return { effectiveRole: caps.effectiveRole, canShareProject: false, maskInternalCostColumns };
   }
 
   // Also honor any explicit RolePermission deny override on UBOQ / REPORTS modules
@@ -59,12 +65,12 @@ async function resolveSharedLayoutEditAuthority(
         select: { canCreate: true, canEditDraft: true },
       });
       if (perm && !perm.canCreate && !perm.canEditDraft) {
-        return { effectiveRole: caps.effectiveRole, canShareProject: false };
+        return { effectiveRole: caps.effectiveRole, canShareProject: false, maskInternalCostColumns };
       }
     }
   }
 
-  return { effectiveRole: caps.effectiveRole, canShareProject: true };
+  return { effectiveRole: caps.effectiveRole, canShareProject: true, maskInternalCostColumns };
 }
 
 function isValidPurpose(v: unknown): v is MasterReportPurpose {
@@ -155,7 +161,13 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
           : {};
       const persistedSummary = (meta.awardedBoqVerification ?? null) as Partial<AwardedBoqVerificationReport> | null;
 
-      const dataset = sourceDoc
+      const shareAuth = await resolveSharedLayoutEditAuthority(prisma, actor, projectId).catch(() => ({
+        effectiveRole: actor.role,
+        canShareProject: false,
+        maskInternalCostColumns: true,
+      }));
+
+      const rawDataset = sourceDoc
         ? buildMasterBoqDatasetFromSource({
             projectId: project.id,
             projectName: project.name,
@@ -171,6 +183,7 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
             hasVerifiedProgressRecords: false,
           })
         : null;
+      const dataset = rawDataset ? redactMasterDatasetForRole(rawDataset, shareAuth.maskInternalCostColumns) : null;
 
       const savedLayouts = savedRows.map((row) => {
         const grouping =
@@ -208,6 +221,9 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
             reportNumber: typeof grouping.reportNumber === 'string' ? grouping.reportNumber : '',
             periodEnding: typeof grouping.periodEnding === 'string' ? grouping.periodEnding : '',
             showSignatureBlock: Boolean(grouping.showSignatureBlock),
+            frozenColumns: sanitizeFrozenColumns(grouping.frozenColumns),
+            columnWidths: sanitizeColumnWidths(grouping.columnWidths),
+            calculatedColumns: sanitizeCalculatedColumns(grouping.calculatedColumns, shareAuth.maskInternalCostColumns),
           } satisfies MasterReportLayoutConfig,
         };
       });
@@ -220,11 +236,6 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
           sec.layoutMetaJson && typeof sec.layoutMetaJson === 'object' && !Array.isArray(sec.layoutMetaJson)
             ? (sec.layoutMetaJson as Record<string, string>)
             : {},
-      }));
-
-      const shareAuth = await resolveSharedLayoutEditAuthority(prisma, actor, projectId).catch(() => ({
-        effectiveRole: actor.role,
-        canShareProject: false,
       }));
 
       return { project, dataset, candidates, savedLayouts, inputMapping, capabilities: shareAuth };
@@ -310,10 +321,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       reportNumber: String(rawConfig.reportNumber ?? '').trim().slice(0, 40),
       periodEnding: String(rawConfig.periodEnding ?? '').trim().slice(0, 60),
       showSignatureBlock: Boolean(rawConfig.showSignatureBlock),
+      frozenColumns: sanitizeFrozenColumns(rawConfig.frozenColumns),
+      columnWidths: sanitizeColumnWidths(rawConfig.columnWidths),
+      calculatedColumns: sanitizeCalculatedColumns(rawConfig.calculatedColumns, ctx.capabilities.maskInternalCostColumns),
     };
 
     if (action === 'EXPORT_XLSX') {
-      const projected = projectMasterBoqReport(ctx.dataset, config);
+      const projected = projectMasterBoqReport(ctx.dataset, config, undefined, {
+        maskInternalCostColumns: ctx.capabilities.maskInternalCostColumns,
+      });
       const buffer = await exportMasterReportToXlsxBuffer(ctx.dataset, projected);
       const safeName = `${purpose.toLowerCase()}_${ctx.project.id.slice(0, 12)}.xlsx`;
       return new NextResponse(new Uint8Array(buffer), {
@@ -483,6 +499,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
                   reportNumber: config.reportNumber,
                   periodEnding: config.periodEnding,
                   showSignatureBlock: config.showSignatureBlock,
+                  frozenColumns: config.frozenColumns ?? [],
+                  columnWidths: config.columnWidths ?? {},
+                  calculatedColumns: config.calculatedColumns ?? [],
                 } as unknown as Prisma.InputJsonValue,
                 isSystemPreset: false,
                 versionNumber: nextVersion,

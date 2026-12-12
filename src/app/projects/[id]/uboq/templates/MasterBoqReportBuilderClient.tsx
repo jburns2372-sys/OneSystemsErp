@@ -8,6 +8,8 @@ import {
   type MasterBoqDataset,
   type MasterReportLayoutConfig,
   type MasterReportPurpose,
+  type SafeCalcOperator,
+  type SafeCalculatedColumnSpec,
 } from '@/lib/uboq/master-report-builder';
 
 interface SavedMasterLayout {
@@ -59,11 +61,18 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
   const [layoutName, setLayoutName] = useState('');
   const [sharingScope, setSharingScope] = useState<'PRIVATE' | 'PROJECT_SHARED'>('PRIVATE');
   const [canShareProject, setCanShareProject] = useState(false);
+  const [maskInternalCosts, setMaskInternalCosts] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [freezeFirstCol, setFreezeFirstCol] = useState(true);
   const [page, setPage] = useState(1);
+
+  // Safe typed calculated column builder state (zero eval / arbitrary code)
+  const [calcHeading, setCalcHeading] = useState('');
+  const [calcLeft, setCalcLeft] = useState('finalLineAmount');
+  const [calcOp, setCalcOp] = useState<SafeCalcOperator>('DIV_SAFE');
+  const [calcRight, setCalcRight] = useState('quantity');
+  const [calcFormat, setCalcFormat] = useState<'currency' | 'number' | 'percent'>('currency');
 
   // Optional Input Mapping preview state (Phase D)
   const [remapFrom, setRemapFrom] = useState('');
@@ -89,6 +98,7 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
       setInputMapping(Array.isArray(json.inputMapping) ? json.inputMapping : []);
       const allowShare = Boolean(json.capabilities?.canShareProject);
       setCanShareProject(allowShare);
+      setMaskInternalCosts(Boolean(json.capabilities?.maskInternalCostColumns));
       setSharingScope(allowShare ? 'PROJECT_SHARED' : 'PRIVATE');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load Master BOQ Report Builder.');
@@ -98,13 +108,43 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
   }, [projectId]);
 
   useEffect(() => {
-    void loadMasterData();
-  }, [loadMasterData]);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/master-boq-report`, {
+          cache: 'no-store',
+        });
+        const json = await res.json();
+        if (!active) return;
+        if (!res.ok) {
+          throw new Error(json?.error || 'Could not load Master BOQ data.');
+        }
+        setDataset(json.masterSource ?? null);
+        setSavedLayouts(Array.isArray(json.savedLayouts) ? json.savedLayouts : []);
+        setInputMapping(Array.isArray(json.inputMapping) ? json.inputMapping : []);
+        const allowShare = Boolean(json.capabilities?.canShareProject);
+        setCanShareProject(allowShare);
+        setMaskInternalCosts(Boolean(json.capabilities?.maskInternalCostColumns));
+        setSharingScope(allowShare ? 'PROJECT_SHARED' : 'PRIVATE');
+        setError(null);
+      } catch (e) {
+        if (!active) return;
+        setError(e instanceof Error ? e.message : 'Unable to load Master BOQ Report Builder.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   const projected = useMemo(() => {
     if (!dataset) return null;
-    return projectMasterBoqReport(dataset, config);
-  }, [dataset, config]);
+    return projectMasterBoqReport(dataset, config, undefined, {
+      maskInternalCostColumns: maskInternalCosts,
+    });
+  }, [dataset, config, maskInternalCosts]);
 
   const filteredAndSortedRows = useMemo(() => {
     if (!projected) return [];
@@ -141,6 +181,19 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
     return filteredAndSortedRows.slice(start, start + pageSize);
   }, [filteredAndSortedRows, safePage]);
 
+  const frozenLeftByKey = useMemo(() => {
+    const offsets: Record<string, number> = {};
+    if (!projected) return offsets;
+    let acc = 0;
+    for (const c of projected.columns) {
+      if (c.frozen) {
+        offsets[c.key] = acc;
+        acc += c.widthPx ?? (c.key === 'description' ? 280 : 130);
+      }
+    }
+    return offsets;
+  }, [projected]);
+
   function toggleSort(colKey: string) {
     if (sortCol !== colKey) {
       setSortCol(colKey);
@@ -163,6 +216,9 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
       includeHeadings: true,
       includeNotes: true,
       includeSubtotals: true,
+      frozenColumns: [],
+      columnWidths: {},
+      calculatedColumns: [],
     });
     setActiveLayoutGroupId(null);
     setActiveLayoutId(null);
@@ -170,6 +226,55 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
     setSortCol(null);
     setPage(1);
     setNotice('Restored original uploaded BOQ presentation (underlying contractual source untouched).');
+  }
+
+  function toggleFreezeColumn(colKey: string) {
+    setConfig((prev) => {
+      const current = prev.frozenColumns ? [...prev.frozenColumns] : [];
+      const exists = current.includes(colKey);
+      const next = exists ? current.filter((k) => k !== colKey) : [...current, colKey].slice(0, 5);
+      return { ...prev, frozenColumns: next };
+    });
+  }
+
+  function updateColumnWidth(colKey: string, widthPx: number) {
+    if (!Number.isFinite(widthPx)) return;
+    const clamped = Math.round(Math.min(480, Math.max(80, widthPx)));
+    setConfig((prev) => ({
+      ...prev,
+      columnWidths: { ...(prev.columnWidths ?? {}), [colKey]: clamped },
+    }));
+  }
+
+  function handleAddCalculatedColumn() {
+    const cleanHeading = calcHeading.trim();
+    if (!cleanHeading) return;
+    const slug = cleanHeading.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32) || 'metric';
+    const id = `calc:${slug}_${Date.now().toString(36).slice(-4)}`;
+    const spec: SafeCalculatedColumnSpec = {
+      id,
+      heading: cleanHeading,
+      leftColumnKey: calcLeft,
+      operator: calcOp,
+      rightColumnKey: calcRight,
+      format: calcFormat,
+    };
+    setConfig((prev) => ({
+      ...prev,
+      selectedColumns: [...prev.selectedColumns, id],
+      calculatedColumns: [...(prev.calculatedColumns ?? []), spec],
+    }));
+    setCalcHeading('');
+    setNotice(`Added safe typed calculated column "${cleanHeading}" (zero-denominator protected, no arbitrary code execution).`);
+  }
+
+  function removeCalculatedColumn(calcId: string) {
+    setConfig((prev) => ({
+      ...prev,
+      selectedColumns: prev.selectedColumns.filter((k) => k !== calcId),
+      calculatedColumns: (prev.calculatedColumns ?? []).filter((c) => c.id !== calcId),
+      frozenColumns: (prev.frozenColumns ?? []).filter((k) => k !== calcId),
+    }));
   }
 
   function applyDirectIndirectUnitCostHeading() {
@@ -438,29 +543,105 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
         </div>
 
         <div style={{ padding: '12px', borderRadius: '8px', background: 'rgba(2, 6, 23, 0.65)', border: '1px solid rgba(148,163,184,0.2)' }}>
-          <div style={{ fontWeight: 700, fontSize: '0.84rem', marginBottom: '8px' }}>Selected Output Columns — Rename &amp; Reorder ({config.selectedColumns.length})</div>
+          <div style={{ fontWeight: 700, fontSize: '0.84rem', marginBottom: '8px' }}>Selected Output Columns — Rename, Reorder, Resize &amp; Freeze ({config.selectedColumns.length})</div>
           <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'grid', gap: '6px' }}>
             {config.selectedColumns.map((key, idx) => {
               const def = dataset.availableColumns.find((c) => c.key === key);
-              if (!def) return null;
+              const calcDef = (config.calculatedColumns ?? []).find((c) => c.id === key);
+              const label = def?.defaultHeading ?? calcDef?.heading;
+              if (!label) return null;
+              const isPinned = (config.frozenColumns ?? []).includes(key);
+              const currentWidth = config.columnWidths?.[key] ?? (key === 'description' ? 280 : 130);
               return (
                 <div key={key} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ width: '20px', fontSize: '0.74rem', color: '#64748b' }}>{idx + 1}.</span>
                   <input
                     type="text"
-                    value={config.headingAliases[key] ?? def.defaultHeading}
+                    value={config.headingAliases[key] ?? label}
                     onChange={(e) => renameHeading(key, e.target.value)}
-                    aria-label={`Heading for ${def.defaultHeading}`}
+                    aria-label={`Heading for ${label}`}
                     style={{ flex: 1, padding: '4px 8px', borderRadius: '5px', border: '1px solid rgba(148,163,184,0.3)', background: '#0f172a', color: '#f8fafc', fontSize: '0.78rem' }}
                   />
-                  <button type="button" onClick={() => moveColumn(key, -1)} disabled={idx === 0} aria-label={`Move ${def.defaultHeading} left`} style={{ padding: '3px 7px', borderRadius: '4px', border: '1px solid rgba(148,163,184,0.3)', background: '#1e293b', color: '#e2e8f0', cursor: 'pointer' }}>&larr;</button>
-                  <button type="button" onClick={() => moveColumn(key, 1)} disabled={idx === config.selectedColumns.length - 1} aria-label={`Move ${def.defaultHeading} right`} style={{ padding: '3px 7px', borderRadius: '4px', border: '1px solid rgba(148,163,184,0.3)', background: '#1e293b', color: '#e2e8f0', cursor: 'pointer' }}>&rarr;</button>
+                  <input
+                    type="number"
+                    min={80}
+                    max={480}
+                    step={10}
+                    value={currentWidth}
+                    onChange={(e) => updateColumnWidth(key, Number(e.target.value))}
+                    title="Column width (px)"
+                    aria-label={`Width for ${label}`}
+                    style={{ width: '62px', padding: '3px 5px', borderRadius: '4px', border: '1px solid rgba(148,163,184,0.3)', background: '#0f172a', color: '#cbd5e1', fontSize: '0.74rem' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleFreezeColumn(key)}
+                    title={isPinned ? 'Unfreeze column' : 'Freeze column'}
+                    aria-label={`Freeze ${label}`}
+                    style={{
+                      padding: '3px 6px',
+                      borderRadius: '4px',
+                      border: isPinned ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.3)',
+                      background: isPinned ? 'rgba(56,189,248,0.22)' : '#1e293b',
+                      color: isPinned ? '#7dd3fc' : '#94a3b8',
+                      fontSize: '0.72rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {isPinned ? 'Pinned' : 'Pin'}
+                  </button>
+                  <button type="button" onClick={() => moveColumn(key, -1)} disabled={idx === 0} aria-label={`Move ${label} left`} style={{ padding: '3px 7px', borderRadius: '4px', border: '1px solid rgba(148,163,184,0.3)', background: '#1e293b', color: '#e2e8f0', cursor: 'pointer' }}>&larr;</button>
+                  <button type="button" onClick={() => moveColumn(key, 1)} disabled={idx === config.selectedColumns.length - 1} aria-label={`Move ${label} right`} style={{ padding: '3px 7px', borderRadius: '4px', border: '1px solid rgba(148,163,184,0.3)', background: '#1e293b', color: '#e2e8f0', cursor: 'pointer' }}>&rarr;</button>
+                  {calcDef && (
+                    <button type="button" onClick={() => removeCalculatedColumn(key)} aria-label={`Remove ${label}`} style={{ padding: '3px 6px', borderRadius: '4px', border: '1px solid rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.12)', color: '#fca5a5', cursor: 'pointer' }}>×</button>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
       </div>
+
+      {/* Safe Typed Calculated Column Builder (Zero Arbitrary Code Execution) */}
+      <details style={{ marginBottom: '14px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(2,6,23,0.55)', border: '1px solid rgba(148,163,184,0.2)' }}>
+        <summary style={{ cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, color: '#bae6fd' }}>
+          Add Safe Typed Calculated Column ({(config.calculatedColumns ?? []).length} configured — zero-denominator protected)
+        </summary>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginTop: '8px', fontSize: '0.78rem' }}>
+          <input
+            type="text"
+            value={calcHeading}
+            onChange={(e) => setCalcHeading(e.target.value)}
+            placeholder="Column Heading (e.g. Balance Amount)"
+            aria-label="Calculated column heading"
+            style={{ padding: '5px 8px', borderRadius: '5px', border: '1px solid rgba(148,163,184,0.3)', background: '#0f172a', color: '#f8fafc', minWidth: '200px' }}
+          />
+          <select value={calcLeft} onChange={(e) => setCalcLeft(e.target.value)} aria-label="Left numeric column" style={{ padding: '5px 7px', borderRadius: '5px', background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)' }}>
+            {dataset.availableColumns.filter((c) => c.format !== 'text' && !c.key.startsWith('extra:')).map((c) => (
+              <option key={c.key} value={c.key}>{c.defaultHeading}</option>
+            ))}
+          </select>
+          <select value={calcOp} onChange={(e) => setCalcOp(e.target.value as SafeCalcOperator)} aria-label="Calculation operator" style={{ padding: '5px 7px', borderRadius: '5px', background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)' }}>
+            <option value="ADD">+</option>
+            <option value="SUB">−</option>
+            <option value="MUL">×</option>
+            <option value="DIV_SAFE">÷ (zero-safe)</option>
+          </select>
+          <select value={calcRight} onChange={(e) => setCalcRight(e.target.value)} aria-label="Right numeric column" style={{ padding: '5px 7px', borderRadius: '5px', background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)' }}>
+            {dataset.availableColumns.filter((c) => c.format !== 'text' && !c.key.startsWith('extra:')).map((c) => (
+              <option key={c.key} value={c.key}>{c.defaultHeading}</option>
+            ))}
+          </select>
+          <select value={calcFormat} onChange={(e) => setCalcFormat(e.target.value as 'currency' | 'number' | 'percent')} aria-label="Calculated column format" style={{ padding: '5px 7px', borderRadius: '5px', background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)' }}>
+            <option value="currency">Currency (₱)</option>
+            <option value="number">Number</option>
+            <option value="percent">Percent (%)</option>
+          </select>
+          <button type="button" disabled={!calcHeading.trim()} onClick={handleAddCalculatedColumn} style={{ padding: '5px 12px', borderRadius: '5px', border: 'none', background: '#38bdf8', color: '#0f172a', fontWeight: 700, cursor: 'pointer' }}>
+            + Add Column
+          </button>
+        </div>
+      </details>
 
       {/* 3. Report Header, Row Filters & Persistent Saved Layouts */}
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '14px', fontSize: '0.8rem' }}>
@@ -491,9 +672,6 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
         </label>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
           <input type="checkbox" checked={config.showSignatureBlock} onChange={(e) => setConfig((p) => ({ ...p, showSignatureBlock: e.target.checked }))} /> Signature Block
-        </label>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-          <input type="checkbox" checked={freezeFirstCol} onChange={(e) => setFreezeFirstCol(e.target.checked)} /> Freeze 1st Column
         </label>
         <input
           type="search"
@@ -601,8 +779,10 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem', color: '#e2e8f0' }}>
           <thead>
             <tr style={{ background: '#020617', position: 'sticky', top: 0, zIndex: 2 }}>
-              {projected.columns.map((c, colIdx) => {
-                const isFrozen = freezeFirstCol && colIdx === 0;
+              {projected.columns.map((c) => {
+                const colWidth = c.widthPx ?? (c.key === 'description' ? 280 : 130);
+                const isFrozen = Boolean(c.frozen);
+                const leftPx = frozenLeftByKey[c.key] ?? 0;
                 const isSorted = sortCol === c.key;
                 return (
                   <th
@@ -611,12 +791,14 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
                     title="Click to sort column"
                     style={{
                       padding: '8px 9px',
+                      minWidth: `${colWidth}px`,
+                      width: `${colWidth}px`,
                       textAlign: c.format === 'currency' || c.format === 'number' || c.format === 'percent' ? 'right' : 'left',
                       borderBottom: '1px solid rgba(148,163,184,0.28)',
                       whiteSpace: 'nowrap',
                       cursor: 'pointer',
                       userSelect: 'none',
-                      ...(isFrozen ? { position: 'sticky', left: 0, zIndex: 3, background: '#020617', borderRight: '1px solid rgba(148,163,184,0.25)' } : {}),
+                      ...(isFrozen ? { position: 'sticky', left: `${leftPx}px`, zIndex: 3, background: '#020617', borderRight: '1px solid rgba(56,189,248,0.3)' } : {}),
                     }}
                   >
                     {c.heading}{isSorted ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
@@ -630,16 +812,20 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
               const isHeading = row.classification === 'HEADING' || row.classification === 'SUBHEADING';
               return (
                 <tr key={row.id} style={{ borderTop: '1px solid rgba(148,163,184,0.12)', background: isHeading ? 'rgba(30,41,59,0.55)' : 'transparent', fontWeight: isHeading ? 700 : 400 }}>
-                  {projected.columns.map((c, colIdx) => {
-                    const isFrozen = freezeFirstCol && colIdx === 0;
+                  {projected.columns.map((c) => {
+                    const colWidth = c.widthPx ?? (c.key === 'description' ? 280 : 130);
+                    const isFrozen = Boolean(c.frozen);
+                    const leftPx = frozenLeftByKey[c.key] ?? 0;
                     return (
                       <td
                         key={c.key}
                         style={{
                           padding: '7px 9px',
+                          minWidth: `${colWidth}px`,
+                          width: `${colWidth}px`,
                           textAlign: c.format === 'currency' || c.format === 'number' || c.format === 'percent' ? 'right' : 'left',
                           whiteSpace: c.key === 'description' ? 'normal' : 'nowrap',
-                          ...(isFrozen ? { position: 'sticky', left: 0, zIndex: 1, background: isHeading ? '#1e293b' : '#0f172a', borderRight: '1px solid rgba(148,163,184,0.18)' } : {}),
+                          ...(isFrozen ? { position: 'sticky', left: `${leftPx}px`, zIndex: 1, background: isHeading ? '#1e293b' : '#0f172a', borderRight: '1px solid rgba(56,189,248,0.2)' } : {}),
                         }}
                       >
                         {formatCellValue(row.values[c.key], c.format)}

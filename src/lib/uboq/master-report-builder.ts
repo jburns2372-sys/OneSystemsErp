@@ -15,6 +15,149 @@ export type MasterReportPurpose =
 
 export type MasterColumnFormat = 'text' | 'number' | 'currency' | 'percent' | 'formula';
 
+export type SafeCalcOperator = 'ADD' | 'SUB' | 'MUL' | 'DIV_SAFE';
+
+export interface SafeCalculatedColumnSpec {
+  readonly id: string;
+  readonly heading: string;
+  readonly leftColumnKey: string;
+  readonly operator: SafeCalcOperator;
+  readonly rightColumnKey: string;
+  readonly format: 'number' | 'currency' | 'percent';
+}
+
+export const SAFE_NUMERIC_CALC_OPERANDS: ReadonlySet<string> = new Set([
+  'quantity',
+  'effectiveAwardedUnitRate',
+  'finalLineAmount',
+  'weightedPct',
+  'directUnitCost',
+  'directCost',
+  'ocmAmount',
+  'profitAmount',
+  'vatAmount',
+  'indirectCost',
+  'currentPeriodQty',
+  'currentPeriodAmt',
+  'previousAccomplishmentAmt',
+  'thisPeriodAmt',
+  'cumulativeAccomplishmentAmt',
+  'percentCompleted',
+]);
+
+export const INTERNAL_COST_COLUMN_KEYS: ReadonlySet<string> = new Set([
+  'directUnitCost',
+  'directCost',
+  'ocmAmount',
+  'profitAmount',
+  'indirectCost',
+]);
+
+export function sanitizeCalculatedColumns(
+  raw: unknown,
+  maskInternalCostColumns = false
+): SafeCalculatedColumnSpec[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SafeCalculatedColumnSpec[] = [];
+  const seenIds = new Set<string>();
+  for (const item of raw.slice(0, 12)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawId = String(rec.id ?? '').trim().replace(/^calc:/, '');
+    if (!/^[a-zA-Z0-9_-]{2,48}$/.test(rawId)) continue;
+    const id = `calc:${rawId}`;
+    if (seenIds.has(id)) continue;
+    const left = String(rec.leftColumnKey ?? '').trim();
+    const right = String(rec.rightColumnKey ?? '').trim();
+    const op = String(rec.operator ?? '').trim().toUpperCase() as SafeCalcOperator;
+    const fmt = String(rec.format ?? 'currency').trim() as 'number' | 'currency' | 'percent';
+    // Prevent arbitrary expressions and circular calc:* references
+    if (!SAFE_NUMERIC_CALC_OPERANDS.has(left) || !SAFE_NUMERIC_CALC_OPERANDS.has(right)) continue;
+    if (!['ADD', 'SUB', 'MUL', 'DIV_SAFE'].includes(op)) continue;
+    if (!['number', 'currency', 'percent'].includes(fmt)) continue;
+    if (maskInternalCostColumns && (INTERNAL_COST_COLUMN_KEYS.has(left) || INTERNAL_COST_COLUMN_KEYS.has(right))) {
+      continue;
+    }
+    const heading = String(rec.heading ?? rawId).replace(/[\x00-\x1f\x7f]/g, '').replace(/^[=+@-]+/, '').trim().slice(0, 90);
+    if (!heading) continue;
+    seenIds.add(id);
+    out.push({ id, heading, leftColumnKey: left, operator: op, rightColumnKey: right, format: fmt });
+  }
+  return out;
+}
+
+export function sanitizeColumnWidths(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const n = Number(v);
+    if (typeof k === 'string' && k.length <= 80 && Number.isFinite(n)) {
+      out[k] = Math.round(Math.min(480, Math.max(80, n)));
+    }
+  }
+  return out;
+}
+
+export function sanitizeFrozenColumns(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw.slice(0, 5)) {
+    const k = String(item ?? '').trim();
+    if (k && k.length <= 80 && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
+}
+
+export function evaluateSafeCalcValue(
+  spec: SafeCalculatedColumnSpec,
+  rowNumericValues: Record<string, number | null>
+): number | null {
+  const l = rowNumericValues[spec.leftColumnKey];
+  const r = rowNumericValues[spec.rightColumnKey];
+  if (l === null || l === undefined || r === null || r === undefined) return null;
+  if (!Number.isFinite(l) || !Number.isFinite(r)) return null;
+  let result: number;
+  switch (spec.operator) {
+    case 'ADD':
+      result = l + r;
+      break;
+    case 'SUB':
+      result = l - r;
+      break;
+    case 'MUL':
+      result = l * r;
+      break;
+    case 'DIV_SAFE':
+      if (Math.abs(r) < 1e-12) return null; // Zero-denominator protection
+      result = l / r;
+      break;
+    default:
+      return null;
+  }
+  if (!Number.isFinite(result)) return null;
+  return spec.format === 'percent' ? Number(result.toFixed(6)) : roundCurrency(result, 2);
+}
+
+export function redactMasterDatasetForRole(dataset: MasterBoqDataset, maskInternalCostColumns: boolean): MasterBoqDataset {
+  if (!maskInternalCostColumns) return dataset;
+  return {
+    ...dataset,
+    availableColumns: dataset.availableColumns.filter((c) => !INTERNAL_COST_COLUMN_KEYS.has(c.key)),
+    rows: dataset.rows.map((r) => ({
+      ...r,
+      directUnitCost: null,
+      directCost: null,
+      ocmAmount: null,
+      profitAmount: null,
+      indirectCost: null,
+    })),
+  };
+}
+
 export interface MasterReportColumnDef {
   readonly key: string;
   readonly defaultHeading: string;
@@ -96,6 +239,9 @@ export interface MasterReportLayoutConfig {
   readonly reportNumber: string;
   readonly periodEnding: string;
   readonly showSignatureBlock: boolean;
+  readonly frozenColumns?: ReadonlyArray<string>;
+  readonly columnWidths?: Readonly<Record<string, number>>;
+  readonly calculatedColumns?: ReadonlyArray<SafeCalculatedColumnSpec>;
 }
 
 export interface ProjectedMasterReportColumn {
@@ -103,6 +249,9 @@ export interface ProjectedMasterReportColumn {
   readonly heading: string;
   readonly group: MasterReportColumnDef['group'];
   readonly format: MasterColumnFormat;
+  readonly widthPx?: number;
+  readonly frozen?: boolean;
+  readonly calcSpec?: SafeCalculatedColumnSpec;
 }
 
 export interface ProjectedMasterReportRow {
@@ -485,21 +634,64 @@ export function buildMasterBoqDatasetFromSource(params: {
 export function projectMasterBoqReport(
   dataset: MasterBoqDataset,
   config: MasterReportLayoutConfig,
-  verifiedProgress?: ReadonlyArray<VerifiedProgressInputRow>
+  verifiedProgress?: ReadonlyArray<VerifiedProgressInputRow>,
+  options?: { readonly maskInternalCostColumns?: boolean }
 ): ProjectedMasterReport {
-  const colMap = new Map(dataset.availableColumns.map((c) => [c.key, c]));
+  const maskInternal = Boolean(options?.maskInternalCostColumns);
+  const colMap = new Map(
+    dataset.availableColumns
+      .filter((c) => !maskInternal || !INTERNAL_COST_COLUMN_KEYS.has(c.key))
+      .map((c) => [c.key, c])
+  );
+  const safeCalcs = sanitizeCalculatedColumns(config.calculatedColumns, maskInternal);
+  const calcMap = new Map(safeCalcs.map((c) => [c.id, c]));
+  const safeWidths = sanitizeColumnWidths(config.columnWidths);
+  const frozenSet = new Set(sanitizeFrozenColumns(config.frozenColumns));
+
   const columns: ProjectedMasterReportColumn[] = [];
   const seen = new Set<string>();
 
   for (const key of config.selectedColumns) {
+    if (seen.has(key)) continue;
+    const calcSpec = calcMap.get(key);
+    if (calcSpec) {
+      seen.add(key);
+      columns.push({
+        key: calcSpec.id,
+        heading: safeHeadingText(config.headingAliases[key], calcSpec.heading),
+        group: 'BOQ',
+        format: calcSpec.format,
+        widthPx: safeWidths[key],
+        frozen: frozenSet.has(key),
+        calcSpec,
+      });
+      continue;
+    }
     const def = colMap.get(key);
-    if (!def || seen.has(key)) continue;
+    if (!def) continue;
     seen.add(key);
     columns.push({
       key: def.key,
       heading: safeHeadingText(config.headingAliases[key], def.defaultHeading),
       group: def.group,
       format: def.format,
+      widthPx: safeWidths[key],
+      frozen: frozenSet.has(key),
+    });
+  }
+
+  // Also include any defined calculated columns not explicitly in selectedColumns
+  for (const calcSpec of safeCalcs) {
+    if (seen.has(calcSpec.id)) continue;
+    seen.add(calcSpec.id);
+    columns.push({
+      key: calcSpec.id,
+      heading: safeHeadingText(config.headingAliases[calcSpec.id], calcSpec.heading),
+      group: 'BOQ',
+      format: calcSpec.format,
+      widthPx: safeWidths[calcSpec.id],
+      frozen: frozenSet.has(calcSpec.id),
+      calcSpec,
     });
   }
 
@@ -507,7 +699,14 @@ export function projectMasterBoqReport(
     for (const fallbackKey of MASTER_REPORT_PRESETS.BOQ_SUMMARY.selectedColumns) {
       const def = colMap.get(fallbackKey);
       if (def) {
-        columns.push({ key: def.key, heading: def.defaultHeading, group: def.group, format: def.format });
+        columns.push({
+          key: def.key,
+          heading: def.defaultHeading,
+          group: def.group,
+          format: def.format,
+          widthPx: safeWidths[def.key],
+          frozen: frozenSet.has(def.key),
+        });
       }
     }
   }
@@ -571,8 +770,31 @@ export function projectMasterBoqReport(
       if (cumAmt !== null) cumTotal = roundCurrency(cumTotal + cumAmt, 2);
     }
 
+    const rowNumericLookup: Record<string, number | null> = {
+      quantity: r.quantity,
+      effectiveAwardedUnitRate: r.effectiveAwardedUnitRate !== null ? roundCurrency(r.effectiveAwardedUnitRate, 2) : null,
+      finalLineAmount: r.finalLineAmount !== null ? roundCurrency(r.finalLineAmount, 2) : null,
+      weightedPct: rowWeightedPct !== null ? Number(rowWeightedPct.toFixed(6)) : null,
+      directUnitCost: maskInternal ? null : (r.directUnitCost !== null ? roundCurrency(r.directUnitCost, 2) : null),
+      directCost: maskInternal ? null : (r.directCost !== null ? roundCurrency(r.directCost, 2) : null),
+      ocmAmount: maskInternal ? null : (r.ocmAmount !== null ? roundCurrency(r.ocmAmount, 2) : null),
+      profitAmount: maskInternal ? null : (r.profitAmount !== null ? roundCurrency(r.profitAmount, 2) : null),
+      vatAmount: r.vatAmount !== null ? roundCurrency(r.vatAmount, 2) : null,
+      indirectCost: maskInternal ? null : (r.indirectCost !== null ? roundCurrency(r.indirectCost, 2) : null),
+      currentPeriodQty: currQty,
+      currentPeriodAmt: currAmt,
+      previousAccomplishmentAmt: prevAmt,
+      thisPeriodAmt: currAmt,
+      cumulativeAccomplishmentAmt: cumAmt,
+      percentCompleted: pctCompleted !== null ? Number(pctCompleted.toFixed(6)) : null,
+    };
+
     const values: Record<string, string | number | null> = {};
     for (const col of columns) {
+      if (col.calcSpec) {
+        values[col.key] = isPay ? evaluateSafeCalcValue(col.calcSpec, rowNumericLookup) : null;
+        continue;
+      }
       if (col.key.startsWith('extra:')) {
         const ek = col.key.slice(6);
         values[col.key] = r.extraSourceColumns[ek] ?? null;
@@ -875,11 +1097,28 @@ export async function exportMasterReportToXlsxBuffer(
     sigRoles.font = { bold: true };
   }
 
-  // Sensible column widths
+  // Apply user-configured column widths (or sensible defaults)
   report.columns.forEach((col, i) => {
-    ws.getColumn(i + 1).width =
+    const defaultWidth =
       col.key === 'description' ? 46 : col.key === 'remarks' ? 24 : col.format === 'currency' ? 18 : 14;
+    ws.getColumn(i + 1).width = col.widthPx
+      ? Math.max(8, Math.min(72, Math.round(col.widthPx / 7)))
+      : defaultWidth;
   });
+
+  // Freeze header row and any leading selected frozen columns in the exported worksheet
+  let leadingFrozenCount = 0;
+  for (const col of report.columns) {
+    if (col.frozen) leadingFrozenCount++;
+    else break;
+  }
+  ws.views = [
+    {
+      state: 'frozen',
+      xSplit: leadingFrozenCount,
+      ySplit: headerRow.number,
+    },
+  ];
 
   const arrayBuf = await wb.xlsx.writeBuffer();
   return Buffer.from(arrayBuf);
