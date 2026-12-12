@@ -8,9 +8,11 @@ export default function ProjectStatusOverride({ projectId, currentStatus }: { pr
   const [isEditing, setIsEditing] = useState(false);
   const [status, setStatus] = useState(currentStatus);
   const [loading, setLoading] = useState(false);
+  const [failure, setFailure] = useState('');
   const router = useRouter();
 
   const handleSave = async () => {
+    setFailure('');
     setLoading(true);
     try {
       const res = await fetch(`/api/projects/${projectId}`, {
@@ -19,13 +21,13 @@ export default function ProjectStatusOverride({ projectId, currentStatus }: { pr
         body: JSON.stringify({ status })
       });
       if (!res.ok) {
-        throw new Error('Failed to update project status');
+        setFailure(res.status === 403 ? 'You do not have permission to change this status.' : 'Could not save status. Check the project before retrying.');
+        return;
       }
       setIsEditing(false);
       router.refresh();
-    } catch (error) {
-      console.error(error);
-      alert('Error updating status');
+    } catch {
+      setFailure('Status update could not be confirmed. Refresh the project before retrying.');
     } finally {
       setLoading(false);
     }
@@ -42,8 +44,10 @@ export default function ProjectStatusOverride({ projectId, currentStatus }: { pr
   if (isEditing) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)' }}>
+        {failure && <span role="alert">{failure}</span>}
         Status: 
         <select 
+          aria-label="Project status"
           value={status} 
           onChange={(e) => setStatus(e.target.value)}
           disabled={loading}
@@ -62,10 +66,10 @@ export default function ProjectStatusOverride({ projectId, currentStatus }: { pr
           <option value="COMPLETED">COMPLETED</option>
           <option value="CANCELLED">CANCELLED</option>
         </select>
-        <button onClick={handleSave} disabled={loading} style={{ background: 'none', border: 'none', color: '#10b981', cursor: 'pointer', padding: '4px' }}>
+        <button aria-label="Save project status" onClick={handleSave} disabled={loading} style={{ background: 'none', border: 'none', color: '#10b981', cursor: 'pointer', padding: '4px' }}>
           <Check size={16} />
         </button>
-        <button onClick={() => { setIsEditing(false); setStatus(currentStatus); }} disabled={loading} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px' }}>
+        <button aria-label="Cancel status change" onClick={() => { setIsEditing(false); setStatus(currentStatus); }} disabled={loading} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px' }}>
           <X size={16} />
         </button>
       </div>
@@ -86,7 +90,7 @@ export default function ProjectStatusOverride({ projectId, currentStatus }: { pr
         {currentStatus}
       </span>
       <button 
-        onClick={() => setIsEditing(true)}
+        onClick={() => { setFailure(''); setStatus(currentStatus); setIsEditing(true); }}
         title="Manually override project status"
         style={{ 
           background: 'none', 

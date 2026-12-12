@@ -11,7 +11,7 @@ export default function ManagerAssigner({
 }: {
   projectId: string;
   currentManager?: { id: string; name: string | null } | null;
-  users: { id: string; name: string; role: string }[];
+  users: { id: string; name: string | null; role: string }[];
   canEdit: boolean;
 }) {
   const router = useRouter();
@@ -62,7 +62,7 @@ export default function ManagerAssigner({
         >
           <option value="">-- Unassigned --</option>
           {users.map(u => (
-            <option key={u.id} value={u.id}>{u.name} ({u.role.replace('_', ' ')})</option>
+            <option key={u.id} value={u.id}>{u.name || 'Unnamed user'} ({u.role.replace('_', ' ')})</option>
           ))}
         </select>
       ) : (

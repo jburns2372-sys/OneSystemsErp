@@ -155,6 +155,8 @@ interface StoredIssuedSnapshotPayload {
   readonly status: 'ISSUED';
   readonly isCompleteSnapshot: true;
   readonly sourceMetadata: {
+    readonly verification?: Pick<MasterBoqDataset,
+      'contractorName' | 'headingAndNoteCount' | 'discrepancyCount' | 'calculationCheck' | 'formulaCheck'>;
     readonly projectId: string;
     readonly projectName: string;
     readonly projectLocation: string | null;
@@ -501,12 +503,14 @@ function buildDatasetAndProjectionFromSnapshot(snap: StoredIssuedSnapshotPayload
   dataset: MasterBoqDataset;
   projected: ProjectedMasterReport;
 } {
+  if (!snap.config || !snap.sourceMetadata?.verification) {
+    throw new MasterReportRouteError('SNAPSHOT_INCOMPLETE_HISTORICAL_DATA', 422);
+  }
   const dataset: MasterBoqDataset = {
     projectId: snap.sourceMetadata.projectId,
     projectName: snap.sourceMetadata.projectName,
     projectLocation: snap.sourceMetadata.projectLocation,
     clientName: snap.sourceMetadata.clientName,
-    contractorName: null,
     contractNumber: snap.sourceMetadata.contractNumber,
     officialAwardedContractAmount: snap.sourceMetadata.officialAwardedContractAmount,
     sourceDocumentId: snap.sourceMetadata.sourceDocumentId,
@@ -514,10 +518,7 @@ function buildDatasetAndProjectionFromSnapshot(snap: StoredIssuedSnapshotPayload
     sourceSha256Hash: snap.sourceMetadata.sourceSha256Hash,
     recalculatedTotal: snap.totals.contractTotal,
     payItemCount: snap.totals.payItemCount,
-    headingAndNoteCount: snap.rows.filter((r) => r.classification !== 'PAY_ITEM').length,
-    discrepancyCount: 0,
-    calculationCheck: 'PASS',
-    formulaCheck: 'PASS',
+    ...snap.sourceMetadata.verification,
     availableColumns: [],
     sections: [],
     rows: [],
@@ -782,7 +783,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         );
         if (!snapMatch) return buildSafeErrorResponse('SNAPSHOT_NOT_FOUND', 404, diagnosticRef);
         const sp = snapMatch.parsed;
-        if (!sp.isCompleteSnapshot || !Array.isArray(sp.rows) || sp.rows.length === 0 || !Array.isArray(sp.columns) || sp.columns.length === 0) {
+        if (!sp.config || !sp.sourceMetadata?.verification || !sp.isCompleteSnapshot || !Array.isArray(sp.rows) || sp.rows.length === 0 || !Array.isArray(sp.columns) || sp.columns.length === 0) {
           return buildSafeErrorResponse('SNAPSHOT_INCOMPLETE_HISTORICAL_DATA', 422, diagnosticRef);
         }
         const rebuilt = buildDatasetAndProjectionFromSnapshot(sp);
@@ -824,7 +825,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         );
         if (!snapMatch) return buildSafeErrorResponse('SNAPSHOT_NOT_FOUND', 404, diagnosticRef);
         const sp = snapMatch.parsed;
-        if (!sp.isCompleteSnapshot || !Array.isArray(sp.rows) || sp.rows.length === 0 || !Array.isArray(sp.columns) || sp.columns.length === 0) {
+        if (!sp.config || !sp.sourceMetadata?.verification || !sp.isCompleteSnapshot || !Array.isArray(sp.rows) || sp.rows.length === 0 || !Array.isArray(sp.columns) || sp.columns.length === 0) {
           return buildSafeErrorResponse('SNAPSHOT_INCOMPLETE_HISTORICAL_DATA', 422, diagnosticRef);
         }
         const rebuilt = buildDatasetAndProjectionFromSnapshot(sp);
@@ -981,6 +982,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       }
 
       const sourceMetadata = {
+        verification: {
+          contractorName: ctx.dataset.contractorName,
+          headingAndNoteCount: ctx.dataset.headingAndNoteCount,
+          discrepancyCount: ctx.dataset.discrepancyCount,
+          calculationCheck: ctx.dataset.calculationCheck,
+          formulaCheck: ctx.dataset.formulaCheck,
+        },
         projectId: ctx.project.id,
         projectName: ctx.project.name,
         projectLocation: ctx.project.location ?? null,

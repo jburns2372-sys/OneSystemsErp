@@ -74,6 +74,10 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
     ),
   ]);
 
+  const denied = (...labels: string[]) => labels.some(label => restrictedPanels.includes(label));
+  const contractState = denied('Variation Orders') ? 'Unavailable' : !project.contractAmount ? 'Pending' : null;
+  const billingState = denied('Billings & Payments') ? 'Unavailable' : null;
+  const costState = denied('Approved Expenses', 'Subcontract Billings', 'Paid Payrolls') ? 'Unavailable' : null;
   // Calculate Financials
   const originalContract = project.contractAmount || 0;
   let approvedAdditive = 0;
@@ -134,7 +138,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
             fontSize: '0.82rem',
           }}
         >
-          Some secondary summary panels are unavailable under the current runtime database role permissions ({restrictedPanels.join(', ')}). Core project financials and BOQ controls remain accessible.
+          Access restricted for {restrictedPanels.join(', ')}. Affected totals are unavailable.
         </div>
       )}
       
@@ -155,21 +159,21 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-secondary)' }}>Revised Contract Value</h3>
-              <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>{formatCurrency(revisedContract)}</p>
+              <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>{contractState ?? formatCurrency(revisedContract)}</p>
             </div>
           </div>
           
           <div style={{ marginTop: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '8px' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Financial Progress (Billed)</span>
-              <span style={{ fontWeight: 'bold' }}>{financialProgress.toFixed(1)}%</span>
+              <span style={{ fontWeight: 'bold' }}>{billingState ?? contractState ?? (revisedContract > 0 ? `${financialProgress.toFixed(1)}%` : 'N/A')}</span>
             </div>
             <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.1)', borderRadius: '4px', overflow: 'hidden' }}>
-              <div style={{ width: `${financialProgress}%`, height: '100%', background: 'var(--accent-color)', borderRadius: '4px', transition: 'width 1s ease-in-out' }} />
+              <div style={{ width: billingState || contractState ? 0 : `${Math.max(0, Math.min(100, financialProgress))}%`, height: '100%', background: 'var(--accent-color)', borderRadius: '4px', transition: 'width 1s ease-in-out' }} />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginTop: '8px', color: 'var(--text-secondary)' }}>
-              <span>Billed: {formatCurrency(totalBilled)}</span>
-              <span>Remaining: {formatCurrency(Math.max(0, revisedContract - totalBilled))}</span>
+              <span>Billed: {billingState ?? formatCurrency(totalBilled)}</span>
+              <span>Remaining: {billingState ?? contractState ?? formatCurrency(Math.max(0, revisedContract - totalBilled))}</span>
             </div>
           </div>
         </div>
@@ -188,7 +192,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-secondary)' }}>Actual Cost to Date</h3>
-              <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#ff6b6b' }}>{formatCurrency(totalCostToDate)}</p>
+              <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#ff6b6b' }}>{costState ?? formatCurrency(totalCostToDate)}</p>
             </div>
           </div>
           
@@ -196,11 +200,11 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Estimated Gross Margin</span>
               <span style={{ fontSize: '1.2rem', fontWeight: 'bold', color: margin > 15 ? '#4ade80' : margin > 5 ? '#fbbf24' : '#ef4444' }}>
-                {margin.toFixed(1)}%
+                {costState ?? contractState ?? (revisedContract > 0 ? `${margin.toFixed(1)}%` : 'N/A')}
               </span>
             </div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              Projected Profit: {formatCurrency(estimatedProfit)}
+              Projected Profit: {costState ?? contractState ?? formatCurrency(estimatedProfit)}
             </div>
           </div>
         </div>
@@ -220,7 +224,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
             <div>
               <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-secondary)' }}>Project Timeline</h3>
               <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: '#a855f7' }}>
-                {daysElapsed} / {totalDays} Days
+                {totalDays ? `${daysElapsed} / ${totalDays} Days` : 'Pending'}
               </p>
             </div>
             <ProjectTimelineEditor 
@@ -233,7 +237,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           <div style={{ marginTop: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '8px' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Time Elapsed</span>
-              <span style={{ fontWeight: 'bold' }}>{timeProgress.toFixed(1)}%</span>
+              <span style={{ fontWeight: 'bold' }}>{totalDays ? `${timeProgress.toFixed(1)}%` : 'Pending'}</span>
             </div>
             <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.1)', borderRadius: '4px', overflow: 'hidden' }}>
               <div style={{ width: `${timeProgress}%`, height: '100%', background: '#a855f7', borderRadius: '4px', transition: 'width 1s ease-in-out' }} />
@@ -257,7 +261,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           </div>
           <div>
             <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Total Collections</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{formatCurrency(totalCollected)}</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{billingState ?? formatCurrency(totalCollected)}</div>
           </div>
         </div>
 
@@ -268,7 +272,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           </div>
           <div>
             <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Approved VOs</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{formatCurrency(approvedAdditive - approvedDeductive)}</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{denied('Variation Orders') ? 'Unavailable' : formatCurrency(approvedAdditive - approvedDeductive)}</div>
           </div>
         </div>
 
@@ -279,7 +283,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           </div>
           <div>
             <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Active Purchase Orders</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{activePOs}</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{denied('Purchase Orders') ? 'Unavailable' : activePOs}</div>
           </div>
         </div>
 
@@ -290,7 +294,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           </div>
           <div>
             <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Active Site Workers</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{activeWorkers}</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{denied('Active Workers') ? 'Unavailable' : activeWorkers}</div>
           </div>
         </div>
 
@@ -305,15 +309,15 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Pending Requests</span>
-              <span style={{ fontWeight: 'bold', color: '#fbbf24' }}>{pendingMRs}</span>
+              <span style={{ fontWeight: 'bold', color: '#fbbf24' }}>{denied('Material Requests') ? 'Unavailable' : pendingMRs}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Approved Requests</span>
-              <span style={{ fontWeight: 'bold', color: '#4ade80' }}>{approvedMRs}</span>
+              <span style={{ fontWeight: 'bold', color: '#4ade80' }}>{denied('Material Requests') ? 'Unavailable' : approvedMRs}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Total Logged</span>
-              <span style={{ fontWeight: 'bold' }}>{materialRequests.length}</span>
+              <span style={{ fontWeight: 'bold' }}>{denied('Material Requests') ? 'Unavailable' : materialRequests.length}</span>
             </div>
           </div>
         </div>
@@ -325,11 +329,11 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Direct Expenses (Petty Cash/Misc)</span>
-              <span style={{ fontWeight: 'bold' }}>{formatCurrency(totalExpenses)}</span>
+              <span style={{ fontWeight: 'bold' }}>{denied('Approved Expenses') ? 'Unavailable' : formatCurrency(totalExpenses)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Subcontractor Billings</span>
-              <span style={{ fontWeight: 'bold' }}>{formatCurrency(totalSubcontract)}</span>
+              <span style={{ fontWeight: 'bold' }}>{denied('Subcontract Billings') ? 'Unavailable' : formatCurrency(totalSubcontract)}</span>
             </div>
             <div style={{ padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px', border: '1px dashed rgba(255,255,255,0.1)', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '10px' }}>
               Detailed breakdowns are available in their respective tabs.

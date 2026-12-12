@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
-import { assertProjectGraphOwnership } from '@/lib/uboq/project-ownership';
+import { hasPermission } from '@/lib/permissions';
+import { withUboqRlsContext, assertProjectGraphOwnership } from '@/lib/uboq/project-ownership';
 
 const RESERVED_PROJECT_SEGMENTS = new Set(['dashboard-stats']);
 const DELETE_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN']);
@@ -18,25 +19,29 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (!projectId || RESERVED_PROJECT_SEGMENTS.has(projectId.toLowerCase())) {
       return NextResponse.json({ error: 'Invalid project identifier' }, { status: 400 });
     }
-    await assertProjectGraphOwnership(prisma, {
-      userId: actor.userId,
-      userRole: actor.role,
-      projectId,
-    });
-
-    const body = await req.json();
-    const { status } = body;
-
-    if (!status) {
-      return NextResponse.json({ error: 'Status is required' }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    const status = body?.status;
+    if (!['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED'].includes(status)) {
+      return NextResponse.json({ error: 'Invalid project status' }, { status: 400 });
     }
-
-    const updatedProject = await prisma.project.update({
-      where: { id: projectId },
-      data: { status }
-    });
-
-    return NextResponse.json({ success: true, project: updatedProject });
+    if (!(await hasPermission(actor.userId, 'PROJECT_MANAGEMENT', status === 'CANCELLED' ? 'CANCEL' : 'UPDATE'))) {
+      return NextResponse.json({ error: 'Project update permission required' }, { status: 403 });
+    }
+    return await withUboqRlsContext(
+      { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId },
+      async () => {
+        await assertProjectGraphOwnership(prisma, {
+          userId: actor.userId,
+          userRole: actor.role,
+          projectId,
+        });
+        const updatedProject = await prisma.project.update({
+          where: { id: projectId },
+          data: { status }
+        });
+        return NextResponse.json({ success: true, project: updatedProject });
+      }
+    );
   } catch (error: any) {
     console.error('Error updating project');
     const msg = typeof error?.message === 'string' ? error.message : '';

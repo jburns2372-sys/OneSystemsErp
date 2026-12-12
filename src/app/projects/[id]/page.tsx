@@ -74,7 +74,8 @@ export default async function ProjectDetailsPage({
   searchParams: Promise<{ tab?: string }>
 }) {
   const { id } = await params;
-  const { tab = 'summary' } = await searchParams;
+  const { tab: requestedTab } = await searchParams;
+  const tab = PROJECT_TABS.find(t => t.id === requestedTab)?.id ?? 'summary';
 
   const actor = await verifyOperationalSession();
   if (!actor) {
@@ -163,6 +164,19 @@ export default async function ProjectDetailsPage({
         <Link href="/projects" style={{ color: '#38bdf8', fontWeight: 600 }}>&larr; Back to Projects</Link>
       </div>
     );
+  }
+
+  async function renderProjectTab(render: () => Promise<React.ReactNode>) {
+    try {
+      return await withUboqRlsContext(rlsCtx, render);
+    } catch (error) {
+      if (!(error instanceof Error) || !/42501|permission denied/i.test(error.message)) throw error;
+      return (
+        <p role="alert">
+          This tab is unavailable with the current database permissions. You can still open other project tabs.
+        </p>
+      );
+    }
   }
 
   const latestBoqDoc = project.uboqSourceDocuments?.[0] ?? null;
@@ -409,12 +423,12 @@ export default async function ProjectDetailsPage({
         </div>
         <div style={{ textAlign: 'right', minWidth: 'max-content', marginLeft: '20px' }}>
           <div style={{ fontSize: '1.15rem', color: 'var(--accent-color)', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
-            ₱ {project.contractAmount?.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            {project.contractAmount ? `₱ ${project.contractAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Contract pending'}
           </div>
           <ProjectStatusOverride projectId={project.id} currentStatus={project.status} />
           <div style={{ color: 'var(--text-secondary)' }}>Location: {project.location || 'N/A'}</div>
-          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {new Date(project.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} (15 Days post-NTP)</div>}
-          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Target Completion: {new Date(project.originalCompletionDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} (180 Calendar Days)</div>}
+          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {new Date(project.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>}
+          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Target Completion: {new Date(project.originalCompletionDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>}
         </div>
       </header>
 
@@ -424,6 +438,7 @@ export default async function ProjectDetailsPage({
           {PROJECT_TABS.map((t) => (
             <Link 
               key={t.id} 
+              aria-current={tab === t.id ? 'page' : undefined}
               href={`/projects/${project.id}?tab=${t.id}`} 
               style={{ 
                 padding: '8px 14px', 
@@ -469,7 +484,7 @@ export default async function ProjectDetailsPage({
             isSimulatingRole={accessContext.isSimulating}
             compact
           />
-          {await withUboqRlsContext(rlsCtx, () => ProjectSummaryTab({ projectId: project.id }))}
+          {await renderProjectTab(() => ProjectSummaryTab({ projectId: project.id }))}
         </div>
       )}
 
@@ -596,13 +611,13 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'consolidation' && (
-        await withUboqRlsContext(rlsCtx, () =>
+        await renderProjectTab(() =>
           BOQConsolidationTab({ projectId: project.id, isBenchmarkLocked: project.procurementBenchmarkLocked })
         )
       )}
 
       {tab === 'variation-orders' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectVariationOrdersTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectVariationOrdersTab({ projectId: project.id }))
       )}
 
       {tab === 'profitability' && (
@@ -610,7 +625,7 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'knowledge' && (
-        <ModuleKnowledgeTab moduleId={project.id} moduleType="projectId" />
+        await renderProjectTab(() => ModuleKnowledgeTab({ moduleId: project.id, moduleType: 'projectId' }))
       )}
       
       {tab === 'actual-cost' && (
@@ -618,39 +633,39 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'expense-ledger' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectExpenseLedgerTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectExpenseLedgerTab({ projectId: project.id }))
       )}
 
       {tab === 'payroll-cost' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectPayrollCostTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectPayrollCostTab({ projectId: project.id }))
       )}
 
       {tab === 'materials-control' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectMaterialsControlTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectMaterialsControlTab({ projectId: project.id }))
       )}
 
       {tab === 'subcontracting' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectSubcontractingTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectSubcontractingTab({ projectId: project.id }))
       )}
 
       {tab === 'job-orders' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectJobOrdersTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectJobOrdersTab({ projectId: project.id }))
       )}
 
       {tab === 'accomplishment' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectAccomplishmentTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectAccomplishmentTab({ projectId: project.id }))
       )}
 
       {tab === 'billing' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectBillingTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectBillingTab({ projectId: project.id }))
       )}
 
       {tab === 'reports' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectReportsTab({ projectId: project.id, actorId: actor.userId }))
+        await renderProjectTab(() => ProjectReportsTab({ projectId: project.id, actorId: actor.userId }))
       )}
 
       {tab === 'audit-trail' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectAuditTrailTab({ projectId: project.id }))
+        await renderProjectTab(() => ProjectAuditTrailTab({ projectId: project.id }))
       )}
 
       {tab === 'ai-assistant' && (

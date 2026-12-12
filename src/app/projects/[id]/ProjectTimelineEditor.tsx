@@ -21,10 +21,10 @@ export default function ProjectTimelineEditor({ projectId, initialStartDate, ini
   const [aiMessage, setAiMessage] = useState('');
 
   const targetDate = React.useMemo(() => {
-    if (!startDate || !duration) return null;
+    if (!startDate || !duration || !Number.isSafeInteger(duration) || duration < 1) return null;
     const start = new Date(startDate);
-    start.setDate(start.getDate() + Number(duration));
-    return start.toLocaleDateString();
+    start.setUTCDate(start.getUTCDate() + duration);
+    return Number.isFinite(start.getTime()) ? start.toLocaleDateString(undefined, { timeZone: 'UTC' }) : null;
   }, [startDate, duration]);
 
   const handleSave = async () => {
@@ -32,14 +32,15 @@ export default function ProjectTimelineEditor({ projectId, initialStartDate, ini
       setError('Start date is required.');
       return;
     }
-    if (!duration || Number(duration) <= 0) {
-      setError('A valid duration (in days) is required.');
+    if (!targetDate) {
+      setError('Enter a positive whole number of days with a valid end date.');
       return;
     }
 
     setIsLoading(true);
     setError('');
 
+    let datesSaved = false;
     try {
       const res = await updateProjectDates(projectId, startDate, Number(duration));
       
@@ -47,6 +48,7 @@ export default function ProjectTimelineEditor({ projectId, initialStartDate, ini
         throw new Error(res.error || 'Failed to update dates');
       }
 
+      datesSaved = true;
       if (res.hasSchedule) {
         setAiMessage('Updating dates... triggering AI schedule resimulation. Please wait.');
         // Trigger AI regeneration
@@ -62,8 +64,13 @@ export default function ProjectTimelineEditor({ projectId, initialStartDate, ini
 
       setIsOpen(false);
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.');
+    } catch (err: unknown) {
+      if (datesSaved) {
+        setError('Dates saved. Schedule simulation could not be confirmed. Check Scheduling before retrying.');
+        router.refresh();
+      } else {
+        setError(err instanceof Error ? err.message : 'An unexpected error occurred.');
+      }
     } finally {
       setIsLoading(false);
       setAiMessage('');
@@ -73,7 +80,12 @@ export default function ProjectTimelineEditor({ projectId, initialStartDate, ini
   return (
     <>
       <button 
-        onClick={() => setIsOpen(true)}
+        onClick={() => {
+          setStartDate(initialStartDate?.split('T')[0] ?? '');
+          setDuration(initialDuration || '');
+          setError('');
+          setIsOpen(true);
+        }}
         style={{
           background: 'rgba(167, 139, 250, 0.1)',
           border: '1px solid rgba(167, 139, 250, 0.3)',
@@ -117,6 +129,7 @@ export default function ProjectTimelineEditor({ projectId, initialStartDate, ini
             }}>
               <h2 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text-primary)' }}>Edit Project Timeline</h2>
               <button 
+                aria-label="Close timeline editor"
                 onClick={() => !isLoading && setIsOpen(false)}
                 style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
                 disabled={isLoading}
