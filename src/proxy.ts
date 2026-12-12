@@ -23,6 +23,11 @@ export default async function proxy(request: NextRequest) {
 
   const PUBLIC_ROUTES = ['/login', '/forgot-password', '/reset-password'];
 
+  // Allow read-only GET /api/health readiness probe without exposing user/tenant data
+  if (pathname === '/api/health' && request.method === 'GET') {
+    return NextResponse.next();
+  }
+
   const isExactPublicRoute = PUBLIC_ROUTES.includes(pathname);
   const isAuthApiRoute = pathname.startsWith('/api/auth/');
   const isStaticAsset = Boolean(pathname.match(/\.(png|jpg|jpeg|svg|ico|json|webmanifest)$/));
