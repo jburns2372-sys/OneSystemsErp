@@ -49,7 +49,7 @@ export async function fetchOutstandingReceivables(actor?: CollectionActorContext
   const isGlobal = isGlobalTenantAdminRole(actor.role);
   return await prisma.billing.findMany({
     where: {
-      status: { in: ['APPROVED', 'SUBMITTED', 'PARTIALLY_PAID'] },
+      status: { in: ['APPROVED', 'PARTIALLY_PAID'] },
       ...(isGlobal
         ? {}
         : {
@@ -147,8 +147,10 @@ export async function recordCollection(
         throw new Error('Billing not found for authorized project');
       }
 
-      if (!['APPROVED', 'SUBMITTED', 'PARTIALLY_PAID'].includes(billing.status)) {
-        throw new Error(`INVALID_BILLING_STATUS: Cannot record payment on billing with status ${billing.status}`);
+      if (!['APPROVED', 'PARTIALLY_PAID'].includes(billing.status)) {
+        throw new Error(
+          `INVALID_BILLING_STATUS: Cannot record payment on billing with status ${billing.status}. Billing must be APPROVED or PARTIALLY_PAID.`
+        );
       }
 
       // Duplicate-posting / idempotency guard on paymentReferenceNumber & OR Number
@@ -189,7 +191,7 @@ export async function recordCollection(
           bankOrCheckNumber: bankOrCheckNumber?.trim() || null,
           orNumber: cleanOr,
           ewtCertificateReference: ewtCertificateReference?.trim() || null,
-          paymentStatus: 'CLEARED',
+          paymentStatus: 'PAID',
           remarks: remarks?.trim() || null,
         },
       });

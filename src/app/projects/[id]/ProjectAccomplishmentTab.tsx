@@ -6,7 +6,18 @@ import ProjectAccomplishmentRowActions from './ProjectAccomplishmentRowActions';
 export default async function ProjectAccomplishmentTab({ projectId }: { projectId: string }) {
   const accomplishments = await prisma.accomplishment.findMany({
     where: { projectId },
-    include: { _count: { select: { items: true } } },
+    include: {
+      _count: { select: { items: true } },
+      items: {
+        select: {
+          id: true,
+          inspectionStatus: true,
+          inspections: {
+            select: { id: true, approvalStatus: true, actualQuantityVerified: true, dateInspected: true, inspectorName: true },
+          },
+        },
+      },
+    },
     orderBy: { accomplishmentDate: 'desc' },
   });
 
@@ -113,19 +124,40 @@ export default async function ProjectAccomplishmentTab({ projectId }: { projectI
               <th style={{ padding: '12px 16px' }}>Period</th>
               <th style={{ padding: '12px 16px' }}>Date</th>
               <th style={{ padding: '12px 16px' }}>Items</th>
+              <th style={{ padding: '12px 16px' }}>Inspection</th>
               <th style={{ padding: '12px 16px', textAlign: 'right' }}>Amount</th>
               <th style={{ padding: '12px 16px' }}>Status</th>
               <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {accomplishments.map((acc) => (
+            {accomplishments.map((acc) => {
+              const verifiedItemCount = acc.items.filter((it) =>
+                it.inspections.some(
+                  (ins) =>
+                    ['APPROVED', 'VERIFIED'].includes(String(ins.approvalStatus || '').toUpperCase()) &&
+                    Number(ins.actualQuantityVerified || 0) > 0 &&
+                    Boolean(ins.dateInspected) &&
+                    Boolean(String(ins.inspectorName || '').trim())
+                )
+              ).length;
+              const allItemsInspected = acc.items.length > 0 && verifiedItemCount === acc.items.length;
+              return (
               <tr key={acc.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', color: '#e2e8f0' }}>
                 <td style={{ padding: '12px 16px', fontWeight: 600 }}>{acc.billingPeriod}</td>
                 <td style={{ padding: '12px 16px', color: '#94a3b8' }}>
                   {new Date(acc.accomplishmentDate).toLocaleDateString()}
                 </td>
                 <td style={{ padding: '12px 16px' }}>{acc._count.items}</td>
+                <td style={{ padding: '12px 16px', fontSize: '0.8rem' }}>
+                  <span style={{
+                    padding: '3px 8px', borderRadius: '999px', fontWeight: 600,
+                    background: allItemsInspected ? 'rgba(14,165,233,0.18)' : 'rgba(148,163,184,0.15)',
+                    color: allItemsInspected ? '#7dd3fc' : '#cbd5e1',
+                  }}>
+                    {allItemsInspected ? `VERIFIED (${verifiedItemCount}/${acc.items.length})` : `PENDING (${verifiedItemCount}/${acc.items.length})`}
+                  </span>
+                </td>
                 <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600 }}>
                   {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(acc.approvedAmount || 0)}
                 </td>
@@ -139,7 +171,11 @@ export default async function ProjectAccomplishmentTab({ projectId }: { projectI
                   </span>
                 </td>
                 <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                  <ProjectAccomplishmentRowActions accomplishmentId={acc.id} status={acc.status} />
+                  <ProjectAccomplishmentRowActions
+                    accomplishmentId={acc.id}
+                    status={acc.status}
+                    allItemsInspected={allItemsInspected}
+                  />
                   {acc.status === 'APPROVED' && (
                     <Link href={generateBillingHref} style={{ color: '#60a5fa', fontWeight: 600, fontSize: '0.82rem', textDecoration: 'none' }}>
                       Bill Now &rarr;
@@ -147,7 +183,8 @@ export default async function ProjectAccomplishmentTab({ projectId }: { projectI
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

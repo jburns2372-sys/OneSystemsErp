@@ -6,8 +6,28 @@ import { verifyOperationalSession } from '@/lib/dal/auth';
 import {
   applyProjectRlsSessionVars,
   assertProjectGraphOwnership,
+  isGlobalTenantAdminRole,
   withUboqRlsContext,
 } from '@/lib/uboq/project-ownership';
+
+const BILLING_CREATOR_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'PROJECT_DIRECTOR',
+  'PROJECT_MANAGER',
+  'QS_ENGINEER',
+  'QUANTITY_SURVEYOR',
+  'COST_ENGINEER',
+  'BILLING_ENGINEER',
+  'FINANCE',
+  'FINANCE_OFFICER',
+  'FINANCE_MANAGER',
+  'ACCOUNTANT',
+  'SITE_ADMIN',
+  'PROJECT_ENGINEER',
+]);
 
 const BILLING_APPROVER_ROLES = new Set([
   'SUPER_ADMIN',
@@ -18,7 +38,59 @@ const BILLING_APPROVER_ROLES = new Set([
   'PROJECT_MANAGER',
   'FINANCE',
   'FINANCE_OFFICER',
+  'FINANCE_MANAGER',
 ]);
+
+const READ_ONLY_ASSIGNMENT_LEVELS = new Set([
+  'VIEWER',
+  'VIEW_ONLY',
+  'READ_ONLY',
+  'OBSERVER',
+  'GUEST',
+]);
+
+async function assertNotReadOnlyProjectAssignment(
+  actor: { userId: string; role: string },
+  projectId: string
+): Promise<void> {
+  if (isGlobalTenantAdminRole(actor.role)) return;
+  if (typeof prisma.projectUserAssignment?.findFirst !== 'function') return;
+
+  const assignment = await prisma.projectUserAssignment.findFirst({
+    where: {
+      userId: actor.userId,
+      projectId,
+      assignmentStatus: { in: ['active', 'ACTIVE'] },
+    },
+    select: { projectRole: true, accessLevel: true },
+  });
+  if (!assignment) return;
+
+  const accessNorm = String(assignment.accessLevel || '').trim().toUpperCase();
+  const roleNorm = String(assignment.projectRole || '').trim().toUpperCase();
+  if (READ_ONLY_ASSIGNMENT_LEVELS.has(accessNorm) || READ_ONLY_ASSIGNMENT_LEVELS.has(roleNorm)) {
+    throw new Error('FORBIDDEN: Read-only project assignments cannot create or approve progress billings.');
+  }
+}
+
+async function assertBillingCreationAuthority(actor: { userId: string; role: string }): Promise<void> {
+  const roleUpper = actor.role.toUpperCase();
+  if (BILLING_CREATOR_ROLES.has(roleUpper)) return;
+
+  if (typeof prisma.rolePermission?.findFirst === 'function') {
+    const grant = await prisma.rolePermission.findFirst({
+      where: {
+        moduleName: { in: ['BILLING', 'PROGRESS_BILLING', 'FINANCE', 'PROJECT_MANAGEMENT'] },
+        canCreate: true,
+        role: { roleCode: actor.role, isActive: true },
+      },
+      select: { id: true },
+    });
+    if (grant) return;
+  }
+
+  throw new Error('FORBIDDEN: Your role does not have progress billing preparation/creation authority.');
+}
 
 export interface GenerateProgressBillingInput {
   readonly projectId: string;
@@ -33,6 +105,8 @@ export async function generateProgressBillingAction(input: GenerateProgressBilli
     if (!actor) {
       return { success: false as const, error: 'Unauthorized: Please sign in again.' };
     }
+
+    await assertBillingCreationAuthority(actor);
 
     const projectId = String(input.projectId || '').trim();
     const accIds = [...new Set((input.accomplishmentIds || []).map((s) => String(s || '').trim()).filter(Boolean))];
@@ -53,6 +127,7 @@ export async function generateProgressBillingAction(input: GenerateProgressBilli
         userRole: actor.role,
         projectId,
       });
+      await assertNotReadOnlyProjectAssignment(actor, projectId);
 
       return await prisma.$transaction(async (tx) => {
         await applyProjectRlsSessionVars(tx, rlsCtx);
@@ -309,6 +384,7 @@ export async function approveProgressBillingAction(billingId: string) {
         userRole: actor.role,
         projectId: header.projectId,
       });
+      await assertNotReadOnlyProjectAssignment(actor, header.projectId);
 
       const updated = await prisma.billing.updateMany({
         where: {

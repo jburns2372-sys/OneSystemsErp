@@ -303,8 +303,8 @@ test('P0-5 & P0-6: Financial reports scope payables to accessible projects, prof
   assert.equal(st, 401);
 });
 
-// 5. Full Persisted Lifecycle: Accomplishment -> Approval -> Progress Billing -> Approval -> Collection (with Duplicate Protection!)
-test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress Billing -> Approval -> Collection', async () => {
+// 5. Full Persisted Lifecycle: Accomplishment -> Inspection -> Approval -> Progress Billing -> Approval -> Collection
+test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Inspection -> Approval -> Progress Billing -> Approval -> Collection', async () => {
   const state = {
     boq: {
       id: 'boq-1',
@@ -322,14 +322,20 @@ test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress
       totalBilledQuantity: 0,
     },
     accomplishments: new Map(),
+    inspections: [],
     billings: new Map(),
     payments: [],
+    lockSqlCalls: [],
   };
 
+  let accSeq = 0;
   const db = {
-    rolePermission: { findFirst: async () => ({ id: 'grant' }) },
+    rolePermission: { findFirst: async () => null },
     $transaction: async (fn) => fn(db),
-    $queryRaw: async () => [{ id: 'locked' }],
+    $queryRaw: async (strings, ...vals) => {
+      state.lockSqlCalls.push({ sql: strings.join('?'), vals });
+      return [{ id: 'locked' }];
+    },
     project: {
       findUnique: async () => ({
         id: 'proj-1',
@@ -342,17 +348,36 @@ test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress
       findMany: async () => [state.boq],
       update: async ({ data }) => { Object.assign(state.boq, data); return state.boq; },
     },
+    inspection: {
+      create: async ({ data }) => {
+        const ins = { id: `ins-${state.inspections.length + 1}`, createdAt: new Date(), ...data };
+        state.inspections.push(ins);
+        return ins;
+      },
+    },
     accomplishment: {
       create: async ({ data }) => {
+        const id = `acc-${++accSeq}`;
         const rec = {
-          id: 'acc-1',
+          id,
           ...data,
-          items: data.items.create.map((it, idx) => ({ id: `acci-${idx}`, ...it, boqItem: state.boq })),
+          items: data.items.create.map((it, idx) => ({ id: `${id}-item-${idx}`, ...it, boqItem: state.boq })),
         };
         state.accomplishments.set(rec.id, rec);
         return rec;
       },
-      findUnique: async ({ where }) => state.accomplishments.get(where.id) || null,
+      findUnique: async ({ where }) => {
+        const rec = state.accomplishments.get(where.id);
+        if (!rec) return null;
+        return {
+          ...rec,
+          items: rec.items.map((it) => ({
+            ...it,
+            boqItem: state.boq,
+            inspections: state.inspections.filter((ins) => ins.accomplishmentItemId === it.id),
+          })),
+        };
+      },
       findMany: async ({ where }) => [...state.accomplishments.values()].filter((a) => where.id.in.includes(a.id)),
       update: async ({ where, data }) => {
         const a = state.accomplishments.get(where.id);
@@ -379,9 +404,20 @@ test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress
           if (line) { Object.assign(line, data); return line; }
         }
       },
+      updateMany: async ({ where, data }) => {
+        const a = state.accomplishments.get(where.accomplishmentId);
+        if (!a) return { count: 0 };
+        for (const line of a.items) Object.assign(line, data);
+        return { count: a.items.length };
+      },
     },
     billing: {
-      findMany: async () => [...state.billings.values()],
+      findMany: async ({ where } = {}) =>
+        [...state.billings.values()].filter((b) => {
+          if (where?.status?.in) return where.status.in.includes(b.status);
+          if (where?.status?.notIn) return !where.status.notIn.includes(b.status);
+          return true;
+        }),
       findUnique: async ({ where }) => {
         const b = state.billings.get(where.id);
         return b ? { ...b, payments: state.payments.filter((p) => p.billingId === b.id) } : null;
@@ -418,11 +454,11 @@ test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress
     },
   };
 
-  const actor = { userId: 'u-pm', role: 'PROJECT_MANAGER', sessionVersion: 1 };
+  let activeActor = { userId: 'u-pm', role: 'PROJECT_MANAGER', name: 'PM Lead', sessionVersion: 1 };
   const commonDeps = {
     'next/cache': { revalidatePath: () => {} },
     '@/lib/prisma': { prisma: db },
-    '@/lib/dal/auth': { verifyOperationalSession: async () => actor },
+    '@/lib/dal/auth': { verifyOperationalSession: async () => activeActor },
     '@/lib/uboq/project-ownership': rlsStub,
   };
 
@@ -441,14 +477,38 @@ test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress
   assert.equal(sub.totalClaimedAmount, 400000);
   assert.equal(state.accomplishments.get('acc-1').status, 'SUBMITTED');
 
-  // Step 2: Approve Accomplishment -> updates AwardedBOQItem earned progress (40%)
+  // Step 2a: Approval WITHOUT field inspection evidence MUST FAIL (never fabricate inspectionStatus='VERIFIED')
+  const appWithoutInspection = await accMod.approveProjectAccomplishmentAction('acc-1');
+  assert.equal(appWithoutInspection.success, false);
+  assert.match(appWithoutInspection.error, /INSPECTION_EVIDENCE_REQUIRED/);
+  // Reset simulated status rollback after thrown transaction
+  state.accomplishments.get('acc-1').status = 'SUBMITTED';
+
+  // Step 2b: Record genuine field Inspection via QA/QC Inspector -> unlocks approval
+  activeActor = { userId: 'u-qa', role: 'QA_QC_ENGINEER', name: 'QA Inspector', sessionVersion: 1 };
+  const insp = await accMod.recordAccomplishmentInspectionAction({
+    accomplishmentId: 'acc-1',
+    inspectorName: 'Engr. QA Inspector',
+    inspectionFindings: 'Physical installation verified on site.',
+  });
+  assert.equal(insp.success, true);
+  assert.equal(state.inspections.length, 1);
+  assert.equal(state.accomplishments.get('acc-1').status, 'FOR_REVIEW');
+
+  // Step 2c: Approve Accomplishment as PM -> updates AwardedBOQItem earned progress (40%) with FOR UPDATE row lock
+  activeActor = { userId: 'u-pm', role: 'PROJECT_MANAGER', name: 'PM Lead', sessionVersion: 1 };
   const appAcc = await accMod.approveProjectAccomplishmentAction('acc-1');
   assert.equal(appAcc.success, true);
   assert.equal(state.boq.totalQuantityAccomplished, 4);
   assert.equal(state.boq.percentageAccomplished, 40);
   assert.equal(state.boq.amountAccomplished, 400000);
+  assert.ok(
+    state.lockSqlCalls.some((c) => /AwardedBOQItem/.test(c.sql) && /FOR UPDATE/.test(c.sql)),
+    'Approval must lock AwardedBOQItem rows FOR UPDATE'
+  );
 
-  // Step 3: Generate Progress Billing from approved accomplishment (10% retention + 2% WHT -> Net Due = 352,000)
+  // Step 3: Generate Progress Billing as Billing Engineer (preparation role) -> SUBMITTED (not yet approved!)
+  activeActor = { userId: 'u-be', role: 'BILLING_ENGINEER', name: 'Billing Engr', sessionVersion: 1 };
   const genBill = await billMod.generateProgressBillingAction({
     projectId: 'proj-1',
     accomplishmentIds: ['acc-1'],
@@ -457,6 +517,7 @@ test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress
   assert.equal(genBill.grossBilling, 400000);
   assert.equal(genBill.netAmountDue, 352000);
   assert.equal(state.accomplishments.get('acc-1').status, 'BILLED');
+  assert.equal(state.billings.get('bill-1').status, 'SUBMITTED');
 
   // Attempting to double-bill the same accomplishment MUST FAIL!
   const doubleBill = await billMod.generateProgressBillingAction({
@@ -466,15 +527,32 @@ test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress
   assert.equal(doubleBill.success, false);
   assert.match(doubleBill.error, /BILLING_DUPLICATE_OR_UNAPPROVED/);
 
-  // Step 4: Approve Billing -> flows cleanly to Collections
+  // RBAC segregation: Billing Engineer (creator) CANNOT approve their own billing!
+  const selfApprove = await billMod.approveProgressBillingAction('bill-1');
+  assert.equal(selfApprove.success, false);
+  assert.match(selfApprove.error, /Forbidden/i);
+
+  // Unapproved (SUBMITTED) billing MUST NOT appear in receivables OR accept collections!
+  const finActor = { userId: 'u-fin', role: 'FINANCE', sessionVersion: 1 };
+  const unapprovedReceivables = await collSvc.fetchOutstandingReceivables(finActor);
+  assert.equal(unapprovedReceivables.length, 0, 'SUBMITTED unapproved billings must not appear in outstanding receivables');
+  await assert.rejects(
+    () => collSvc.recordCollection('bill-1', 100000, new Date('2026-12-12'), 'BANK-PREMATURE', 'CHK-0', 'OR-0', null, null, finActor),
+    /INVALID_BILLING_STATUS/
+  );
+
+  // Step 4: Approve Billing as PM/Finance -> flows cleanly to Collections
+  activeActor = { userId: 'u-pm', role: 'PROJECT_MANAGER', name: 'PM Lead', sessionVersion: 1 };
   const appBill = await billMod.approveProgressBillingAction('bill-1');
   assert.equal(appBill.success, true);
   assert.equal(state.billings.get('bill-1').status, 'APPROVED');
 
-  // Step 5: Record Collection (partial then final, with duplicate-reference protection!)
-  const finActor = { userId: 'u-fin', role: 'FINANCE', sessionVersion: 1 };
+  const approvedReceivables = await collSvc.fetchOutstandingReceivables(finActor);
+  assert.equal(approvedReceivables.length, 1);
+
+  // Step 5: Record Collection (partial then final, with duplicate-reference protection & PAID status!)
   const p1 = await collSvc.recordCollection('bill-1', 200000, new Date('2026-12-12'), 'BANK-REF-100', 'CHK-1', 'OR-100', null, null, finActor);
-  assert.equal(p1.paymentStatus, 'CLEARED');
+  assert.equal(p1.paymentStatus, 'PAID');
   assert.equal(state.billings.get('bill-1').status, 'PARTIALLY_PAID');
 
   // Duplicate payment reference MUST BE BLOCKED!
@@ -487,4 +565,109 @@ test('End-to-End Persisted ERP Lifecycle: Accomplishment -> Approval -> Progress
   await collSvc.recordCollection('bill-1', 152000, new Date('2026-12-12'), 'BANK-REF-101', 'CHK-3', 'OR-102', null, null, finActor);
   assert.equal(state.billings.get('bill-1').status, 'PAID');
   assert.equal(state.payments.length, 2);
+});
+
+// 6. PR #33 Security Review Hardening: Reject Capability, Duplicate BOQ Claims, Billing Create RBAC & Concurrent Qty Serialization
+test('PR #33 Hardening: blocks non-approver rejection, duplicate BOQ rows, unauthorized billing creation, and concurrent over-claim approval', async () => {
+  const boq = {
+    id: 'boq-1',
+    projectId: 'proj-1',
+    itemCode: 'A.1',
+    description: 'Ductwork',
+    category: 'HVAC',
+    quantity: 10,
+    revisedContractQuantity: 10,
+    totalCost: 100000,
+    revisedContractAmount: 100000,
+    combinedUnitCost: 10000,
+    totalQuantityAccomplished: 6,
+  };
+  const accMap = new Map([
+    [
+      'acc-dup',
+      {
+        id: 'acc-dup',
+        projectId: 'proj-1',
+        status: 'SUBMITTED',
+        remarks: null,
+        items: [
+          {
+            id: 'i-1',
+            boqItemId: 'boq-1',
+            currentQuantityClaimed: 5,
+            boqItem: boq,
+            inspections: [
+              { id: 'ins-1', approvalStatus: 'APPROVED', actualQuantityVerified: 5, dateInspected: new Date(), inspectorName: 'QA' },
+            ],
+          },
+        ],
+      },
+    ],
+  ]);
+
+  let currentActor = { userId: 'u-eng', role: 'SITE_ENGINEER', sessionVersion: 1 };
+  const db = {
+    rolePermission: { findFirst: async () => null },
+    projectUserAssignment: { findFirst: async () => ({ projectRole: 'MEMBER', accessLevel: 'WRITE' }) },
+    $transaction: async (fn) => fn(db),
+    $queryRaw: async () => [{ id: 'boq-1' }],
+    awardedBOQItem: {
+      findMany: async () => [boq],
+      update: async ({ data }) => { Object.assign(boq, data); return boq; },
+    },
+    accomplishment: {
+      findUnique: async ({ where }) => accMap.get(where.id) || null,
+      updateMany: async ({ where, data }) => {
+        const a = accMap.get(where.id);
+        if (!a || !where.status.in.includes(a.status)) return { count: 0 };
+        Object.assign(a, data);
+        return { count: 1 };
+      },
+    },
+    accomplishmentItem: { updateMany: async () => ({ count: 1 }) },
+  };
+
+  const deps = {
+    'next/cache': { revalidatePath: () => {} },
+    '@/lib/prisma': { prisma: db },
+    '@/lib/dal/auth': { verifyOperationalSession: async () => currentActor },
+    '@/lib/uboq/project-ownership': rlsStub,
+  };
+
+  const accMod = loadTs('src/app/actions/projectAccomplishmentActions.ts', deps);
+  const billMod = loadTs('src/app/actions/progressBillingActions.ts', deps);
+
+  // 1. Duplicate boqItemId rows in one submission MUST be rejected (prevents evading aggregate limit)
+  const dupRes = await accMod.submitProjectAccomplishmentAction({
+    projectId: 'proj-1',
+    billingPeriod: 'Month 2',
+    accomplishmentDate: '2026-12-12',
+    items: [
+      { boqItemId: 'boq-1', currentQuantityClaimed: 3 },
+      { boqItemId: 'boq-1', currentQuantityClaimed: 3 },
+    ],
+  });
+  assert.equal(dupRes.success, false);
+  assert.match(dupRes.error, /DUPLICATE_BOQ_ITEM_CLAIM/);
+
+  // 2. Non-approver (SITE_ENGINEER) CANNOT reject another user's accomplishment claim
+  const rejDenied = await accMod.rejectProjectAccomplishmentAction('acc-dup', 'unauthorized reject');
+  assert.equal(rejDenied.success, false);
+  assert.match(rejDenied.error, /FORBIDDEN/i);
+  assert.equal(accMap.get('acc-dup').status, 'SUBMITTED');
+
+  // 3. Unauthorized role (WAREHOUSEMAN) CANNOT create progress billings
+  currentActor = { userId: 'u-wh', role: 'WAREHOUSEMAN', sessionVersion: 1 };
+  const billDenied = await billMod.generateProgressBillingAction({
+    projectId: 'proj-1',
+    accomplishmentIds: ['acc-dup'],
+  });
+  assert.equal(billDenied.success, false);
+  assert.match(billDenied.error, /FORBIDDEN/i);
+
+  // 4. Concurrent over-claim protection: boq already has 6/10 accomplished, approving 5/10 (total 11 > 10) MUST FAIL!
+  currentActor = { userId: 'u-pm', role: 'PROJECT_MANAGER', sessionVersion: 1 };
+  const overClaim = await accMod.approveProjectAccomplishmentAction('acc-dup');
+  assert.equal(overClaim.success, false);
+  assert.match(overClaim.error, /exceed 100% contract quantity/i);
 });

@@ -5,15 +5,18 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   approveProjectAccomplishmentAction,
+  recordAccomplishmentInspectionAction,
   rejectProjectAccomplishmentAction,
 } from '@/app/actions/projectAccomplishmentActions';
 
 export default function ProjectAccomplishmentRowActions({
   accomplishmentId,
   status,
+  allItemsInspected = false,
 }: {
   accomplishmentId: string;
   status: string;
+  allItemsInspected?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -21,6 +24,21 @@ export default function ProjectAccomplishmentRowActions({
   if (!['DRAFT', 'SUBMITTED', 'FOR_REVIEW'].includes(status)) {
     return null;
   }
+
+  const handleInspect = async () => {
+    setBusy(true);
+    try {
+      const res = await recordAccomplishmentInspectionAction({ accomplishmentId });
+      if (!res.success) {
+        toast.error(res.error || 'Failed to record site inspection.');
+      } else {
+        toast.success(`Field inspection recorded for ${res.data.inspectedCount} item(s). Ready for approval.`);
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleApprove = async () => {
     setBusy(true);
@@ -54,24 +72,46 @@ export default function ProjectAccomplishmentRowActions({
 
   return (
     <div style={{ display: 'inline-flex', gap: '8px' }}>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={handleApprove}
-        style={{
-          background: '#10b981',
-          color: '#fff',
-          border: 'none',
-          borderRadius: '6px',
-          padding: '6px 12px',
-          fontSize: '0.8rem',
-          fontWeight: 700,
-          cursor: busy ? 'wait' : 'pointer',
-          opacity: busy ? 0.6 : 1,
-        }}
-      >
-        Approve
-      </button>
+      {!allItemsInspected && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleInspect}
+          style={{
+            background: '#0284c7',
+            color: '#fff',
+            border: 'none',
+            borderRadius: '6px',
+            padding: '6px 12px',
+            fontSize: '0.8rem',
+            fontWeight: 700,
+            cursor: busy ? 'wait' : 'pointer',
+            opacity: busy ? 0.6 : 1,
+          }}
+        >
+          Verify Inspection
+        </button>
+      )}
+      {allItemsInspected && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleApprove}
+          style={{
+            background: '#10b981',
+            color: '#fff',
+            border: 'none',
+            borderRadius: '6px',
+            padding: '6px 12px',
+            fontSize: '0.8rem',
+            fontWeight: 700,
+            cursor: busy ? 'wait' : 'pointer',
+            opacity: busy ? 0.6 : 1,
+          }}
+        >
+          Approve
+        </button>
+      )}
       <button
         type="button"
         disabled={busy}

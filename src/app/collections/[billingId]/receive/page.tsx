@@ -85,6 +85,23 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
     );
   }
 
+  if (!['APPROVED', 'PARTIALLY_PAID'].includes(billing.status)) {
+    return (
+      <div className="p-6 max-w-7xl mx-auto space-y-6">
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 p-6 rounded-lg">
+          <h2 className="text-lg font-bold mb-2">Billing Awaiting Approval</h2>
+          <p>
+            Billing statement <strong>{billing.billingNumber}</strong> is currently <strong>{billing.status}</strong>.
+            Collections can only be posted against approved billings.
+          </p>
+          <Link href="/collections" className="text-blue-600 hover:underline mt-4 inline-block">
+            &larr; Back to Collections
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex justify-between items-center mb-2">
