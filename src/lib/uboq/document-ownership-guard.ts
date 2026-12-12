@@ -1068,6 +1068,58 @@ function isUndefinedFunctionError(err: unknown): boolean {
  * 2) Otherwise executes complete cursor-paginated `project.findMany` across all rows, failing
  *    closed (`scanComplete: false`) if pagination ever hits the safety bound without completing.
  */
+/**
+ * Authoritative Pre-Create Organizational Scope Resolver (mirrors phase9_check_project_identity_scope).
+ * Determines target employerId from verified actor/organizational authority rather than a
+ * non-existent pre-create projectId — preserving legacy NULL-employer single-company compatibility
+ * while failing closed on unauthorized or ambiguous multi-employer requests.
+ */
+export function resolveVerifiedActorEmployerScope(params: {
+  readonly requestedEmployerId?: string | null;
+  readonly isGlobalAdmin: boolean;
+  readonly authorizedEmployerIds: ReadonlyArray<string>;
+  readonly actorHasLegacyNullScope: boolean;
+  readonly knownValidEmployerIds?: ReadonlySet<string> | null;
+}):
+  | { readonly ok: true; readonly employerId: string | null }
+  | { readonly ok: false; readonly code: 'EMPLOYER_SCOPE_UNAUTHORIZED' | 'EMPLOYER_SCOPE_AMBIGUOUS' | 'EMPLOYER_SCOPE_UNKNOWN'; readonly error: string } {
+  const reqId = String(params.requestedEmployerId ?? '').trim() || null;
+  const uniqueAuth = [...new Set(params.authorizedEmployerIds.map((s) => String(s || '').trim()).filter(Boolean))];
+
+  if (reqId) {
+    if (params.knownValidEmployerIds && !params.knownValidEmployerIds.has(reqId)) {
+      return { ok: false, code: 'EMPLOYER_SCOPE_UNKNOWN', error: 'Requested organizational employer scope does not exist.' };
+    }
+    if (!params.isGlobalAdmin && !uniqueAuth.includes(reqId)) {
+      return {
+        ok: false,
+        code: 'EMPLOYER_SCOPE_UNAUTHORIZED',
+        error: 'Actor lacks verified organizational authority for the requested employer scope.',
+      };
+    }
+    return { ok: true, employerId: reqId };
+  }
+
+  if (uniqueAuth.length > 1) {
+    return {
+      ok: false,
+      code: 'EMPLOYER_SCOPE_AMBIGUOUS',
+      error: 'Explicit organizational employer scope is required for multi-employer actors.',
+    };
+  }
+  if (uniqueAuth.length === 1) {
+    if (params.actorHasLegacyNullScope) {
+      return {
+        ok: false,
+        code: 'EMPLOYER_SCOPE_AMBIGUOUS',
+        error: 'Explicit organizational employer scope is required when actor spans employer and legacy scopes.',
+      };
+    }
+    return { ok: true, employerId: uniqueAuth[0] };
+  }
+  return { ok: true, employerId: null };
+}
+
 export async function scanAllProjectsForIdentityCheck(
   db: unknown,
   params: {
@@ -1076,6 +1128,7 @@ export async function scanAllProjectsForIdentityCheck(
     readonly incoming: {
       readonly name: string;
       readonly sector: string;
+      readonly employerId?: string | null;
       readonly client?: string | null;
       readonly contractNumber?: string | null;
     };
@@ -1088,11 +1141,18 @@ export async function scanAllProjectsForIdentityCheck(
   readonly scanComplete: boolean;
   readonly scannedCount: number;
   readonly scanMode: 'RLS_RPC' | 'COMPLETE_PAGINATED' | 'INCOMPLETE_FAIL_CLOSED';
+  readonly scopeError?: string;
 }> {
   const client = db as {
     $queryRaw?: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
     project?: {
       findMany?: (args: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>;
+    };
+    employerPayrollAuthority?: {
+      findMany?: (args: Record<string, unknown>) => Promise<Array<{ employerId: string }>>;
+    };
+    employer?: {
+      findUnique?: (args: Record<string, unknown>) => Promise<{ id: string } | null>;
     };
   };
 
@@ -1104,7 +1164,8 @@ export async function scanAllProjectsForIdentityCheck(
         ${params.incoming.name},
         ${params.incoming.client ?? null},
         ${params.incoming.contractNumber ?? null},
-        ${params.incoming.sector}
+        ${params.incoming.sector},
+        ${params.incoming.employerId ?? null}
       ) AS result`) as Array<{ result?: Record<string, unknown> }>;
       const res = rpcRows?.[0]?.result;
       if (res && typeof res === 'object' && typeof res.decision === 'string') {
@@ -1254,7 +1315,65 @@ export async function scanAllProjectsForIdentityCheck(
     cursorId = nextCursor;
   }
 
-  const decision = evaluateProjectCreationIdentity(params.incoming, allProjects);
+  // Determine verified actor organizational scope before evaluating project uniqueness (mirrors DB RPC!)
+  const actorEmployerIds: string[] = [];
+  let actorHasLegacyNullScope = false;
+  for (const p of allProjects) {
+    if (!isGlobalReader && p.actorCanAccess) {
+      if (p.employerId) actorEmployerIds.push(p.employerId);
+      else actorHasLegacyNullScope = true;
+    }
+  }
+  if (typeof client?.employerPayrollAuthority?.findMany === 'function') {
+    try {
+      const authRows = await client.employerPayrollAuthority.findMany({
+        where: { userId: params.actorUserId, enabled: true, revokedAt: null },
+        select: { employerId: true },
+      });
+      for (const r of authRows ?? []) {
+        if (typeof r?.employerId === 'string' && r.employerId.trim()) actorEmployerIds.push(r.employerId.trim());
+      }
+    } catch {
+      // Optional table in lightweight unit mocks
+    }
+  }
+
+  let knownValidEmployerIds: Set<string> | null = null;
+  if (params.incoming.employerId && typeof client?.employer?.findUnique === 'function') {
+    const foundEmp = await client.employer.findUnique({
+      where: { id: params.incoming.employerId },
+      select: { id: true },
+    });
+    knownValidEmployerIds = foundEmp ? new Set([foundEmp.id]) : new Set();
+  }
+
+  const scopeResolution = resolveVerifiedActorEmployerScope({
+    requestedEmployerId: params.incoming.employerId ?? null,
+    isGlobalAdmin: isGlobalReader,
+    authorizedEmployerIds: actorEmployerIds,
+    actorHasLegacyNullScope,
+    knownValidEmployerIds,
+  });
+
+  if (!scopeResolution.ok) {
+    return {
+      decision: {
+        decision: 'ALLOW_PROVISIONAL',
+        code: 'OK',
+        identityState: 'PROVISIONAL',
+        canonicalContractKey: null,
+      },
+      scanComplete: false,
+      scannedCount: allProjects.length,
+      scanMode: 'INCOMPLETE_FAIL_CLOSED',
+      scopeError: scopeResolution.error,
+    };
+  }
+
+  const decision = evaluateProjectCreationIdentity(
+    { ...params.incoming, employerId: scopeResolution.employerId },
+    allProjects
+  );
   return {
     decision,
     scanComplete,

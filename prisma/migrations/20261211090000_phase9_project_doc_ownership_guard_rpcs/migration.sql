@@ -36,6 +36,7 @@ CREATE INDEX IF NOT EXISTS "UboqSourceDocument_sha256Hash_idx"
 
 -- Read-only privileges strictly scoped to the NOLOGIN SECURITY DEFINER owner role
 GRANT SELECT ON public."User", public."Role", public."RolePermission",
+                public."Employer", public."EmployerPayrollAuthority",
                 public."Project", public."ProjectUserAssignment",
                 public."UboqSourceDocument", public."UboqOperationalSnapshot",
                 public."UboqContractAuthority", public."AwardedBOQItem"
@@ -46,7 +47,8 @@ CREATE OR REPLACE FUNCTION public.phase9_check_project_identity_scope(
   p_name text,
   p_client text,
   p_contract_number text,
-  p_sector text
+  p_sector text,
+  p_employer_id text DEFAULT NULL
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog
@@ -56,6 +58,9 @@ DECLARE
   v_version text := NULLIF(current_setting('app.current_session_version', true), '');
   v_role text;
   v_is_global boolean := false;
+  v_requested_employer_id text := NULLIF(pg_catalog.btrim(COALESCE(p_employer_id, '')), '');
+  v_actor_employers text[];
+  v_actor_has_legacy_null boolean := false;
   v_selected_employer_id text := NULL;
   v_norm_ref text := pg_catalog.regexp_replace(pg_catalog.upper(pg_catalog.btrim(COALESCE(p_contract_number, ''))), '[^A-Z0-9]', '', 'g');
   v_meaningful_ref boolean := false;
@@ -107,10 +112,69 @@ BEGIN
     'SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS'
   );
 
-  -- Check 1: Determine optional organizational scope if caller project already carries an employerId
-  SELECT p."employerId" INTO v_selected_employer_id
-  FROM public."Project" p
-  WHERE p.id = p_project;
+  -- Check 1 (Pre-Create Verified Organizational Scope):
+  -- Because p_project does NOT exist yet before creation, derive employer scope strictly from
+  -- verified actor/organizational authority (Employer, EmployerPayrollAuthority, active assignments/management).
+  SELECT ARRAY(
+    SELECT DISTINCT emp_id
+    FROM (
+      SELECT p."employerId" AS emp_id
+      FROM public."Project" p
+      WHERE p."employerId" IS NOT NULL
+        AND (
+          p."managerId" = v_actor
+          OR EXISTS (
+            SELECT 1 FROM public."ProjectUserAssignment" pua
+            WHERE pua."projectId" = p.id
+              AND pua."userId" = v_actor
+              AND pg_catalog.upper(COALESCE(pua."assignmentStatus", '')) = 'ACTIVE'
+          )
+        )
+      UNION
+      SELECT epa."employerId" AS emp_id
+      FROM public."EmployerPayrollAuthority" epa
+      WHERE epa."userId" = v_actor
+        AND epa.enabled = true
+        AND epa."revokedAt" IS NULL
+    ) scoped
+    ORDER BY emp_id
+  ) INTO v_actor_employers;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM public."Project" p
+    WHERE p."employerId" IS NULL
+      AND (
+        p."managerId" = v_actor
+        OR EXISTS (
+          SELECT 1 FROM public."ProjectUserAssignment" pua
+          WHERE pua."projectId" = p.id
+            AND pua."userId" = v_actor
+            AND pg_catalog.upper(COALESCE(pua."assignmentStatus", '')) = 'ACTIVE'
+        )
+      )
+  ) INTO v_actor_has_legacy_null;
+
+  IF v_requested_employer_id IS NOT NULL THEN
+    PERFORM 1 FROM public."Employer" e WHERE e.id = v_requested_employer_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Requested organizational employer scope does not exist' USING ERRCODE = '22023';
+    END IF;
+    IF NOT v_is_global AND NOT (v_requested_employer_id = ANY(COALESCE(v_actor_employers, ARRAY[]::text[]))) THEN
+      RAISE EXCEPTION 'Actor lacks verified organizational authority for requested employer scope' USING ERRCODE = '42501';
+    END IF;
+    v_selected_employer_id := v_requested_employer_id;
+  ELSIF COALESCE(pg_catalog.array_length(v_actor_employers, 1), 0) > 1 THEN
+    RAISE EXCEPTION 'Explicit organizational employer scope is required for multi-employer actors' USING ERRCODE = '22023';
+  ELSIF COALESCE(pg_catalog.array_length(v_actor_employers, 1), 0) = 1 THEN
+    IF v_actor_has_legacy_null THEN
+      RAISE EXCEPTION 'Explicit organizational employer scope is required when actor spans employer and legacy scopes' USING ERRCODE = '22023';
+    END IF;
+    v_selected_employer_id := v_actor_employers[1];
+  ELSE
+    -- Legacy single-company mode (all existing projects with employerId IS NULL); strictly excludes assigned employers
+    v_selected_employer_id := NULL;
+  END IF;
 
   v_meaningful_ref := (
     pg_catalog.length(v_norm_ref) >= 4
@@ -575,11 +639,11 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.phase9_check_project_identity_scope(text,text,text,text,text)
+ALTER FUNCTION public.phase9_check_project_identity_scope(text,text,text,text,text,text)
   OWNER TO oserp_migrations_owner;
-REVOKE ALL ON FUNCTION public.phase9_check_project_identity_scope(text,text,text,text,text)
+REVOKE ALL ON FUNCTION public.phase9_check_project_identity_scope(text,text,text,text,text,text)
   FROM PUBLIC, oserp_legacy_app, oserp_maint_cleanup_role;
-GRANT EXECUTE ON FUNCTION public.phase9_check_project_identity_scope(text,text,text,text,text)
+GRANT EXECUTE ON FUNCTION public.phase9_check_project_identity_scope(text,text,text,text,text,text)
   TO oserp_compat_app;
 
 ALTER FUNCTION public.phase9_check_document_ownership_scope(text,text,text,text,text,text,text[],numeric,integer,boolean)

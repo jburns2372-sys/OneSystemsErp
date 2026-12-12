@@ -91,6 +91,7 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
   const contractNumber = String(formData.get('contractNumber') ?? '').trim();
   const sector = String(formData.get('sector') ?? '').trim();
   const description = String(formData.get('description') ?? '').trim();
+  const employerId = String(formData.get('employerId') ?? '').trim() || null;
   const submissionToken = String(formData.get('submissionToken') ?? '').trim();
   const confirmSimilarName = String(formData.get('confirmSimilarName') ?? '').trim().toLowerCase() === 'true';
 
@@ -128,9 +129,12 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
   const preCheck = await scanAllProjectsForIdentityCheck(prisma, {
     actorUserId: actor.userId,
     actorRole: actor.role,
-    incoming: { name, sector, client: client || null, contractNumber: contractNumber || null },
+    incoming: { name, sector, employerId, client: client || null, contractNumber: contractNumber || null },
     // Pre-tx check does not hold signed RLS context yet; in-tx check below executes with signed RLS + advisory lock.
   });
+  if (preCheck.scopeError) {
+    return { error: preCheck.scopeError };
+  }
   if (!preCheck.scanComplete) {
     return {
       error: 'Unable to complete project uniqueness verification across all existing projects. Please retry.',
@@ -167,9 +171,12 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
           const inTxCheck = await scanAllProjectsForIdentityCheck(tx, {
             actorUserId: actor.userId,
             actorRole: actor.role,
-            incoming: { name, sector, client: client || null, contractNumber: contractNumber || null },
+            incoming: { name, sector, employerId, client: client || null, contractNumber: contractNumber || null },
             rlsScopeProjectId: projectId,
           });
+          if (inTxCheck.scopeError) {
+            throw new DuplicateContractIdentityAbortError({ error: inTxCheck.scopeError });
+          }
           if (!inTxCheck.scanComplete) {
             throw new DuplicateContractIdentityAbortError({
               error: 'Unable to complete transactional project uniqueness verification. Please retry.',

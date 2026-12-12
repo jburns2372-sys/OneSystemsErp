@@ -18,6 +18,7 @@ import {
   MSG_DUPLICATE_PROJECT,
   MSG_SIMILAR_PROJECT_NAME,
   resolveAuthoritativeProjectApprovalState,
+  resolveVerifiedActorEmployerScope,
   scanAllProjectsForIdentityCheck,
   scanAndEvaluateCrossProjectDocumentOwnership,
   type ExistingDocumentOwnershipRecord,
@@ -844,7 +845,47 @@ async function main() {
     existingDocuments: multiOrgDocs,
   });
   assert.equal(docEmpA.decision, 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE', 'Duplicate within same Employer A must HARD BLOCK (422)');
-  console.log('PASS [9/9]: Organizational scope preserves legacy NULL compatibility while strictly isolating distinct employers');
+
+  // Pre-create verified actor employer scope resolution (never reads non-existent pre-create project!)
+  assert.deepEqual(
+    resolveVerifiedActorEmployerScope({
+      requestedEmployerId: null,
+      isGlobalAdmin: false,
+      authorizedEmployerIds: [],
+      actorHasLegacyNullScope: true,
+    }),
+    { ok: true, employerId: null },
+    'Legacy single-company actor resolves to NULL scope'
+  );
+  assert.deepEqual(
+    resolveVerifiedActorEmployerScope({
+      requestedEmployerId: null,
+      isGlobalAdmin: false,
+      authorizedEmployerIds: ['emp-A'],
+      actorHasLegacyNullScope: false,
+    }),
+    { ok: true, employerId: 'emp-A' },
+    'Single-employer actor auto-resolves to verified employerId even before project creation'
+  );
+  const unauthEmp = resolveVerifiedActorEmployerScope({
+    requestedEmployerId: 'emp-B',
+    isGlobalAdmin: false,
+    authorizedEmployerIds: ['emp-A'],
+    actorHasLegacyNullScope: false,
+  });
+  assert.equal(unauthEmp.ok, false);
+  assert.equal(unauthEmp.code, 'EMPLOYER_SCOPE_UNAUTHORIZED');
+
+  const ambigEmp = resolveVerifiedActorEmployerScope({
+    requestedEmployerId: null,
+    isGlobalAdmin: false,
+    authorizedEmployerIds: ['emp-A', 'emp-B'],
+    actorHasLegacyNullScope: false,
+  });
+  assert.equal(ambigEmp.ok, false);
+  assert.equal(ambigEmp.code, 'EMPLOYER_SCOPE_AMBIGUOUS');
+
+  console.log('PASS [9/9]: Organizational scope preserves legacy NULL compatibility, resolves pre-create actor authority, and isolates distinct employers');
 
   console.log('\nALL 9 PROJECT IDENTITY & APPROVED-DOCUMENT OWNERSHIP GUARD SUITES PASSED.');
 }
