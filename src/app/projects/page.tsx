@@ -29,6 +29,7 @@ export default async function ProjectsPage() {
     prisma,
     { userId, sessionVersion },
     {
+      previewRecent: true,
       fetchById: (projectId) =>
         prisma.project.findUnique({
           where: { id: projectId },
@@ -52,6 +53,7 @@ export default async function ProjectsPage() {
     }
   );
   const projects = discovery.projects;
+  const recentOnly = discovery.status === 'DISCOVERY_RPC_UNAVAILABLE' && projects.length > 0;
 
   const canAssignManager = permissions?.PROJECT_MANAGEMENT?.canUpdate || false;
   let users: Array<{ id: string; name: string; role: string }> = [];
@@ -77,7 +79,12 @@ export default async function ProjectsPage() {
         </div>
       </header>
 
-      {discovery.status !== 'OK' && (
+      {recentOnly && (
+        <p role="status" data-testid="projects-recent-only">
+          Recent projects from your benchmark imports. The full directory is temporarily unavailable.
+        </p>
+      )}
+      {discovery.status !== 'OK' && !recentOnly && (
         <div
           role="alert"
           data-testid="projects-discovery-error"
@@ -126,7 +133,7 @@ export default async function ProjectsPage() {
             </tr>
           </thead>
           <tbody>
-            {discovery.status !== 'OK' ? (
+            {discovery.status !== 'OK' && !recentOnly ? (
               <tr>
                 <td colSpan={7} className={styles.emptyState}>
                   Unable to verify authorized project list ({discovery.diagnosticCode || discovery.status}). Existing projects and documents have not been altered.
