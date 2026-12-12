@@ -12,6 +12,11 @@ import {
   parseProcurementBenchmarkBuffer,
   reconcileBenchmarkAgainstAwardedBoq,
 } from '../../src/lib/uboq/procurement-benchmark-parser';
+import {
+  checkOcrWorkerRuntimeDependencies,
+  verifyOcrWorkerRuntimeSelfTest,
+} from '../../src/lib/uboq/intake/ocr-engine';
+import { buildProjectContractExtractionSummary } from '../../src/lib/uboq/document-processing-overlay';
 
 async function renderTextLinesToRaster(lines: string[], format: 'jpeg' | 'png'): Promise<Buffer> {
   const width = 1400;
@@ -81,7 +86,11 @@ async function run() {
     'next.config.ts must trace OCR assets for reprocess route'
   );
   assert.ok(nextCfg.includes('@tesseract.js-data/eng'), 'next.config.ts must include @tesseract.js-data/eng');
-  console.log('PASS [1]: next.config.ts escaped dynamic route OCR asset tracing verified');
+  assert.ok(nextCfg.includes('regenerator-runtime'), 'next.config.ts must trace regenerator-runtime for Tesseract Node worker');
+  assert.ok(nextCfg.includes('bmp-js'), 'next.config.ts must trace bmp-js for Tesseract Node worker');
+  assert.ok(nextCfg.includes('zlibjs'), 'next.config.ts must trace zlibjs for Tesseract Node worker');
+  assert.ok(nextCfg.includes("'/api/health'"), 'next.config.ts must trace OCR worker assets for /api/health self-test');
+  console.log('PASS [1]: next.config.ts escaped dynamic route & complete transitive OCR worker asset tracing verified');
 
   // 2. Real Scanned Image-Only NOA PDF -> OCR -> ABC vs Awarded Contract Separation -> BOQ Reconciliation (0.00 variance)
   const noaLines = [
@@ -200,7 +209,133 @@ async function run() {
   assert.equal(proseDoc.fields.awardedAmount?.value, 43106674.89);
   console.log('PASS [4]: Generic multi-sheet benchmark parser, empty-file guard & prose NOA ABC-vs-Award separation verified');
 
-  console.log('\nALL URGENT OWNER UAT OCR & PROCUREMENT BENCHMARK UNIT TESTS PASSED (4/4).');
+  // 5. Complete OCR worker transitive dependency check + actual controlled PNG worker self-test
+  const depCheck = checkOcrWorkerRuntimeDependencies();
+  assert.equal(depCheck.ok, true, `All required OCR worker transitive packages must be present (missing: ${depCheck.missingPackages.join(', ')})`);
+  const selfTest = await verifyOcrWorkerRuntimeSelfTest();
+  assert.equal(selfTest.status, 'verified', `OCR worker self-test must pass (got: ${JSON.stringify(selfTest)})`);
+  assert.equal(selfTest.matchedExpected, true);
+  console.log(`PASS [5]: OCR worker transitive dependency audit (${depCheck.checkedCount}/${depCheck.checkedCount}) & live worker self-test ("${selfTest.recognizedText}") verified`);
+
+  // 6. Side-by-side multi-block Procurement Benchmark (Awarded vs Budget) with Material/Labor split + P&L footer
+  const dualWb = new ExcelJS.Workbook();
+  const dualSheet = dualWb.addWorksheet('PROJECT COST ESTIMATE');
+  dualSheet.addRow(['PROJECT: Synthetic HVAC Dual-Block Benchmark']);
+  dualSheet.addRow([]);
+  dualSheet.addRow([]);
+  const superRow = dualSheet.addRow([]);
+  superRow.getCell(5).value = 'Awarded';
+  superRow.getCell(13).value = 'Budget';
+  dualSheet.addRow([
+    'Item No.',
+    'Description',
+    '',
+    '',
+    'Unit',
+    'Qty',
+    'Material Cost',
+    'Total Materials Cost',
+    'Labor Cost',
+    'Total Labor Cost',
+    'AMOUNT',
+    '',
+    'Unit',
+    'Qty',
+    'ROUNDED QTY',
+    'Material Cost',
+    'Total Materials Cost',
+    'Labor Cost',
+    'Total Labor Cost',
+    'AMOUNT',
+  ]);
+  dualSheet.addRow(['A.', 'GENERAL REQUIREMENTS']);
+  // Labor-only item (Material Cost = 0, Labor Cost > 0) — previously wrongly read as 0 from Total Materials Cost!
+  dualSheet.addRow([
+    'A.1',
+    'Mobilization and Demobilization',
+    '',
+    '',
+    'lot',
+    1,
+    0,
+    0,
+    180000,
+    180000,
+    180000,
+    '',
+    'lot',
+    1,
+    1,
+    0,
+    0,
+    103229,
+    103229,
+    103229,
+  ]);
+  // Mixed material + labor item
+  dualSheet.addRow([
+    'B.1',
+    'FCU Chilled Water Unit 5TR',
+    '',
+    '',
+    'units',
+    4,
+    95000,
+    380000,
+    15000,
+    60000,
+    440000,
+    '',
+    'units',
+    4,
+    4,
+    62500,
+    250000,
+    8000,
+    32000,
+    282000,
+  ]);
+  dualSheet.addRow(['', 'TOTAL PROJECT COST', '', '', '', '', '', 380000, '', 240000, 620000, '', '', '', '', '', 250000, '', 135229, 385229]);
+  // Post-total P&L footer rows that MUST NOT be imported as benchmark line items
+  dualSheet.addRow(['', 'CONTRACT AMOUNT', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 620000]);
+  dualSheet.addRow(['', 'Taxes 7%', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 43400]);
+  dualSheet.addRow(['', 'Direct Cost', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 385229]);
+  dualSheet.addRow(['', 'Net Profit', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 191371]);
+  const dualBuf = Buffer.from(await dualWb.xlsx.writeBuffer());
+
+  const parsedDual = await parseProcurementBenchmarkBuffer('Dual_Block_Benchmark.xlsx', dualBuf);
+  assert.equal(parsedDual.selectedBlockLabel, 'Budget', 'Must select Budget/Benchmark block over Awarded block');
+  assert.equal(parsedDual.items.length, 2, 'Must stop before post-total P&L footer rows');
+  const mobItem = parsedDual.items.find((i) => /mobilization/i.test(i.description));
+  assert.ok(mobItem, 'Mobilization labor-only row must be preserved');
+  assert.equal(mobItem.unitCost, 103229, 'Labor-only item unitCost must come from Budget AMOUNT, not 0 Material Cost');
+  assert.equal(mobItem.totalCost, 103229, 'Labor-only item totalCost must come from Budget AMOUNT, not 0 Material Cost');
+  const fcuItem = parsedDual.items.find((i) => /FCU/i.test(i.description));
+  assert.ok(fcuItem);
+  assert.equal(fcuItem.totalCost, 282000, 'Mixed item totalCost must equal Budget combined AMOUNT (250k + 32k = 282k)');
+  assert.equal(fcuItem.unitCost, 70500, 'Mixed item unitCost must equal combined unit cost (282k / 4 = 70.5k)');
+  assert.equal(parsedDual.totalBenchmarkAmount, 385229, 'Total must equal exact Budget block grand total (385,229.00)');
+  console.log('PASS [6]: Multi-block side-by-side Budget vs Awarded column selection, labor-only pricing & P&L footer stop verified');
+
+  // 7. Reprocessed AuditLog overlay consistency across Documents, BOQ Verification & Project Workspace
+  const summary = buildProjectContractExtractionSummary(
+    [
+      { id: 'doc-noa', fileName: 'SYNTH_NOA_SCAN.pdf', documentRole: 'CONTRACT', metadataJson: { processingStatus: 'PROCESSING_FAILED' } },
+      { id: 'doc-ntp', fileName: 'SYNTH_NTP_SCAN.jpg', documentRole: 'CONTRACT', metadataJson: { processingStatus: 'PROCESSING_FAILED' } },
+    ],
+    {
+      'doc-noa': { projectId: 'proj-1', processingStatus: 'VERIFICATION_REQUIRED', contractExtraction: noaExtracted.contractExtraction },
+      'doc-ntp': { projectId: 'proj-1', processingStatus: 'VERIFICATION_REQUIRED', contractExtraction: ntpExtracted.contractExtraction },
+    },
+    12150450.5
+  );
+  assert.ok(summary.reconciliation, 'Reprocessed AuditLog overlays must produce cross-document reconciliation across views');
+  assert.equal(summary.reconciliation.consensus.awardedAmount, 12150450.5);
+  assert.equal(summary.reconciliation.consensus.approvedBudgetAmount, 12500000);
+  assert.equal(summary.reconciliation.boqReconciliation.variance, 0);
+  console.log('PASS [7]: Reprocessed AuditLog overlay reconciliation consistency verified');
+
+  console.log('\nALL URGENT OWNER UAT OCR & PROCUREMENT BENCHMARK UNIT TESTS PASSED (7/7).');
 }
 
 run().catch((err) => {

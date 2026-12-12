@@ -19,6 +19,7 @@ export interface BenchmarkParseResult {
   readonly sha256Hash: string;
   readonly detectedFormat: string;
   readonly selectedSheet: string;
+  readonly selectedBlockLabel: string | null;
   readonly inspectedSheets: ReadonlyArray<string>;
   readonly items: ReadonlyArray<ParsedBenchmarkItem>;
   readonly totalBenchmarkAmount: number;
@@ -29,8 +30,20 @@ export interface BenchmarkParseResult {
 const SKIP_SHEET_NAME_RE =
   /^(instructions?|readme|notes?|cover|summary\s*only|chart|graph|dashboard|signatories|terms|legend|lookup|reference\s*only)$/i;
 
-const SUMMARY_ROW_RE =
-  /\b(grand\s+total|total\s+project\s+cost|total\s+estimated\s+cost|total\s+bid|total\s+direct\s+cost|total\s+indirect\s+cost|sub[\s-]*total)\b|^total$/i;
+const GRAND_TOTAL_STOP_RE =
+  /\b(grand\s+total|total\s+project\s+cost|total\s+estimated\s+cost|total\s+bid\s+(amount|price|cost)?|total\s+contract\s+(amount|cost|price)|total\s+benchmark\s+(amount|cost))\b/i;
+
+const SUBTOTAL_SKIP_RE =
+  /\b(sub[\s-]*total|total\s+direct\s+cost|total\s+indirect\s+cost|total\s+for\b|total\s+of\b|total\s+section\b|total\s+division\b|total\s+part\b)\b|^total$/i;
+
+const FOOTER_FINANCIAL_ROW_RE =
+  /^(contract\s*amount|taxes?\b|vat\b|net\s+collectible|direct\s+cost|indirect\s+cost|sop\b|less\s+\d+%?\s*royalty|royalty\b|net\s+profit|gross\s+profit|profit\s+margin|overhead\b|contingenc(y|ies)\b)/i;
+
+const BENCHMARK_BLOCK_LABEL_RE =
+  /\b(budget|benchmark|procurement|forecast|target|direct\s*cost|internal\s*cost|working\s*budget|cost\s*control)\b/i;
+
+const AWARDED_BLOCK_LABEL_RE =
+  /\b(awarded|contract\s*(boq|bid|price|amount)?|client\s*bid|bid\s*price|agency\s*estimate|selling\s*price|boq\s*awarded)\b/i;
 
 function toCleanText(val: unknown): string {
   return String(val ?? '')
@@ -54,15 +67,33 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-type ColRole = 'itemCode' | 'description' | 'unit' | 'quantity' | 'unitCost' | 'totalCost' | 'category';
+type ColRole =
+  | 'itemCode'
+  | 'description'
+  | 'category'
+  | 'unit'
+  | 'quantity'
+  | 'roundedQuantity'
+  | 'unitCost'
+  | 'totalCost'
+  | 'materialUnitCost'
+  | 'materialTotalCost'
+  | 'laborUnitCost'
+  | 'laborTotalCost'
+  | 'equipmentUnitCost'
+  | 'equipmentTotalCost';
 
-function classifyBenchmarkHeader(raw: string): ColRole | null {
-  const h = toCleanText(raw)
+function normalizeHeaderToken(raw: string): string {
+  return toCleanText(raw)
     .replace(/\([^)]*\)/g, ' ')
     .replace(/[^a-zA-Z0-9\s/_-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+}
+
+function classifyBenchmarkHeader(raw: string): ColRole | null {
+  const h = normalizeHeaderToken(raw);
   if (!h) return null;
 
   if (/^(item(\s*(no|code|id|num|number|ref))?|pay\s*item(\s*(no|code))?|boq\s*(code|item|no)|line\s*(no|id)|code|ref(\s*no)?)$/.test(h)) {
@@ -71,39 +102,70 @@ function classifyBenchmarkHeader(raw: string): ColRole | null {
   if (/^(description(\s*of\s*(work|works|item|items|materials?))?|work\s*description|item\s*description|particulars|scope(\s*of\s*works?)?|material(\s*description|\s*name)?|specification|work\s*item)$/.test(h)) {
     return 'description';
   }
+  if (/^(category|trade|discipline|division|section|group|cost\s*center|work\s*category)$/.test(h)) {
+    return 'category';
+  }
   if (/^(unit|uom|unit\/s|meas(\.|urement)?\s*unit|unit\s*of\s*measure)$/.test(h)) {
     return 'unit';
+  }
+  if (/^(rounded\s*(qty|quantity)|adj(\.|usted)?\s*(qty|quantity))$/.test(h)) {
+    return 'roundedQuantity';
   }
   if (/^(qty|quantity|quantities|est(\.|imated)?\s*qty|benchmark\s*qty|boq\s*qty|total\s*qty|volume|required\s*qty)$/.test(h)) {
     return 'quantity';
   }
+
+  // Component cost columns MUST be distinguished from combined line totals so we never pick
+  // "Total Materials Cost" or "Total Labor Cost" over the final combined "AMOUNT" column.
+  const isMaterial = /\b(mat(erial)?s?|matl)\b/.test(h);
+  const isLabor = /\b(labou?r|manpower|installation)\b/.test(h);
+  const isEquipment = /\b(equip(ment)?|plant|tools?)\b/.test(h);
+  const hasTotalWord = /\b(total|amount|extended|subtotal|sub-total)\b/.test(h);
+  const hasCostOrRate = /\b(cost|price|rate|amount)\b/.test(h);
+
+  if (isMaterial && hasCostOrRate) {
+    return hasTotalWord ? 'materialTotalCost' : 'materialUnitCost';
+  }
+  if (isLabor && hasCostOrRate) {
+    return hasTotalWord ? 'laborTotalCost' : 'laborUnitCost';
+  }
+  if (isEquipment && hasCostOrRate) {
+    return hasTotalWord ? 'equipmentTotalCost' : 'equipmentUnitCost';
+  }
+
   if (
-    /^(total\s*unit\s*(cost|price|rate)|unit\s*(cost|price|rate)|benchmark\s*(unit\s*)?(cost|price|rate)|target\s*(unit\s*)?(cost|price|rate)|material\s*unit\s*(cost|price|rate)|direct\s*unit\s*cost|rate|unit\s*bid\s*(price|cost))$/.test(
+    /^(total\s*unit\s*(cost|price|rate)|unit\s*(cost|price|rate)|benchmark\s*(unit\s*)?(cost|price|rate)|budget\s*(unit\s*)?(cost|price|rate)|target\s*(unit\s*)?(cost|price|rate)|direct\s*unit\s*cost|rate|unit\s*bid\s*(price|cost))$/.test(
       h
     )
   ) {
     return 'unitCost';
   }
   if (
-    /^(total\s*(cost|amount|price|benchmark)|benchmark\s*(amount|total)|amount|extended\s*(amount|cost)|line\s*(total|amount)|total\s*direct\s*cost|direct\s*cost|total)$/.test(
+    /^(total\s*(cost|amount|price|benchmark|budget)|benchmark\s*(amount|total)|budget\s*(amount|total)|amount|extended\s*(amount|cost)|line\s*(total|amount)|total\s*direct\s*cost|direct\s*cost|total)$/.test(
       h
     )
   ) {
     return 'totalCost';
   }
-  if (/^(category|trade|discipline|division|section|group|cost\s*center|work\s*category)$/.test(h)) {
-    return 'category';
-  }
 
-  // Soft fallbacks for compound client headers (e.g. "PROCUREMENT UNIT COST", "ESTIMATED TOTAL AMOUNT")
+  // Soft fallbacks for compound client headers (excluding tax/vat/markup/component subtotals)
   if (h.includes('description') || h.includes('particulars')) return 'description';
   if ((h.includes('unit') && (h.includes('cost') || h.includes('price') || h.includes('rate'))) || h.includes('benchmark rate')) {
     return 'unitCost';
   }
-  if (h.includes('total') && (h.includes('cost') || h.includes('amount') || h.includes('price'))) return 'totalCost';
-  if (h.includes('amount') && !h.includes('vat') && !h.includes('tax') && !h.includes('ocm') && !h.includes('profit')) {
-    return 'totalCost';
+  if (
+    !isMaterial &&
+    !isLabor &&
+    !isEquipment &&
+    !h.includes('vat') &&
+    !h.includes('tax') &&
+    !h.includes('ocm') &&
+    !h.includes('profit')
+  ) {
+    if (h.includes('total') && (h.includes('cost') || h.includes('amount') || h.includes('price'))) return 'totalCost';
+    if (h.includes('amount')) return 'totalCost';
   }
+  if (h.includes('rounded') && (h.includes('qty') || h.includes('quantity'))) return 'roundedQuantity';
   if (h.includes('qty') || h.includes('quantity')) return 'quantity';
   if (h.includes('uom') || (h.includes('unit') && !h.includes('cost') && !h.includes('price') && !h.includes('rate'))) {
     return 'unit';
@@ -119,14 +181,67 @@ interface RawSheetGrid {
   rows: Array<{ rowNumber: number; cells: Array<string | number | null> }>;
 }
 
+interface PricingBlock {
+  startCol: number;
+  endCol: number;
+  superHeaderLabel: string | null;
+  cols: Partial<Record<ColRole, number>>;
+  preferenceScore: number;
+}
+
+interface HeaderCandidate {
+  effectiveIdx: number;
+  identityCols: Partial<Record<'itemCode' | 'description' | 'category', number>>;
+  selectedBlock: PricingBlock;
+  blockCount: number;
+  score: number;
+}
+
+function isPricingColRole(role: ColRole): boolean {
+  return role !== 'itemCode' && role !== 'description' && role !== 'category';
+}
+
+function hasAnyCostCol(cols: Partial<Record<ColRole, number>>): boolean {
+  return (
+    cols.unitCost !== undefined ||
+    cols.totalCost !== undefined ||
+    cols.materialUnitCost !== undefined ||
+    cols.materialTotalCost !== undefined ||
+    cols.laborUnitCost !== undefined ||
+    cols.laborTotalCost !== undefined ||
+    cols.equipmentUnitCost !== undefined ||
+    cols.equipmentTotalCost !== undefined
+  );
+}
+
+function resolveSuperHeaderForBlock(
+  grid: RawSheetGrid,
+  headerStartIdx: number,
+  startCol: number,
+  endCol: number
+): string | null {
+  const labels: string[] = [];
+  for (let offset = 1; offset <= 2; offset++) {
+    const rIdx = headerStartIdx - offset;
+    if (rIdx < 0) continue;
+    const row = grid.rows[rIdx];
+    if (!row) continue;
+    for (let c = startCol; c <= endCol; c++) {
+      const txt = toCleanText(row.cells[c]);
+      if (!txt || toFiniteNumber(txt) !== null || txt.length > 60) continue;
+      if (!labels.includes(txt)) labels.push(txt);
+    }
+  }
+  return labels.length > 0 ? labels.join(' / ') : null;
+}
+
 function extractItemsFromGrid(grid: RawSheetGrid): {
   items: ParsedBenchmarkItem[];
   skippedNonPayableRows: number;
+  selectedBlockLabel: string | null;
   score: number;
 } {
-  let bestHeaderIdx = -1;
-  let bestColMap: Partial<Record<ColRole, number>> = {};
-  let bestScore = 0;
+  let bestCandidate: HeaderCandidate | null = null;
 
   const scanLimit = Math.min(grid.rows.length, 45);
   for (let i = 0; i < scanLimit; i++) {
@@ -138,53 +253,161 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
       next!.cells.every((c) => toFiniteNumber(c) === null) &&
       !next!.cells.some((c) => /^\(\d+\)$/.test(toCleanText(c)));
 
-    const tryRow = (mergeNext: boolean) => {
-      const colMap: Partial<Record<ColRole, number>> = {};
+    const tryRow = (mergeNext: boolean): HeaderCandidate | null => {
+      const identityCols: Partial<Record<'itemCode' | 'description' | 'category', number>> = {};
+      const blocks: PricingBlock[] = [];
+      let currentBlock: PricingBlock | null = null;
+
       const maxCols = Math.max(r.cells.length, mergeNext && next ? next.cells.length : 0);
       for (let c = 0; c < maxCols; c++) {
         const top = toCleanText(r.cells[c]);
         const bot = mergeNext && next ? toCleanText(next.cells[c]) : '';
         const combined = bot && bot !== top ? `${top} ${bot}`.trim() : top;
-        const role = classifyBenchmarkHeader(combined) ?? (mergeNext ? classifyBenchmarkHeader(bot) : null) ?? classifyBenchmarkHeader(top);
-        if (role && colMap[role] === undefined) {
-          colMap[role] = c;
+        const role =
+          classifyBenchmarkHeader(combined) ??
+          (mergeNext ? classifyBenchmarkHeader(bot) : null) ??
+          classifyBenchmarkHeader(top);
+        if (!role) continue;
+
+        if (role === 'itemCode' || role === 'description' || role === 'category') {
+          if (identityCols[role] === undefined) {
+            identityCols[role] = c;
+          }
+          continue;
+        }
+
+        if (isPricingColRole(role)) {
+          const startsNewBlock =
+            currentBlock !== null &&
+            ((role === 'unit' || role === 'quantity') &&
+              (hasAnyCostCol(currentBlock.cols) || currentBlock.cols[role] !== undefined));
+
+          if (!currentBlock || startsNewBlock) {
+            if (currentBlock) blocks.push(currentBlock);
+            currentBlock = {
+              startCol: c,
+              endCol: c,
+              superHeaderLabel: null,
+              cols: {},
+              preferenceScore: 0,
+            };
+          }
+          currentBlock.endCol = c;
+          if (currentBlock.cols[role] === undefined) {
+            currentBlock.cols[role] = c;
+          }
         }
       }
-      const matched = Object.keys(colMap).length;
-      const hasDesc = colMap.description !== undefined;
-      const hasNumeric = colMap.quantity !== undefined || colMap.unitCost !== undefined || colMap.totalCost !== undefined;
-      const score = hasDesc && hasNumeric ? matched * 10 + (colMap.totalCost !== undefined ? 4 : 0) + (colMap.unitCost !== undefined ? 3 : 0) : 0;
-      return { colMap, score };
+      if (currentBlock) blocks.push(currentBlock);
+
+      if (identityCols.description === undefined || blocks.length === 0) {
+        return null;
+      }
+
+      // Score each detected pricing block to pick the Procurement Benchmark / Budget block when
+      // a workbook displays Awarded/Bid side-by-side with Budget/Benchmark columns.
+      for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
+        const blk = blocks[bIdx];
+        blk.superHeaderLabel = resolveSuperHeaderForBlock(grid, i, blk.startCol, blk.endCol);
+        const headerTextsInBlock: string[] = [];
+        for (let c = blk.startCol; c <= blk.endCol; c++) {
+          const t = toCleanText(r.cells[c]);
+          const b = mergeNext && next ? toCleanText(next.cells[c]) : '';
+          if (t) headerTextsInBlock.push(t);
+          if (b) headerTextsInBlock.push(b);
+        }
+        const combinedLabel = `${blk.superHeaderLabel ?? ''} ${headerTextsInBlock.join(' ')}`.trim();
+
+        let pref = 0;
+        if (blk.cols.totalCost !== undefined) pref += 24;
+        if (blk.cols.unitCost !== undefined) pref += 10;
+        if (blk.cols.quantity !== undefined || blk.cols.roundedQuantity !== undefined) pref += 10;
+        if (blk.cols.unit !== undefined) pref += 6;
+        if (blk.cols.materialTotalCost !== undefined || blk.cols.laborTotalCost !== undefined) pref += 6;
+
+        if (BENCHMARK_BLOCK_LABEL_RE.test(combinedLabel)) {
+          pref += 120;
+        } else if (AWARDED_BLOCK_LABEL_RE.test(combinedLabel)) {
+          pref -= 40;
+        } else if (blocks.length > 1 && bIdx === blocks.length - 1) {
+          // When two side-by-side blocks lack explicit super-headers, the rightmost comparative block
+          // in dual-column BOQ/Budget sheets is conventionally the working benchmark/budget.
+          pref += 15;
+        }
+
+        blk.preferenceScore = pref;
+      }
+
+      blocks.sort((a, b) => b.preferenceScore - a.preferenceScore);
+      const selectedBlock = blocks[0];
+      if (!hasAnyCostCol(selectedBlock.cols) && selectedBlock.cols.quantity === undefined) {
+        return null;
+      }
+
+      const matchedRoles =
+        Object.keys(identityCols).length + Object.keys(selectedBlock.cols).length;
+      const score =
+        matchedRoles * 10 +
+        (selectedBlock.cols.totalCost !== undefined ? 12 : 0) +
+        (selectedBlock.cols.unitCost !== undefined ? 4 : 0) +
+        (blocks.length > 1 && selectedBlock.superHeaderLabel && BENCHMARK_BLOCK_LABEL_RE.test(selectedBlock.superHeaderLabel) ? 20 : 0);
+
+      return {
+        effectiveIdx: mergeNext ? i + 1 : i,
+        identityCols,
+        selectedBlock,
+        blockCount: blocks.length,
+        score,
+      };
     };
 
     const single = tryRow(false);
-    const merged = nextIsSubHeader ? tryRow(true) : { colMap: {}, score: 0 };
-    const chosen = merged.score > single.score ? merged : single;
-    const effectiveIdx = merged.score > single.score ? i + 1 : i;
-    if (chosen.score > bestScore) {
-      bestScore = chosen.score;
-      bestHeaderIdx = effectiveIdx;
-      bestColMap = chosen.colMap;
+    const merged = nextIsSubHeader ? tryRow(true) : null;
+    const chosen =
+      merged && (!single || merged.score > single.score) ? merged : single;
+    if (chosen && (!bestCandidate || chosen.score > bestCandidate.score)) {
+      bestCandidate = chosen;
     }
   }
 
-  if (bestHeaderIdx === -1 || bestColMap.description === undefined) {
-    return { items: [], skippedNonPayableRows: 0, score: 0 };
+  if (!bestCandidate || bestCandidate.identityCols.description === undefined) {
+    return { items: [], skippedNonPayableRows: 0, selectedBlockLabel: null, score: 0 };
   }
 
+  const { identityCols, selectedBlock, effectiveIdx } = bestCandidate;
+  const cols = selectedBlock.cols;
+  const descCol = identityCols.description!;
   const items: ParsedBenchmarkItem[] = [];
   let skippedNonPayableRows = 0;
   let currentCategory = '';
 
-  for (let i = bestHeaderIdx + 1; i < grid.rows.length; i++) {
+  for (let i = effectiveIdx + 1; i < grid.rows.length; i++) {
     const r = grid.rows[i];
-    const desc = toCleanText(r.cells[bestColMap.description]);
-    const itemCode = bestColMap.itemCode !== undefined ? toCleanText(r.cells[bestColMap.itemCode]) : '';
-    const unit = bestColMap.unit !== undefined ? toCleanText(r.cells[bestColMap.unit]) : '';
-    const catCell = bestColMap.category !== undefined ? toCleanText(r.cells[bestColMap.category]) : '';
-    const qtyRaw = bestColMap.quantity !== undefined ? toFiniteNumber(r.cells[bestColMap.quantity]) : null;
-    const ucRaw = bestColMap.unitCost !== undefined ? toFiniteNumber(r.cells[bestColMap.unitCost]) : null;
-    const totRaw = bestColMap.totalCost !== undefined ? toFiniteNumber(r.cells[bestColMap.totalCost]) : null;
+    const desc = toCleanText(r.cells[descCol]);
+    const itemCode = identityCols.itemCode !== undefined ? toCleanText(r.cells[identityCols.itemCode]) : '';
+    const catCell = identityCols.category !== undefined ? toCleanText(r.cells[identityCols.category]) : '';
+    const unit = cols.unit !== undefined ? toCleanText(r.cells[cols.unit]) : '';
+
+    const qtyPrimary = cols.quantity !== undefined ? toFiniteNumber(r.cells[cols.quantity]) : null;
+    const qtyRounded = cols.roundedQuantity !== undefined ? toFiniteNumber(r.cells[cols.roundedQuantity]) : null;
+    const qtyRaw = qtyPrimary !== null ? qtyPrimary : qtyRounded;
+
+    const ucRaw = cols.unitCost !== undefined ? toFiniteNumber(r.cells[cols.unitCost]) : null;
+    const totRaw = cols.totalCost !== undefined ? toFiniteNumber(r.cells[cols.totalCost]) : null;
+
+    const matUc = cols.materialUnitCost !== undefined ? toFiniteNumber(r.cells[cols.materialUnitCost]) : null;
+    const labUc = cols.laborUnitCost !== undefined ? toFiniteNumber(r.cells[cols.laborUnitCost]) : null;
+    const eqUc = cols.equipmentUnitCost !== undefined ? toFiniteNumber(r.cells[cols.equipmentUnitCost]) : null;
+
+    const matTot = cols.materialTotalCost !== undefined ? toFiniteNumber(r.cells[cols.materialTotalCost]) : null;
+    const labTot = cols.laborTotalCost !== undefined ? toFiniteNumber(r.cells[cols.laborTotalCost]) : null;
+    const eqTot = cols.equipmentTotalCost !== undefined ? toFiniteNumber(r.cells[cols.equipmentTotalCost]) : null;
+
+    // Stop cleanly at the project grand total row so post-total P&L / Tax / Net Profit footer rows are never imported.
+    if ((GRAND_TOTAL_STOP_RE.test(desc) || GRAND_TOTAL_STOP_RE.test(itemCode)) && items.length > 0) {
+      skippedNonPayableRows++;
+      break;
+    }
 
     if (!desc) continue;
     // Skip column legend rows like "(1) (2) (3)"
@@ -192,19 +415,48 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
       skippedNonPayableRows++;
       continue;
     }
-    if (SUMMARY_ROW_RE.test(desc)) {
+    if (SUBTOTAL_SKIP_RE.test(desc)) {
+      skippedNonPayableRows++;
+      continue;
+    }
+    // Skip financial summary footer rows without a unit/qty even if no explicit grand total row preceded them
+    if (!unit && (qtyRaw === null || qtyRaw === 0) && FOOTER_FINANCIAL_ROW_RE.test(desc)) {
       skippedNonPayableRows++;
       continue;
     }
 
     const qty = qtyRaw !== null && qtyRaw >= 0 ? qtyRaw : 0;
-    let unitCost = ucRaw !== null && ucRaw >= 0 ? ucRaw : 0;
-    let totalCost = totRaw !== null && totRaw >= 0 ? totRaw : 0;
 
-    if (totalCost === 0 && qty > 0 && unitCost > 0) {
-      totalCost = round2(qty * unitCost);
-    } else if (unitCost === 0 && qty > 0 && totalCost > 0) {
-      unitCost = round2(totalCost / qty);
+    // Resolve combined line total: prefer explicit combined AMOUNT/Total Cost column, then sum of component totals.
+    const hasComponentTotals = matTot !== null || labTot !== null || eqTot !== null;
+    const componentTotalSum =
+      (matTot !== null && matTot >= 0 ? matTot : 0) +
+      (labTot !== null && labTot >= 0 ? labTot : 0) +
+      (eqTot !== null && eqTot >= 0 ? eqTot : 0);
+
+    const hasComponentUnitCosts = matUc !== null || labUc !== null || eqUc !== null;
+    const componentUnitCostSum =
+      (matUc !== null && matUc >= 0 ? matUc : 0) +
+      (labUc !== null && labUc >= 0 ? labUc : 0) +
+      (eqUc !== null && eqUc >= 0 ? eqUc : 0);
+
+    let totalCost = totRaw !== null && totRaw >= 0 ? totRaw : hasComponentTotals ? round2(componentTotalSum) : 0;
+    let unitCost = ucRaw !== null && ucRaw >= 0 ? ucRaw : 0;
+
+    if (totalCost === 0 && qty > 0) {
+      if (unitCost > 0) {
+        totalCost = round2(qty * unitCost);
+      } else if (hasComponentUnitCosts && componentUnitCostSum > 0) {
+        totalCost = round2(qty * componentUnitCostSum);
+      }
+    }
+
+    if (unitCost === 0) {
+      if (qty > 0 && totalCost > 0) {
+        unitCost = round2(totalCost / qty);
+      } else if (hasComponentUnitCosts && componentUnitCostSum > 0) {
+        unitCost = round2(componentUnitCostSum);
+      }
     }
 
     // Track section/division heading rows as active category context without importing them as payable lines
@@ -212,6 +464,13 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
       if (desc.length <= 140 && !/^note\b/i.test(desc)) {
         currentCategory = desc;
       }
+      skippedNonPayableRows++;
+      continue;
+    }
+
+    // Guard against section/division subtotal rows that carry a subtotal amount in the AMOUNT column
+    // without a unit or quantity (e.g., "I. GENERAL REQUIREMENTS" subtotal line).
+    if (qty === 0 && !unit && !itemCode && totalCost > 0 && unitCost === 0) {
       skippedNonPayableRows++;
       continue;
     }
@@ -232,7 +491,8 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
   return {
     items,
     skippedNonPayableRows,
-    score: items.length > 0 ? bestScore + Math.min(items.length, 500) : 0,
+    selectedBlockLabel: selectedBlock.superHeaderLabel,
+    score: items.length > 0 ? bestCandidate.score + Math.min(items.length, 500) : 0,
   };
 }
 
@@ -296,7 +556,13 @@ export async function parseProcurementBenchmarkBuffer(
 
   const inspectedSheets = grids.map((g) => g.sheetName);
   const warnings: string[] = [];
-  let bestResult: { sheetName: string; items: ParsedBenchmarkItem[]; skippedNonPayableRows: number; score: number } | null = null;
+  let bestResult: {
+    sheetName: string;
+    selectedBlockLabel: string | null;
+    items: ParsedBenchmarkItem[];
+    skippedNonPayableRows: number;
+    score: number;
+  } | null = null;
 
   for (const g of grids) {
     if (SKIP_SHEET_NAME_RE.test(g.sheetName.trim())) {
@@ -310,6 +576,7 @@ export async function parseProcurementBenchmarkBuffer(
     if (!bestResult || totalScore > bestResult.score) {
       bestResult = {
         sheetName: g.sheetName,
+        selectedBlockLabel: extracted.selectedBlockLabel,
         items: extracted.items,
         skippedNonPayableRows: extracted.skippedNonPayableRows,
         score: totalScore,
@@ -329,6 +596,7 @@ export async function parseProcurementBenchmarkBuffer(
     sha256Hash: scan.sha256Hash,
     detectedFormat: scan.detectedFormat,
     selectedSheet: bestResult.sheetName,
+    selectedBlockLabel: bestResult.selectedBlockLabel,
     inspectedSheets,
     items: bestResult.items,
     totalBenchmarkAmount,

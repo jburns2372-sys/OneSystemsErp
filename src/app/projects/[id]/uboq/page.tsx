@@ -12,10 +12,9 @@ import ReadOnlyAwardedBoqTable from './ReadOnlyAwardedBoqTable';
 import AwardedBoqReconciliationPanel from '../AwardedBoqReconciliationPanel';
 import ContractReconciliationBanner from '../ContractReconciliationBanner';
 import {
-  reconcileProjectContractDocuments,
-  type ExtractedContractDocument,
-} from '@/lib/uboq/contract-document-extractor';
-import type { DocumentRelevanceAssessment } from '@/lib/uboq/project-relevance';
+  buildProjectContractExtractionSummary,
+  loadProjectDocumentProcessingOverlays,
+} from '@/lib/uboq/document-processing-overlay';
 import {
   reconcileImportedAwardedBoqCandidates,
   type AwardedBoqVerificationReport,
@@ -87,7 +86,7 @@ export default async function ProjectUboqWorkbenchPage({
           userRole: actor!.role,
           projectId,
         });
-        return Promise.all([
+        const baseResults = await Promise.all([
           prisma.project.findUnique({
             where: { id: projectId },
             select: {
@@ -171,6 +170,12 @@ export default async function ProjectUboqWorkbenchPage({
             select: { id: true, name: true, workflowStatus: true },
           }),
         ]);
+        const reprocessOverlays = await loadProjectDocumentProcessingOverlays(
+          prisma,
+          projectId,
+          baseResults[7].map((d) => d.id)
+        );
+        return [...baseResults, reprocessOverlays] as const;
       }
     );
   }
@@ -204,6 +209,7 @@ export default async function ProjectUboqWorkbenchPage({
     canApprove,
     canSyncSchedule,
     eligibleSchedule,
+    reprocessOverlays,
   ] = dashboardData;
 
   if (!project) {
@@ -374,26 +380,12 @@ export default async function ProjectUboqWorkbenchPage({
       })()
     : null;
 
-  const extractedContractDocs: ExtractedContractDocument[] = [];
-  const needsConfirmationDocs: Array<{ id: string; fileName: string; relevance: DocumentRelevanceAssessment }> = [];
-  for (const doc of sourceDocumentsRaw) {
-    const meta = doc.metadataJson && typeof doc.metadataJson === 'object' ? (doc.metadataJson as Record<string, unknown>) : null;
-    if (meta?.contractExtraction && typeof meta.contractExtraction === 'object') {
-      extractedContractDocs.push(meta.contractExtraction as ExtractedContractDocument);
-    }
-    if (meta?.projectRelevance && typeof meta.projectRelevance === 'object') {
-      const rel = meta.projectRelevance as DocumentRelevanceAssessment;
-      if (rel.status === 'NEEDS_CONFIRMATION') {
-        needsConfirmationDocs.push({ id: doc.id, fileName: doc.fileName, relevance: rel });
-      }
-    }
-  }
-  const contractReconciliation =
-    extractedContractDocs.length > 0
-      ? reconcileProjectContractDocuments(extractedContractDocs, {
-          boqRecalculatedTotal: boqVerification?.recalculatedTotal ?? null,
-        })
-      : null;
+  const { reconciliation: contractReconciliation, needsConfirmationDocs } =
+    buildProjectContractExtractionSummary(
+      sourceDocumentsRaw,
+      reprocessOverlays,
+      boqVerification?.recalculatedTotal ?? null
+    );
 
   return (
     <main style={{ padding: '20px clamp(14px, 3vw, 28px)', maxWidth: '1360px', margin: '0 auto', color: 'var(--text-primary, #f8fafc)' }}>

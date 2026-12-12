@@ -141,9 +141,15 @@ export default function ContractReconciliationBanner({
               {fmtPhp(reconciliation.consensus.awardedAmount)}
             </div>
             <div style={{ color: '#cbd5e1', fontSize: '0.76rem' }}>
+              {typeof reconciliation.consensus.approvedBudgetAmount === 'number' &&
+              Number.isFinite(reconciliation.consensus.approvedBudgetAmount) &&
+              reconciliation.consensus.approvedBudgetAmount !== reconciliation.consensus.awardedAmount
+                ? `ABC (Budget): ${fmtPhp(reconciliation.consensus.approvedBudgetAmount)} · `
+                : ''}
               {reconciliation.consensus.pricingBasis !== 'UNSPECIFIED'
                 ? reconciliation.consensus.pricingBasis.replace('_', ' ')
                 : 'Price basis not stated'}
+              {!isTestOnly ? ' · Pending authorized confirmation' : ''}
             </div>
           </div>
 

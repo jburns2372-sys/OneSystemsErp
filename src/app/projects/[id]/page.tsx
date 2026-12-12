@@ -15,7 +15,13 @@ import {
 import BOQActions from './BOQActions';
 import AwardedBOQViewer from './AwardedBOQViewer';
 import AwardedBoqReconciliationPanel from './AwardedBoqReconciliationPanel';
+import ContractReconciliationBanner from './ContractReconciliationBanner';
 import ReadOnlyAwardedBoqTable from './uboq/ReadOnlyAwardedBoqTable';
+import {
+  buildProjectContractExtractionSummary,
+  loadProjectDocumentProcessingOverlays,
+  mergeDocumentMetadataWithOverlay,
+} from '@/lib/uboq/document-processing-overlay';
 import BOQConsolidationTab from './BOQConsolidationTab';
 import ProjectVariationOrdersTab from './ProjectVariationOrdersTab';
 import ModuleKnowledgeTab from '@/app/knowledge-center/ModuleKnowledgeTab';
@@ -80,8 +86,8 @@ export default async function ProjectDetailsPage({
   const accessContext = resolveEffectiveHeaderAccessContext(actor.role, rawSimulatedRole);
   const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: id };
 
-  const [project, currentUser, canPopulateWorkspaceBoq, storedBenchmarkDocs] = await withUboqRlsContext(rlsCtx, async () =>
-    Promise.all([
+  const [project, currentUser, canPopulateWorkspaceBoq, projectSourceDocs, reprocessOverlays] = await withUboqRlsContext(rlsCtx, async () => {
+    const [proj, user, canPop, allDocs] = await Promise.all([
       prisma.project.findUnique({
         where: { id },
         include: {
@@ -122,12 +128,9 @@ export default async function ProjectDetailsPage({
         .catch(() => false),
       prisma.uboqSourceDocument
         .findMany({
-          where: {
-            projectId: id,
-            documentRole: { in: ['PROCUREMENT', 'AGENCY_ESTIMATE', 'DUPA', 'OTHER'] },
-          },
+          where: { projectId: id },
           orderBy: { createdAt: 'desc' },
-          take: 15,
+          take: 40,
           select: {
             id: true,
             fileName: true,
@@ -140,7 +143,17 @@ export default async function ProjectDetailsPage({
           },
         })
         .catch(() => []),
-    ])
+    ]);
+    const overlays = await loadProjectDocumentProcessingOverlays(
+      prisma,
+      id,
+      allDocs.map((d) => d.id)
+    ).catch(() => ({}));
+    return [proj, user, canPop, allDocs, overlays] as const;
+  });
+
+  const storedBenchmarkDocs = projectSourceDocs.filter((d) =>
+    ['PROCUREMENT', 'AGENCY_ESTIMATE', 'DUPA', 'OTHER'].includes(d.documentRole)
   );
 
   if (!project) {
@@ -188,6 +201,13 @@ export default async function ProjectDetailsPage({
         );
       })()
     : null;
+
+  const { reconciliation: contractReconciliation, needsConfirmationDocs } =
+    buildProjectContractExtractionSummary(
+      projectSourceDocs,
+      reprocessOverlays,
+      boqVerification?.recalculatedTotal ?? null
+    );
 
   const isPurchasingOfficer = currentUser?.userRoles.some(ur => ur.role.roleCode === 'PURCHASING_OFFICER');
 
@@ -425,6 +445,10 @@ export default async function ProjectDetailsPage({
 
       {tab === 'summary' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <ContractReconciliationBanner
+            reconciliation={contractReconciliation}
+            needsConfirmationDocs={needsConfirmationDocs}
+          />
           <AwardedBoqReconciliationPanel
             projectId={project.id}
             sourceDocument={
@@ -458,6 +482,10 @@ export default async function ProjectDetailsPage({
 
       {tab === 'awarded-boq' && (
         <>
+          <ContractReconciliationBanner
+            reconciliation={contractReconciliation}
+            needsConfirmationDocs={needsConfirmationDocs}
+          />
           <AwardedBoqReconciliationPanel
             projectId={project.id}
             sourceDocument={
@@ -553,7 +581,7 @@ export default async function ProjectDetailsPage({
           storedDocuments={(storedBenchmarkDocs || [])
             .filter((d) => /\.(xlsx|xls|csv)$/i.test(d.fileName))
             .map((d) => {
-              const m = d.metadataJson && typeof d.metadataJson === 'object' ? (d.metadataJson as Record<string, unknown>) : {};
+              const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
               return {
                 id: d.id,
                 fileName: d.fileName,

@@ -203,6 +203,15 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
         strictStatutoryFailClosed: true,
       }),
     },
+    '@/lib/uboq/document-processing-overlay': {
+      loadProjectDocumentProcessingOverlays: async () => ({}),
+      buildProjectContractExtractionSummary: () => ({
+        overlaysByDocId: {},
+        reconciliation: null,
+        needsConfirmationDocs: [],
+        boqRecalculatedTotal: null,
+      }),
+    },
     '@/lib/uboq/master-report-builder': {
       MASTER_REPORT_PRESETS: {
         BOQ_SUMMARY: {

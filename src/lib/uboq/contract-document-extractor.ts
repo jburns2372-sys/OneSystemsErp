@@ -123,6 +123,7 @@ export interface CrossDocumentReconciliationReport {
     readonly contractReference: string | null;
     readonly noticeOfAwardRef: string | null;
     readonly noticeToProceedRef: string | null;
+    readonly approvedBudgetAmount?: number | null;
     readonly awardedAmount: number | null;
     readonly currency: string | null;
     readonly pricingBasis: ContractPricingBasis;
@@ -1099,6 +1100,11 @@ export function reconcileProjectContractDocuments(
   const commencementDate = pickAndCompareString('Commencement Date', 'COMMENCEMENT_DATE_CONFLICT', (d) => d.fields.commencementDate);
   const completionDate = pickAndCompareString('Completion Date', 'COMPLETION_DATE_CONFLICT', (d) => d.fields.completionDate);
 
+  const abcEntries = documents
+    .map((d) => ({ doc: d, field: d.fields.approvedBudgetAmount ?? null }))
+    .filter((e): e is { doc: ExtractedContractDocument; field: ExtractedContractField<number> } => e.field !== null);
+  const consensusApprovedBudget: number | null = abcEntries.length > 0 ? abcEntries[0].field.value : null;
+
   // Compare Awarded Contract Amounts across documents
   const amountEntries = documents
     .map((d) => ({ doc: d, field: d.fields.awardedAmount }))
@@ -1250,6 +1256,7 @@ export function reconcileProjectContractDocuments(
       contractReference,
       noticeOfAwardRef,
       noticeToProceedRef,
+      approvedBudgetAmount: consensusApprovedBudget,
       awardedAmount: consensusAmount,
       currency,
       pricingBasis,

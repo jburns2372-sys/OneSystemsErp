@@ -130,6 +130,7 @@ export interface BenchmarkActionResult {
   readonly itemCount?: number;
   readonly benchmarkTotal?: number;
   readonly selectedSheet?: string;
+  readonly selectedBlockLabel?: string | null;
   readonly versionNumber?: number;
   readonly reconciliation?: {
     readonly benchmarkTotal: number;
@@ -344,6 +345,7 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
                 sourceSha256Hash: parsed.sha256Hash,
                 detectedFormat: parsed.detectedFormat,
                 selectedSheet: parsed.selectedSheet,
+                selectedBlockLabel: parsed.selectedBlockLabel,
                 itemCount: parsed.items.length,
                 benchmarkTotal: parsed.totalBenchmarkAmount,
                 reconciliation,
@@ -372,6 +374,7 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
                   benchmarkItemCount: parsed.items.length,
                   benchmarkTotal: parsed.totalBenchmarkAmount,
                   benchmarkSelectedSheet: parsed.selectedSheet,
+                  benchmarkSelectedBlockLabel: parsed.selectedBlockLabel,
                 }),
                 remarks: `Integrated stored document into Procurement Benchmark v${nextVersionNumber}`,
               },
@@ -383,12 +386,14 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
         { maxWait: 15000, timeout: 30000 }
       );
 
+      const blockSuffix = parsed.selectedBlockLabel ? ` [${parsed.selectedBlockLabel} block]` : '';
       return {
         ok: true,
-        message: `Imported ${parsed.items.length} procurement benchmark items from "${parsed.selectedSheet}" (v${txResult.nextVersionNumber}) without altering awarded contract pricing or VAT.`,
+        message: `Imported ${parsed.items.length} procurement benchmark items (PHP ${parsed.totalBenchmarkAmount.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) from "${parsed.selectedSheet}"${blockSuffix} (v${txResult.nextVersionNumber}) without altering awarded contract pricing or VAT.`,
         itemCount: parsed.items.length,
         benchmarkTotal: parsed.totalBenchmarkAmount,
         selectedSheet: parsed.selectedSheet,
+        selectedBlockLabel: parsed.selectedBlockLabel,
         versionNumber: txResult.nextVersionNumber,
         reconciliation: txResult.reconciliation,
       };

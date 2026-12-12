@@ -1,10 +1,18 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getUboqFeatureFlags } from '@/lib/uboq/feature-flags';
-import { resolveOfflineTesseractLangPath, resolveTesseractWorkerScript } from '@/lib/uboq/intake/ocr-engine';
+import {
+  checkOcrWorkerRuntimeDependencies,
+  resolveOfflineTesseractLangPath,
+  resolveTesseractWorkerScript,
+  verifyOcrWorkerRuntimeSelfTest,
+  type OcrWorkerDependencyCheckResult,
+  type OcrWorkerSelfTestResult,
+} from '@/lib/uboq/intake/ocr-engine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const NO_CACHE = { 'Cache-Control': 'no-store, max-age=0' };
 
@@ -13,7 +21,13 @@ const REQUIRED_PHASE9_FUNCTIONS = [
   'public.uboq_check_tenant_rls(text)',
 ] as const;
 
-function checkOcrRuntimeReadiness(): { status: 'ready' | 'missing'; traineddata: boolean; workerScript: boolean } {
+function checkOcrRuntimeReadiness(): {
+  status: 'ready' | 'missing';
+  traineddata: boolean;
+  workerScript: boolean;
+  workerDependencies: OcrWorkerDependencyCheckResult;
+  selfTest?: OcrWorkerSelfTestResult;
+} {
   let traineddata = false;
   let workerScript = false;
   try {
@@ -28,21 +42,24 @@ function checkOcrRuntimeReadiness(): { status: 'ready' | 'missing'; traineddata:
   } catch {
     workerScript = false;
   }
+  const workerDependencies = checkOcrWorkerRuntimeDependencies();
   return {
-    status: traineddata && workerScript ? 'ready' : 'missing',
+    status: traineddata && workerScript && workerDependencies.ok ? 'ready' : 'missing',
     traineddata,
     workerScript,
+    workerDependencies,
   };
 }
 
 /**
  * Application Readiness, Phase 9 DB Compatibility Preflight & OCR Runtime Health Check
- * (Directive V1.2.2 Item 7 + Urgent Preview DB Compatibility Gate).
+ * (Directive V1.2.2 Item 7 + Urgent Preview DB Compatibility Gate + Hosted OCR Worker Verification).
  * Verifies process liveness, database connectivity, required Phase 9 DB functions & EXECUTE
- * privileges, OCR runtime asset packaging, runtime feature flags, and immutable commit SHA
- * without exposing any secrets, connection strings, filesystem paths, or PII.
+ * privileges, complete OCR worker transitive dependency chain (and optional ?ocrSelfTest=1
+ * actual worker initialization & controlled PNG recognition), runtime feature flags, and immutable
+ * commit SHA without exposing any secrets, connection strings, filesystem paths, or PII.
  */
-export async function GET() {
+export async function GET(request?: NextRequest) {
   const startedAt = Date.now();
   const flags = getUboqFeatureFlags();
   const commitSha =
@@ -51,7 +68,18 @@ export async function GET() {
     process.env.GIT_COMMIT_SHA ||
     'unknown';
   const environment = process.env.VERCEL_ENV || process.env.NODE_ENV || 'development';
+  const runOcrSelfTest =
+    request?.nextUrl?.searchParams?.get('ocrSelfTest') === '1' ||
+    request?.nextUrl?.searchParams?.get('ocrSelfTest') === 'true';
+
   const ocrRuntime = checkOcrRuntimeReadiness();
+  if (runOcrSelfTest) {
+    const selfTest = await verifyOcrWorkerRuntimeSelfTest();
+    ocrRuntime.selfTest = selfTest;
+    if (selfTest.status !== 'verified') {
+      ocrRuntime.status = 'missing';
+    }
+  }
 
   try {
     const compatRows = await prisma.$queryRaw<
@@ -87,12 +115,18 @@ export async function GET() {
     }
 
     const dbCompatible = missingOrUnauthorized.length === 0;
-    const overallOk = dbCompatible;
+    const ocrSelfTestPassed = !runOcrSelfTest || ocrRuntime.selfTest?.status === 'verified';
+    const overallOk = dbCompatible && ocrSelfTestPassed;
+    const compatibilityCode = !dbCompatible
+      ? 'PHASE9_DB_COMPATIBILITY_MISMATCH'
+      : !ocrSelfTestPassed
+        ? 'OCR_WORKER_SELF_TEST_FAILED'
+        : undefined;
 
     return NextResponse.json(
       {
         status: overallOk ? 'ok' : 'degraded',
-        ...(dbCompatible ? {} : { compatibilityCode: 'PHASE9_DB_COMPATIBILITY_MISMATCH' }),
+        ...(compatibilityCode ? { compatibilityCode } : {}),
         service: 'onesystemserp-frontend',
         environment,
         commitSha: commitSha.slice(0, 40),

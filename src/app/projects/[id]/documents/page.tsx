@@ -7,10 +7,13 @@ import { withUboqRlsContext, applyProjectRlsSessionVars } from '@/lib/uboq/proje
 import ProjectDocumentIntakeClient from './ProjectDocumentIntakeClient';
 import ContractReconciliationBanner from '../ContractReconciliationBanner';
 import {
-  reconcileProjectContractDocuments,
   type ExtractedContractDocument,
 } from '@/lib/uboq/contract-document-extractor';
-import type { DocumentRelevanceAssessment } from '@/lib/uboq/project-relevance';
+import {
+  buildProjectContractExtractionSummary,
+  loadProjectDocumentProcessingOverlays,
+  mergeDocumentMetadataWithOverlay,
+} from '@/lib/uboq/document-processing-overlay';
 import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
 
 export const dynamic = 'force-dynamic';
@@ -60,29 +63,7 @@ export default async function ProjectDocumentsPage({
             }),
           ]);
           const docIds = files.map((f) => f.id);
-          const reprocessOverlays: Record<string, Record<string, unknown>> = {};
-          if (docIds.length > 0 && typeof tx.auditLog?.findMany === 'function') {
-            const auditRows = await tx.auditLog.findMany({
-              where: {
-                moduleName: 'UBOQ_DOCUMENT_PROCESSING',
-                transactionId: { in: docIds },
-              },
-              orderBy: { createdAt: 'desc' },
-              take: 100,
-              select: { transactionId: true, newValue: true },
-            });
-            for (const row of auditRows) {
-              if (!row.transactionId || !row.newValue || reprocessOverlays[row.transactionId]) continue;
-              try {
-                const parsed = JSON.parse(row.newValue) as Record<string, unknown>;
-                if (parsed && parsed.projectId === projectId) {
-                  reprocessOverlays[row.transactionId] = parsed;
-                }
-              } catch {
-                /* ignore malformed audit json */
-              }
-            }
-          }
+          const reprocessOverlays = await loadProjectDocumentProcessingOverlays(tx, projectId, docIds);
           return { project, files, reprocessOverlays };
         });
       }
@@ -104,31 +85,8 @@ export default async function ProjectDocumentsPage({
     select: { id: true },
   });
 
-  const extractedContractDocs: ExtractedContractDocument[] = [];
-  const needsConfirmationDocs: Array<{ id: string; fileName: string; relevance: DocumentRelevanceAssessment }> = [];
-  let boqRecalcTotal: number | null = null;
-  for (const f of data.files) {
-    const baseMeta = f.metadataJson && typeof f.metadataJson === 'object' ? (f.metadataJson as Record<string, unknown>) : {};
-    const overlay = data.reprocessOverlays[f.id] ?? {};
-    const meta: Record<string, unknown> = { ...baseMeta, ...overlay };
-    if (meta.contractExtraction && typeof meta.contractExtraction === 'object') {
-      extractedContractDocs.push(meta.contractExtraction as ExtractedContractDocument);
-    }
-    if (meta.projectRelevance && typeof meta.projectRelevance === 'object') {
-      const rel = meta.projectRelevance as DocumentRelevanceAssessment;
-      if (rel.status === 'NEEDS_CONFIRMATION') {
-        needsConfirmationDocs.push({ id: f.id, fileName: f.fileName, relevance: rel });
-      }
-    }
-    if (boqRecalcTotal === null && meta.awardedBoqVerification && typeof meta.awardedBoqVerification === 'object') {
-      const rt = (meta.awardedBoqVerification as { recalculatedTotal?: unknown }).recalculatedTotal;
-      if (typeof rt === 'number' && Number.isFinite(rt) && rt > 0) boqRecalcTotal = rt;
-    }
-  }
-  const contractReconciliation =
-    extractedContractDocs.length > 0
-      ? reconcileProjectContractDocuments(extractedContractDocs, { boqRecalculatedTotal: boqRecalcTotal })
-      : null;
+  const { reconciliation: contractReconciliation, needsConfirmationDocs } =
+    buildProjectContractExtractionSummary(data.files, data.reprocessOverlays);
 
   return (
     <main style={{padding:'20px clamp(14px, 3vw, 28px)',maxWidth:1360,margin:'0 auto',color:'#f8fafc'}}>
@@ -195,9 +153,7 @@ export default async function ProjectDocumentsPage({
         canStageBoq={isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
         canUploadEvidence={Boolean(uploadGrant) && isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
         files={data.files.map(f => {
-          const baseMeta = f.metadataJson && typeof f.metadataJson === 'object' ? (f.metadataJson as Record<string, unknown>) : {};
-          const overlay = data.reprocessOverlays[f.id] ?? {};
-          const meta: Record<string, unknown> = { ...baseMeta, ...overlay };
+          const meta = mergeDocumentMetadataWithOverlay(f.metadataJson, data.reprocessOverlays[f.id]);
           const snapStatus = f.snapshots[0]?.status ?? null;
           const explicitStatus = typeof meta.processingStatus === 'string' ? meta.processingStatus : null;
           const hasContractExt = Boolean(meta.contractExtraction && typeof meta.contractExtraction === 'object');

@@ -691,3 +691,147 @@ export async function runRasterImageOcr(
     rows,
   };
 }
+
+/**
+ * Complete transitive runtime package set required by tesseract.js Node worker threads in serverless
+ * deployments (audited directly from tesseract.js/src/worker-script/node/index.js).
+ */
+export const REQUIRED_OCR_WORKER_RUNTIME_FILES: ReadonlyArray<{
+  readonly packageName: string;
+  readonly relativePaths: ReadonlyArray<string>;
+}> = [
+  { packageName: 'tesseract.js', relativePaths: ['tesseract.js/src/worker-script/node/index.js'] },
+  { packageName: 'tesseract.js-core', relativePaths: ['tesseract.js-core/package.json'] },
+  { packageName: 'regenerator-runtime', relativePaths: ['regenerator-runtime/runtime.js'] },
+  { packageName: 'bmp-js', relativePaths: ['bmp-js/package.json'] },
+  { packageName: 'zlibjs', relativePaths: ['zlibjs/package.json'] },
+  { packageName: 'wasm-feature-detect', relativePaths: ['wasm-feature-detect/package.json'] },
+  { packageName: 'idb-keyval', relativePaths: ['idb-keyval/package.json'] },
+  { packageName: 'is-url', relativePaths: ['is-url/package.json'] },
+  { packageName: 'node-fetch', relativePaths: ['node-fetch/package.json', 'tesseract.js/node_modules/node-fetch/package.json'] },
+  {
+    packageName: '@tesseract.js-data/eng',
+    relativePaths: [
+      '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
+      '@tesseract.js-data/eng/4.0.0/eng.traineddata.gz',
+    ],
+  },
+];
+
+export interface OcrWorkerDependencyCheckResult {
+  readonly ok: boolean;
+  readonly checkedCount: number;
+  readonly missingCount: number;
+  readonly missingPackages: ReadonlyArray<string>;
+}
+
+export function checkOcrWorkerRuntimeDependencies(
+  roots: string[] = nodeModulesRoots()
+): OcrWorkerDependencyCheckResult {
+  const missingPackages: string[] = [];
+  for (const req of REQUIRED_OCR_WORKER_RUNTIME_FILES) {
+    let found = false;
+    for (const root of roots) {
+      for (const rel of req.relativePaths) {
+        try {
+          const full = path.join(root, rel);
+          if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+            found = true;
+            break;
+          }
+        } catch {
+          /* continue */
+        }
+      }
+      if (found) break;
+    }
+    if (!found) missingPackages.push(req.packageName);
+  }
+  return {
+    ok: missingPackages.length === 0,
+    checkedCount: REQUIRED_OCR_WORKER_RUNTIME_FILES.length,
+    missingCount: missingPackages.length,
+    missingPackages,
+  };
+}
+
+export interface OcrWorkerSelfTestResult {
+  readonly status: 'verified' | 'failed';
+  readonly elapsedMs: number;
+  readonly matchedExpected: boolean;
+  readonly recognizedText: string;
+  readonly overallConfidence: number;
+  readonly errorCode?: string;
+}
+
+/**
+ * Font-free antialiased SVG vector glyph strokes for deterministic OCR self-test PNG generation on
+ * headless serverless runtimes (zero reliance on OS/librsvg system fonts).
+ */
+async function buildFontFreeSelfTestPng(): Promise<Buffer> {
+  // Vector stroke paths spelling "OCR 2026" in clean sans-serif proportions on solid white canvas
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="560" height="140" viewBox="0 0 560 140">
+    <rect width="560" height="140" fill="#ffffff"/>
+    <g fill="none" stroke="#000000" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+      <!-- O -->
+      <ellipse cx="56" cy="70" rx="22" ry="30"/>
+      <!-- C -->
+      <path d="M 140 48 A 24 30 0 1 0 140 92"/>
+      <!-- R -->
+      <path d="M 166 100 L 166 40 L 194 40 A 16 15 0 0 1 194 70 L 166 70 M 188 70 L 208 100"/>
+      <!-- 2 -->
+      <path d="M 272 52 A 19 16 0 0 1 310 54 C 310 70 282 82 272 100 L 312 100"/>
+      <!-- 0 -->
+      <ellipse cx="356" cy="70" rx="20" ry="30"/>
+      <!-- 2 -->
+      <path d="M 398 52 A 19 16 0 0 1 436 54 C 436 70 408 82 398 100 L 438 100"/>
+      <!-- 6 -->
+      <path d="M 498 44 A 21 26 0 0 0 462 66 L 462 80 A 20 20 0 1 0 502 80 A 20 20 0 0 0 462 76"/>
+    </g>
+  </svg>`;
+  return sharp(Buffer.from(svg, 'utf8'), { density: 300 }).png().toBuffer();
+}
+
+/**
+ * Actual hosted-runtime OCR worker self-test:
+ * Renders a font-free controlled high-contrast PNG ("OCR 2026"), spawns the real Tesseract Node
+ * worker thread end-to-end, and verifies recognition output. File existence alone is insufficient.
+ */
+export async function verifyOcrWorkerRuntimeSelfTest(): Promise<OcrWorkerSelfTestResult> {
+  const startedAt = Date.now();
+  try {
+    const pngBuffer = await buildFontFreeSelfTestPng();
+    const grid = await runRasterImageOcr(pngBuffer, 1);
+    const recognizedText = grid.rows
+      .map((r) => r.cells.map((c) => c.text).join(' '))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const matchedExpected = /\bOCR\b/i.test(recognizedText) && /2026/.test(recognizedText);
+    return {
+      status: matchedExpected ? 'verified' : 'failed',
+      elapsedMs: Date.now() - startedAt,
+      matchedExpected,
+      recognizedText: recognizedText.slice(0, 120),
+      overallConfidence: grid.overallConfidence,
+      ...(matchedExpected ? {} : { errorCode: 'OCR_SELF_TEST_TEXT_MISMATCH' }),
+    };
+  } catch (err) {
+    const code =
+      err instanceof OcrWorkerExecutionError
+        ? 'UBOQ_OCR_WORKER_FAILED'
+        : err instanceof OcrTimeoutError
+          ? 'UBOQ_OCR_TIMEOUT'
+          : err instanceof Error
+            ? err.message.split(':')[0]?.trim().slice(0, 64) || 'OCR_SELF_TEST_FAILED'
+            : 'OCR_SELF_TEST_FAILED';
+    return {
+      status: 'failed',
+      elapsedMs: Date.now() - startedAt,
+      matchedExpected: false,
+      recognizedText: '',
+      overallConfidence: 0,
+      errorCode: code,
+    };
+  }
+}

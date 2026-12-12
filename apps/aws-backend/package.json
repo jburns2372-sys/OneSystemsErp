@@ -31,6 +31,7 @@
     "express": "^5.2.1",
     "next": "^16.2.7",
     "pdf-parse": "^2.4.5",
+    "regenerator-runtime": "^0.14.1",
     "sharp": "^0.34.1",
     "tesseract.js": "^7.0.0",
     "xlsx": "^0.18.5"

@@ -22,6 +22,10 @@ import {
   type MasterReportPurpose,
 } from '@/lib/uboq/master-report-builder';
 import { getUboqFeatureFlags } from '@/lib/uboq/feature-flags';
+import {
+  buildProjectContractExtractionSummary,
+  loadProjectDocumentProcessingOverlays,
+} from '@/lib/uboq/document-processing-overlay';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -144,7 +148,7 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
           ? prisma.documentTemplate.findMany.bind(prisma.documentTemplate)
           : null;
 
-      const [project, sourceDoc, savedRows, governanceRows] = await Promise.all([
+      const [project, sourceDoc, savedRows, governanceRows, contractDocsRaw] = await Promise.all([
         prisma.project.findUnique({
           where: { id: projectId },
           select: {
@@ -192,6 +196,16 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
               orderBy: { createdAt: 'desc' },
               take: 150,
             })
+          : Promise.resolve([]),
+        typeof prisma.uboqSourceDocument?.findMany === 'function'
+          ? prisma.uboqSourceDocument
+              .findMany({
+                where: { projectId, documentRole: { in: ['CONTRACT', 'CONTRACT_BOQ'] } },
+                orderBy: { createdAt: 'desc' },
+                take: 25,
+                select: { id: true, fileName: true, documentRole: true, metadataJson: true },
+              })
+              .catch(() => [])
           : Promise.resolve([]),
       ]);
 
@@ -383,6 +397,17 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
             : {},
       }));
 
+      const contractOverlays = await loadProjectDocumentProcessingOverlays(
+        prisma,
+        projectId,
+        contractDocsRaw.map((d) => d.id)
+      ).catch(() => ({}));
+      const contractExtractionSummary = buildProjectContractExtractionSummary(
+        contractDocsRaw,
+        contractOverlays,
+        dataset?.recalculatedTotal ?? null
+      );
+
       return {
         project,
         dataset,
@@ -390,6 +415,7 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
         savedLayouts: [...companyTemplates, ...savedLayouts],
         issuedSnapshots,
         inputMapping,
+        contractReconciliation: contractExtractionSummary.reconciliation,
         capabilities: shareAuth,
         featureFlags: getUboqFeatureFlags(),
       };
@@ -412,6 +438,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
         savedLayouts: ctx.savedLayouts,
         issuedSnapshots: ctx.issuedSnapshots,
         inputMapping: ctx.inputMapping,
+        contractReconciliation: ctx.contractReconciliation,
         presets: MASTER_REPORT_PRESETS,
         capabilities: ctx.capabilities,
         featureFlags: ctx.featureFlags,
