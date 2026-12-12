@@ -74,7 +74,8 @@ export default async function ProjectDetailsPage({
   searchParams: Promise<{ tab?: string }>
 }) {
   const { id } = await params;
-  const { tab = 'summary' } = await searchParams;
+  const { tab: requestedTab } = await searchParams;
+  const tab = PROJECT_TABS.find(t => t.id === requestedTab)?.id ?? 'summary';
 
   const actor = await verifyOperationalSession();
   if (!actor) {
@@ -409,12 +410,12 @@ export default async function ProjectDetailsPage({
         </div>
         <div style={{ textAlign: 'right', minWidth: 'max-content', marginLeft: '20px' }}>
           <div style={{ fontSize: '1.15rem', color: 'var(--accent-color)', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
-            ₱ {project.contractAmount?.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            {project.contractAmount ? `₱ ${project.contractAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Contract pending'}
           </div>
           <ProjectStatusOverride projectId={project.id} currentStatus={project.status} />
           <div style={{ color: 'var(--text-secondary)' }}>Location: {project.location || 'N/A'}</div>
-          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {new Date(project.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} (15 Days post-NTP)</div>}
-          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Target Completion: {new Date(project.originalCompletionDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} (180 Calendar Days)</div>}
+          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {new Date(project.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>}
+          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Target Completion: {new Date(project.originalCompletionDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>}
         </div>
       </header>
 
@@ -424,6 +425,7 @@ export default async function ProjectDetailsPage({
           {PROJECT_TABS.map((t) => (
             <Link 
               key={t.id} 
+              aria-current={tab === t.id ? 'page' : undefined}
               href={`/projects/${project.id}?tab=${t.id}`} 
               style={{ 
                 padding: '8px 14px', 
@@ -610,7 +612,7 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'knowledge' && (
-        <ModuleKnowledgeTab moduleId={project.id} moduleType="projectId" />
+        await withUboqRlsContext(rlsCtx, () => ModuleKnowledgeTab({ moduleId: project.id, moduleType: 'projectId' }))
       )}
       
       {tab === 'actual-cost' && (

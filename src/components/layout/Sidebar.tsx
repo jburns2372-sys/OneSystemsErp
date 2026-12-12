@@ -68,6 +68,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     <>
       {isMobile && (
         <button
+          aria-label="Toggle navigation" aria-expanded={mobileOpen}
           onClick={() => setMobileOpen(!mobileOpen)}
           style={{
             position: 'fixed',
@@ -133,6 +134,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
           </Link>
         )}
         <button 
+          aria-label="Toggle sidebar" aria-expanded={!isCollapsed}
           onClick={() => setIsCollapsed(!isCollapsed)}
           style={{
             background: 'transparent',
@@ -176,6 +178,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
                   justifyContent: isCollapsed ? 'center' : 'flex-start'
                 }} 
                 className={`sidebar-link ${isActive ? 'active' : ''}`}
+                onClick={() => setMobileOpen(false)}
                 title={isCollapsed ? link.name : ''}
               >
                 <span style={{ fontSize: '1.1rem' }}>{link.icon}</span>

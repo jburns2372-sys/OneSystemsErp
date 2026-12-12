@@ -1,3 +1,5 @@
+import { cookies } from 'next/headers';
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { verifySession } from '@/lib/dal/auth';
 import styles from './page.module.css';
 import { prisma } from '@/lib/prisma';
@@ -22,15 +24,15 @@ export default async function ProjectsPage() {
   const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
 
 
-  const projects = await prisma.project.findMany({
-    where: isSuperAdmin ? {} : {
+  const listProjects = (id?: string) => prisma.project.findMany({
+    where: { ...(id ? { id } : {}), ...(isSuperAdmin ? {} : {
       userAssignments: {
         some: {
           userId: userId,
-          assignmentStatus: 'active'
+          assignmentStatus: { in: ['active', 'ACTIVE'] }
         }
       }
-    },
+    }) },
     orderBy: { createdAt: 'desc' },
     include: { 
       manager: true,
@@ -38,6 +40,20 @@ export default async function ProjectsPage() {
       _count: { select: { uboqSourceDocuments: true } }
     }
   });
+
+  let projects = await listProjects();
+  let activeOnly = false;
+  if (!projects.length) {
+    const id = (await cookies()).get('activeProjectId')?.value;
+    // Treat the cookie only as a lookup hint. Preserve assignment and signed RLS checks.
+    if (__session && id && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      projects = await withUboqRlsContext(
+        { userId, sessionVersion: __session.sessionVersion, projectId: id },
+        () => listProjects(id)
+      );
+      activeOnly = projects.length > 0;
+    }
+  }
 
   const canAssignManager = permissions?.PROJECT_MANAGEMENT?.canUpdate || false;
   let users: any[] = [];
@@ -61,6 +77,7 @@ export default async function ProjectsPage() {
           </PermissionGuard>
         </div>
       </header>
+      {activeOnly && <p role="status">Showing the active project only. The full list is unavailable.</p>}
 
       <div className={styles.tableContainer}>
         <table className={styles.table}>
@@ -78,7 +95,7 @@ export default async function ProjectsPage() {
           <tbody>
             {projects.length === 0 ? (
               <tr>
-                <td colSpan={7} className={styles.emptyState}>No projects yet. Create a project first, then add its contract, BOQ and supporting documents.</td>
+                <td colSpan={7} className={styles.emptyState}>No projects visible in this session. Check project access before creating a new project.</td>
               </tr>
             ) : projects.map(project => {
               const formatDate = (d: any) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'TBA';
