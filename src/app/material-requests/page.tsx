@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
+import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
 
 import CreateMRFDropdown from './CreateMRFDropdown';
 
@@ -55,11 +56,29 @@ export default async function MaterialRequestsPage() {
     }
   });
 
-  const lockedProjects = await prisma.project.findMany({
-    where: permissions.IS_ADMIN ? {} : { consolidatedBOQLocked: true },
-    select: { id: true, name: true },
-    orderBy: { createdAt: 'desc' }
-  });
+  const discoveredLocked = await listAuthorizedProjects(
+    prisma,
+    { userId, sessionVersion: __session?.sessionVersion ?? 0 },
+    {
+      fallbackActiveProjectId: activeProjectId,
+      fetchById: async (pid) => {
+        const p = await prisma.project.findUnique({
+          where: { id: pid },
+          select: { id: true, name: true, consolidatedBOQLocked: true },
+        });
+        if (!p) return null;
+        if (!permissions.IS_ADMIN && !p.consolidatedBOQLocked) return null;
+        return { id: p.id, name: p.name };
+      },
+      fetchAllNonRls: () =>
+        prisma.project.findMany({
+          where: permissions.IS_ADMIN ? {} : { consolidatedBOQLocked: true },
+          select: { id: true, name: true },
+          orderBy: { createdAt: 'desc' },
+        }),
+    }
+  );
+  const lockedProjects = discoveredLocked.projects;
 
   return (
     <div className={styles.container}>

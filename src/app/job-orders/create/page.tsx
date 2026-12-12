@@ -1,11 +1,32 @@
 import React from 'react';
+import { cookies } from 'next/headers';
+import { verifySession } from '@/lib/dal/auth';
 import JobOrderFormClient from './JobOrderFormClient';
 import { prisma } from '@/lib/prisma';
+import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
 import styles from '../../page.module.css';
 
 export default async function CreateJobOrderPage() {
-  const projects = await prisma.project.findMany({ select: { id: true, name: true, contractNumber: true } });
-  const subcontractors = await prisma.subcontractor.findMany({ select: { id: true, name: true, /* tradeCategory removed */ } });
+  const [__session, cookieStore, subcontractors] = await Promise.all([
+    verifySession(),
+    cookies(),
+    prisma.subcontractor.findMany({ select: { id: true, name: true } }),
+  ]);
+  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const discovered = await listAuthorizedProjects(
+    prisma,
+    { userId: __session?.id || '', sessionVersion: __session?.sessionVersion ?? 0 },
+    {
+      fallbackActiveProjectId: activeProjectId,
+      fetchById: (pid) => prisma.project.findUnique({ where: { id: pid }, select: { id: true, name: true, contractNumber: true } }),
+      fetchAllNonRls: (isGlobal) =>
+        prisma.project.findMany({
+          where: isGlobal ? {} : { OR: [{ managerId: __session?.id || '' }, { userAssignments: { some: { userId: __session?.id || '', assignmentStatus: { in: ['active', 'ACTIVE'] } } } }] },
+          select: { id: true, name: true, contractNumber: true },
+        }),
+    }
+  );
+  const projects = discovered.projects;
 
   return (
     <div className={styles.dashboardContainer}>

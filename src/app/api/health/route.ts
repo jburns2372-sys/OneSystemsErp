@@ -88,6 +88,8 @@ export async function GET(request?: NextRequest) {
         can_exec_create_project_profile: boolean;
         has_tenant_rls: boolean;
         can_exec_tenant_rls: boolean;
+        has_project_discovery: boolean;
+        can_exec_project_discovery: boolean;
       }>
     >`
       SELECT
@@ -102,7 +104,13 @@ export async function GET(request?: NextRequest) {
           WHEN to_regprocedure('public.uboq_check_tenant_rls(text)') IS NOT NULL
           THEN has_function_privilege(current_user, 'public.uboq_check_tenant_rls(text)', 'EXECUTE')
           ELSE false
-        END AS can_exec_tenant_rls
+        END AS can_exec_tenant_rls,
+        (to_regprocedure('public.phase9_list_authorized_project_ids(text,text,text)') IS NOT NULL) AS has_project_discovery,
+        CASE
+          WHEN to_regprocedure('public.phase9_list_authorized_project_ids(text,text,text)') IS NOT NULL
+          THEN has_function_privilege(current_user, 'public.phase9_list_authorized_project_ids(text,text,text)', 'EXECUTE')
+          ELSE false
+        END AS can_exec_project_discovery
     `;
     const dbLatencyMs = Date.now() - startedAt;
     const row = compatRows[0];
@@ -137,6 +145,13 @@ export async function GET(request?: NextRequest) {
             status: dbCompatible ? 'compatible' : 'incompatible',
             requiredFunctionsChecked: REQUIRED_PHASE9_FUNCTIONS.length,
             missingOrUnauthorizedCount: missingOrUnauthorized.length,
+          },
+          phase9ProjectDiscovery: {
+            status:
+              row?.has_project_discovery && row?.can_exec_project_discovery
+                ? 'ready'
+                : 'pending_dba_migration',
+            functionName: 'public.phase9_list_authorized_project_ids(text,text,text)',
           },
           ocrRuntime,
         },

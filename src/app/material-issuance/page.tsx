@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import MaterialIssuanceClient from './MaterialIssuanceClient';
 import { getUserPermissions } from '@/lib/permissions';
 import { cookies } from 'next/headers';
+import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
 
 export default async function MaterialIssuancePage() {
   const cookieStore = await cookies();
@@ -52,10 +53,29 @@ export default async function MaterialIssuancePage() {
     orderBy: { createdAt: 'desc' }
   });
 
-  const projects = await prisma.project.findMany({
-    where: activeProjectId ? { id: activeProjectId } : (permissions.IS_ADMIN ? {} : { consolidatedBOQLocked: true }),
-    select: { id: true, name: true, location: true }
-  });
+  const discoveredProjects = await listAuthorizedProjects(
+    prisma,
+    { userId: sessionId, sessionVersion: __session?.sessionVersion ?? 0 },
+    {
+      fallbackActiveProjectId: activeProjectId ?? null,
+      fetchById: async (pid) => {
+        if (activeProjectId && pid !== activeProjectId) return null;
+        const p = await prisma.project.findUnique({
+          where: { id: pid },
+          select: { id: true, name: true, location: true, consolidatedBOQLocked: true },
+        });
+        if (!p) return null;
+        if (!activeProjectId && !permissions.IS_ADMIN && !p.consolidatedBOQLocked) return null;
+        return { id: p.id, name: p.name, location: p.location };
+      },
+      fetchAllNonRls: () =>
+        prisma.project.findMany({
+          where: activeProjectId ? { id: activeProjectId } : (permissions.IS_ADMIN ? {} : { consolidatedBOQLocked: true }),
+          select: { id: true, name: true, location: true },
+        }),
+    }
+  );
+  const projects = discoveredProjects.projects;
 
   const returns = await prisma.materialReturn.findMany({
     where: returnsFilter,
