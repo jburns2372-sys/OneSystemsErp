@@ -18,6 +18,22 @@ type DocumentRow = {
   createdAt: string;
   sha256: string;
   latestSnapshotStatus: string | null;
+  processingStatus?: string;
+  extractionErrorCode?: string | null;
+  diagnosticRef?: string | null;
+  extractedSummary?: string | null;
+};
+
+const PROCESSING_STATUS_META: Record<string, { label: string; bg: string; color: string; border: string }> = {
+  UPLOADED: { label: 'Uploaded', bg: 'rgba(148,163,184,0.14)', color: '#cbd5e1', border: 'rgba(148,163,184,0.35)' },
+  STORED: { label: 'Stored', bg: 'rgba(56,189,248,0.14)', color: '#7dd3fc', border: 'rgba(56,189,248,0.35)' },
+  PROCESSING: { label: 'Processing', bg: 'rgba(250,204,21,0.14)', color: '#fde047', border: 'rgba(250,204,21,0.35)' },
+  EXTRACTED: { label: 'Extracted', bg: 'rgba(34,211,238,0.14)', color: '#67e8f9', border: 'rgba(34,211,238,0.35)' },
+  VERIFICATION_REQUIRED: { label: 'Verification required', bg: 'rgba(245,158,11,0.16)', color: '#fde68a', border: 'rgba(245,158,11,0.45)' },
+  RECONCILED: { label: 'Reconciled', bg: 'rgba(16,185,129,0.16)', color: '#6ee7b7', border: 'rgba(16,185,129,0.45)' },
+  APPROVED: { label: 'Approved', bg: 'rgba(34,197,94,0.18)', color: '#86efac', border: 'rgba(34,197,94,0.5)' },
+  INTEGRATED: { label: 'Integrated', bg: 'rgba(99,102,241,0.18)', color: '#c7d2fe', border: 'rgba(99,102,241,0.45)' },
+  PROCESSING_FAILED: { label: 'Processing failed', bg: 'rgba(239,68,68,0.16)', color: '#fca5a5', border: 'rgba(239,68,68,0.45)' },
 };
 
 type QueuedUploadFile = {
@@ -80,6 +96,36 @@ export default function ProjectDocumentIntakeClient(props: {
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<string[]>([]);
   const [formNotice, setFormNotice] = useState<string | null>(null);
+  const [reprocessingId, setReprocessingId] = useState<string | null>(null);
+
+  async function handleRetryProcessing(doc: DocumentRow) {
+    setReprocessingId(doc.id);
+    setFormNotice(null);
+    try {
+      const res = await fetch(
+        `/api/projects/${encodeURIComponent(props.projectId)}/documents/${encodeURIComponent(doc.id)}/reprocess`,
+        { method: 'POST' }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const statusLabel = PROCESSING_STATUS_META[data.processingStatus]?.label ?? data.processingStatus ?? 'Extracted';
+        setResults((prev) => [
+          `${doc.fileName}: Reprocessing completed (${statusLabel}) without re-uploading original file.`,
+          ...prev,
+        ]);
+      } else {
+        const refText = data.diagnosticRef ? ` [Ref: ${data.diagnosticRef}]` : '';
+        setFormNotice(
+          `${doc.fileName}: ${data.message || friendlyUploadError(data.error, res.status)}${refText}`
+        );
+      }
+      router.refresh();
+    } catch {
+      setFormNotice(`${doc.fileName}: Network error while retrying document extraction. Your original file remains safely stored.`);
+    } finally {
+      setReprocessingId(null);
+    }
+  }
 
   const activeTax = taxes.some(([code]) => code === tax) ? tax : defaultTax;
   const hasQueuedBoq = queue.length > 0 ? queue.some((q) => q.roleCode === 'CONTRACT_BOQ') : true;
@@ -488,31 +534,91 @@ export default function ProjectDocumentIntakeClient(props: {
                 </tr>
               </thead>
               <tbody>
-                {props.files.map((f) => (
-                  <tr key={f.id} style={{ borderTop: '1px solid #334155' }}>
-                    <td style={{ padding: 10 }}>
-                      <div style={{ fontWeight: 600, color: '#f8fafc' }}>{f.fileName}</div>
-                      <div style={{ fontSize: 11, color: '#64748b' }}>
-                        {(f.byteSize / 1024).toFixed(1)} KB &middot; Verified immutable copy
-                      </div>
-                    </td>
-                    <td style={{ padding: 10 }}>{getDocumentCategoryLabel(f.documentRole)}</td>
-                    <td style={{ padding: 10 }}>
-                      {f.documentRole === 'CONTRACT_BOQ'
-                        ? (f.latestSnapshotStatus || 'Imported — View reconciliation in Project Workspace')
-                        : 'Stored in project file register'}
-                    </td>
-                    <td style={{ padding: 10 }}>{new Date(f.createdAt).toLocaleDateString()}</td>
-                    <td style={{ padding: 10 }}>
-                      <a
-                        style={{ color: '#67e8f9' }}
-                        href={'/api/projects/' + encodeURIComponent(props.projectId) + '/documents/' + encodeURIComponent(f.id) + '/download'}
-                      >
-                        Download
-                      </a>
-                    </td>
-                  </tr>
-                ))}
+                {props.files.map((f) => {
+                  const activeStatusKey = reprocessingId === f.id ? 'PROCESSING' : (f.processingStatus || 'STORED');
+                  const badge = PROCESSING_STATUS_META[activeStatusKey] ?? PROCESSING_STATUS_META.STORED;
+                  const canRetry =
+                    props.canUploadEvidence &&
+                    f.documentRole !== 'CONTRACT_BOQ' &&
+                    (activeStatusKey === 'PROCESSING_FAILED' ||
+                      activeStatusKey === 'STORED' ||
+                      activeStatusKey === 'VERIFICATION_REQUIRED');
+                  return (
+                    <tr key={f.id} style={{ borderTop: '1px solid #334155' }}>
+                      <td style={{ padding: 10 }}>
+                        <div style={{ fontWeight: 600, color: '#f8fafc' }}>{f.fileName}</div>
+                        <div style={{ fontSize: 11, color: '#64748b' }}>
+                          {(f.byteSize / 1024).toFixed(1)} KB &middot; SHA-256 {f.sha256.slice(0, 12)}&hellip; &middot; Verified immutable copy
+                        </div>
+                        {f.extractedSummary && (
+                          <div style={{ fontSize: 11.5, color: '#a7f3d0', marginTop: 3 }}>
+                            {f.extractedSummary}
+                          </div>
+                        )}
+                        {f.extractionErrorCode && (
+                          <div style={{ fontSize: 11, color: '#fca5a5', marginTop: 3 }}>
+                            Extraction requires retry ({f.extractionErrorCode}){f.diagnosticRef ? ` · Ref: ${f.diagnosticRef}` : ''}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: 10 }}>{getDocumentCategoryLabel(f.documentRole)}</td>
+                      <td style={{ padding: 10 }}>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '3px 9px',
+                            borderRadius: 999,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            background: badge.bg,
+                            color: badge.color,
+                            border: `1px solid ${badge.border}`,
+                          }}
+                        >
+                          {badge.label}
+                        </span>
+                      </td>
+                      <td style={{ padding: 10 }}>{new Date(f.createdAt).toLocaleDateString()}</td>
+                      <td style={{ padding: 10 }}>
+                        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <a
+                            style={{ color: '#67e8f9', textDecoration: 'none', fontWeight: 600 }}
+                            href={'/api/projects/' + encodeURIComponent(props.projectId) + '/documents/' + encodeURIComponent(f.id) + '/download'}
+                          >
+                            Download
+                          </a>
+                          {canRetry && (
+                            <button
+                              type="button"
+                              disabled={reprocessingId !== null}
+                              onClick={() => handleRetryProcessing(f)}
+                              style={{
+                                padding: '4px 9px',
+                                borderRadius: 6,
+                                border: '1px solid rgba(56,189,248,0.5)',
+                                background: 'rgba(56,189,248,0.14)',
+                                color: '#7dd3fc',
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                cursor: reprocessingId ? 'wait' : 'pointer',
+                              }}
+                            >
+                              {reprocessingId === f.id ? 'Processing…' : 'Retry Processing'}
+                            </button>
+                          )}
+                          {f.documentRole === 'PROCUREMENT' && (
+                            <Link
+                              href={`/projects/${encodeURIComponent(props.projectId)}?tab=benchmark`}
+                              style={{ color: '#a7f3d0', fontSize: 11.5, fontWeight: 700, textDecoration: 'none' }}
+                            >
+                              Open in Benchmark &rarr;
+                            </Link>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

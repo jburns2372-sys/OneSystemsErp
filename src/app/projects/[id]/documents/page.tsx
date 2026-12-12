@@ -167,12 +167,54 @@ export default async function ProjectDocumentsPage({
         sector={data.project.projectCategory || ''}
         canStageBoq={isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
         canUploadEvidence={Boolean(uploadGrant) && isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
-        files={data.files.map(f => ({
-          id: f.id, fileName: f.fileName, documentRole: f.documentRole,
-          byteSize: f.byteSize, createdAt: f.createdAt.toISOString(),
-          sha256: f.sha256Hash,
-          latestSnapshotStatus: f.snapshots[0]?.status ?? null,
-        }))}
+        files={data.files.map(f => {
+          const meta = f.metadataJson && typeof f.metadataJson === 'object' ? (f.metadataJson as Record<string, unknown>) : {};
+          const snapStatus = f.snapshots[0]?.status ?? null;
+          const explicitStatus = typeof meta.processingStatus === 'string' ? meta.processingStatus : null;
+          const hasContractExt = Boolean(meta.contractExtraction && typeof meta.contractExtraction === 'object');
+          const hasBoqVer = Boolean(meta.awardedBoqVerification && typeof meta.awardedBoqVerification === 'object');
+          const extractionVerified = meta.extractionVerified === true;
+          const extractionErrorCode = typeof meta.extractionErrorCode === 'string' ? meta.extractionErrorCode : null;
+          const diagnosticRef = typeof meta.lastDiagnosticRef === 'string' ? meta.lastDiagnosticRef : null;
+          const derivedStatus =
+            explicitStatus ??
+            (snapStatus === 'APPROVED'
+              ? 'APPROVED'
+              : f.documentRole === 'CONTRACT_BOQ' && hasBoqVer
+                ? 'EXTRACTED'
+                : extractionErrorCode || (f.documentRole === 'CONTRACT' && !hasContractExt && meta.extractionVerified === false)
+                  ? 'PROCESSING_FAILED'
+                  : hasContractExt
+                    ? 'VERIFICATION_REQUIRED'
+                    : extractionVerified
+                      ? 'EXTRACTED'
+                      : 'STORED');
+          const ce = hasContractExt ? (meta.contractExtraction as ExtractedContractDocument) : null;
+          const extractedParts: string[] = [];
+          if (ce?.fields?.noticeOfAwardRef?.value) extractedParts.push(`NOA ${ce.fields.noticeOfAwardRef.value}`);
+          if (ce?.fields?.projectReference?.value) extractedParts.push(`Ref ${ce.fields.projectReference.value}`);
+          if (typeof ce?.fields?.awardedAmount?.value === 'number') {
+            extractedParts.push(`Award PHP ${ce.fields.awardedAmount.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+          }
+          if (typeof ce?.fields?.approvedBudgetAmount?.value === 'number') {
+            extractedParts.push(`ABC PHP ${ce.fields.approvedBudgetAmount.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+          }
+          if (ce?.fields?.commencementDate?.value) extractedParts.push(`Start ${ce.fields.commencementDate.value}`);
+          if (typeof ce?.fields?.contractDurationDays?.value === 'number') extractedParts.push(`${ce.fields.contractDurationDays.value} days`);
+          return {
+            id: f.id,
+            fileName: f.fileName,
+            documentRole: f.documentRole,
+            byteSize: f.byteSize,
+            createdAt: f.createdAt.toISOString(),
+            sha256: f.sha256Hash,
+            latestSnapshotStatus: snapStatus,
+            processingStatus: derivedStatus,
+            extractionErrorCode,
+            diagnosticRef,
+            extractedSummary: extractedParts.length > 0 ? extractedParts.join(' · ') : null,
+          };
+        })}
       />
     </main>
   );

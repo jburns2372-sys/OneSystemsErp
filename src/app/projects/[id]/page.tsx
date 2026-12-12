@@ -80,7 +80,7 @@ export default async function ProjectDetailsPage({
   const accessContext = resolveEffectiveHeaderAccessContext(actor.role, rawSimulatedRole);
   const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: id };
 
-  const [project, currentUser, canPopulateWorkspaceBoq] = await withUboqRlsContext(rlsCtx, async () =>
+  const [project, currentUser, canPopulateWorkspaceBoq, storedBenchmarkDocs] = await withUboqRlsContext(rlsCtx, async () =>
     Promise.all([
       prisma.project.findUnique({
         where: { id },
@@ -120,6 +120,26 @@ export default async function ProjectDetailsPage({
       })
         .then(() => true)
         .catch(() => false),
+      prisma.uboqSourceDocument
+        .findMany({
+          where: {
+            projectId: id,
+            documentRole: { in: ['PROCUREMENT', 'AGENCY_ESTIMATE', 'DUPA', 'OTHER'] },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 15,
+          select: {
+            id: true,
+            fileName: true,
+            documentRole: true,
+            mimeType: true,
+            byteSize: true,
+            sha256Hash: true,
+            createdAt: true,
+            metadataJson: true,
+          },
+        })
+        .catch(() => []),
     ])
   );
 
@@ -530,6 +550,20 @@ export default async function ProjectDetailsPage({
           items={project.procurementBenchmarkItems || []}
           totalItems={(project.procurementBenchmarkItems || []).length}
           totalAmount={(project.procurementBenchmarkItems || []).reduce((acc: number, cur: { totalCost: number }) => acc + cur.totalCost, 0)}
+          storedDocuments={(storedBenchmarkDocs || [])
+            .filter((d) => /\.(xlsx|xls|csv)$/i.test(d.fileName))
+            .map((d) => {
+              const m = d.metadataJson && typeof d.metadataJson === 'object' ? (d.metadataJson as Record<string, unknown>) : {};
+              return {
+                id: d.id,
+                fileName: d.fileName,
+                documentRole: d.documentRole,
+                byteSize: d.byteSize,
+                sha256Prefix: d.sha256Hash.slice(0, 12),
+                createdAt: d.createdAt.toISOString(),
+                processingStatus: typeof m.processingStatus === 'string' ? m.processingStatus : 'STORED',
+              };
+            })}
         />
       )}
 
