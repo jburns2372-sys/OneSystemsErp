@@ -86,6 +86,39 @@ async function run() {
   assert.equal(resUnavailable.projects.length, 0);
   console.log('PASS [2]: Missing discovery RPC under FORCE RLS returns DISCOVERY_RPC_UNAVAILABLE (never false "No projects yet.")');
 
+  const previousEnv = process.env.VERCEL_ENV;
+  try {
+    const recentDb = { ...mockDbCompatNoRpc, $queryRaw: async (sql: TemplateStringsArray) => {
+      if (sql[0].includes('phase9_list_authorized_project_ids')) {
+        throw Object.assign(new Error('missing'), { code: '42883' });
+      }
+      if (sql[0].includes('phase9_recent_project_ids')) {
+        return ['sample', 'denied', 'sample'].map(project_id => ({ project_id }));
+      }
+      return [{ is_compat_rls: true }];
+    }};
+    const lookup = () => listAuthorizedProjects(recentDb, { userId: 'u-super', sessionVersion: 1 }, {
+      previewRecent: true,
+      fetchById: async id => {
+        const ctx = uboqRlsStorage.getStore();
+        assert.equal(ctx?.projectId, id);
+        assert.equal(ctx?.userId, 'u-super');
+        return id === 'denied' ? null : { id };
+      },
+      fetchAllNonRls: async () => { throw Error('Unexpected full query'); },
+    });
+    process.env.VERCEL_ENV = 'preview';
+    const partial = await lookup();
+    assert.equal(partial.status, 'DISCOVERY_RPC_UNAVAILABLE');
+    assert.deepEqual(partial.projects, [{ id: 'sample' }]);
+    process.env.VERCEL_ENV = 'production';
+    assert.deepEqual((await lookup()).projects, []);
+    console.log('PASS: recent results stay scoped, deduplicated and Preview-only');
+  } finally {
+    if (previousEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousEnv;
+  }
+
   // 3. Inactive or locked user is rejected UNAUTHORIZED (never false empty list)
   const mockDbLocked = {
     user: {

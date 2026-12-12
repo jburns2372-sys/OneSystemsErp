@@ -34,7 +34,7 @@ export default async function Topbar() {
       const discovered = await listAuthorizedProjectsBasic(
         prisma,
         { userId: dbUser.id, sessionVersion },
-        { fallbackActiveProjectId: activeProjectId, orderByName: true }
+        { fallbackActiveProjectId: activeProjectId, orderByName: true, previewRecent: true }
       );
       assignments = discovered.projects.map((p) => ({
         projectId: p.id,

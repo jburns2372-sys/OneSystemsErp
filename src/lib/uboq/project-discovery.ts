@@ -273,6 +273,7 @@ export async function listAuthorizedProjects<T>(
     readonly fetchById: (projectId: string) => Promise<T | null>;
     readonly fetchAllNonRls: (isGlobalAdmin: boolean) => Promise<T[]>;
     readonly fallbackActiveProjectId?: string | null;
+    readonly previewRecent?: boolean;
   }
 ): Promise<ProjectDiscoveryResult<T>> {
   const db = dbInput as PrismaClient;
@@ -312,6 +313,30 @@ export async function listAuthorizedProjects<T>(
         if (one) fallbackProjects = [one];
       } catch {
         fallbackProjects = [];
+      }
+    }
+    // This is a partial list. History supplies candidates only, never authority.
+    if (options.previewRecent && process.env.VERCEL_ENV === 'preview' &&
+        ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(discovery.realRole) && actor.sessionVersion !== undefined) {
+      const proof = mintSignedRlsProof({
+        projectId: PROJECT_DISCOVERY_PROOF_SCOPE, userId: actor.userId, sessionVersion: sv,
+      });
+      if (proof) {
+        try {
+          const hints = await db.$queryRaw<Array<{ project_id: string }>>`
+            SELECT project_id FROM public.phase9_recent_project_ids(
+              ${actor.userId}::text, ${String(sv)}::text, ${proof}::text
+            )
+          `;
+          const ids = [...new Set(hints.map(row => row.project_id).filter(id =>
+            Boolean(id) && (!fallbackProjects.length || id !== activePid)))].slice(0, 12);
+          const recent = await loadProjectsPerIdWithRls(
+            ids, { userId: actor.userId, sessionVersion: sv }, options.fetchById
+          );
+          fallbackProjects.push(...recent);
+        } catch {
+          // Rollback or failed verification must leave the existing unavailable state intact.
+        }
       }
     }
     return {
@@ -366,6 +391,7 @@ export async function listAuthorizedProjectsBasic(
   actor: ProjectDiscoveryActor,
   options?: {
     readonly fallbackActiveProjectId?: string | null;
+    readonly previewRecent?: boolean;
     readonly orderByName?: boolean;
   }
 ): Promise<
@@ -394,6 +420,7 @@ export async function listAuthorizedProjectsBasic(
 
   const res = await listAuthorizedProjects(db, actor, {
     fallbackActiveProjectId: options?.fallbackActiveProjectId ?? null,
+    previewRecent: options?.previewRecent,
     fetchById: (projectId) =>
       db.project.findUnique({ where: { id: projectId }, select }),
     fetchAllNonRls: (isGlobalAdmin) =>
