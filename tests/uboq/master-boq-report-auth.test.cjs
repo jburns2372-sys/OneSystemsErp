@@ -58,6 +58,7 @@ class MockSavedLayoutError extends Error {
 
 function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny = false } = {}) {
   const rows = [...initialRows];
+  const docTemplates = [];
   const lockCalls = [];
   let currentActor = null;
 
@@ -131,6 +132,41 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
         return created;
       },
     },
+    documentTemplate: {
+      findMany: async ({ where }) =>
+        docTemplates.filter((d) => {
+          if (where?.OR) {
+            return where.OR.some((cond) => {
+              if (cond.projectId !== undefined && d.projectId !== cond.projectId) return false;
+              if (cond.templateType && typeof cond.templateType === 'string' && d.templateType !== cond.templateType) return false;
+              if (cond.templateType?.in && !cond.templateType.in.includes(d.templateType)) return false;
+              if (cond.status && d.status !== cond.status) return false;
+              return true;
+            });
+          }
+          if (where?.projectId !== undefined && d.projectId !== where.projectId) return false;
+          if (where?.templateType && d.templateType !== where.templateType) return false;
+          if (where?.fileUrl && d.fileUrl !== where.fileUrl) return false;
+          return true;
+        }),
+      findFirst: async ({ where }) =>
+        docTemplates.find((d) => {
+          if (where?.id && d.id !== where.id) return false;
+          if (where?.projectId !== undefined && d.projectId !== where.projectId) return false;
+          if (where?.templateType && d.templateType !== where.templateType) return false;
+          if (where?.fileName && d.fileName !== where.fileName) return false;
+          return true;
+        }) ?? null,
+      create: async ({ data }) => {
+        const created = {
+          id: 'dtpl-' + (docTemplates.length + 1),
+          createdAt: new Date(),
+          ...data,
+        };
+        docTemplates.push(created);
+        return created;
+      },
+    },
     $executeRaw: async (strings, ...values) => {
       lockCalls.push({ sql: strings.join('?'), values });
       return 1;
@@ -157,6 +193,16 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
         return caps;
       },
     },
+    '@/lib/uboq/feature-flags': {
+      getUboqFeatureFlags: () => ({
+        uboqIntakeEnabled: true,
+        masterReportBuilderEnabled: true,
+        companyWideTemplatesEnabled: true,
+        binaryPdfExportEnabled: true,
+        scheduleSyncEnabled: true,
+        strictStatutoryFailClosed: true,
+      }),
+    },
     '@/lib/uboq/master-report-builder': {
       MASTER_REPORT_PRESETS: {
         BOQ_SUMMARY: {
@@ -165,12 +211,26 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
           reportTitle: 'BOQ Summary',
         },
       },
-      buildMasterBoqDatasetFromSource: () => ({ projectId: 'proj-1', rows: [], recalculatedTotal: 500000 }),
+      buildMasterBoqDatasetFromSource: () => ({
+        projectId: 'proj-1',
+        sourceDocumentId: 'src-1',
+        sourceFileName: 'boq.xlsx',
+        sourceSha256Hash: 'abc123def456',
+        officialAwardedContractAmount: 500000,
+        rows: [],
+        recalculatedTotal: 500000,
+      }),
       exportMasterReportToXlsxBuffer: async () => Buffer.from('xlsx'),
+      exportMasterReportToPdfBuffer: () => Buffer.from('%PDF-1.4\n%%EOF\n', 'utf8'),
       previewOptionalInputMapping: () => ({}),
-      projectMasterBoqReport: (_dataset, config) => ({ configUsed: config }),
+      projectMasterBoqReport: (_dataset, config) => ({
+        configUsed: config,
+        columns: [{ key: 'itemCode', heading: 'Item', group: 'BOQ', format: 'text' }],
+        rows: [],
+        totals: { payItemCount: 1, contractTotal: 500000, weightedPctSum: 1, previousAccomplishmentTotal: 0, currentPeriodTotal: 0, cumulativeAccomplishmentTotal: 0, overallPercentCompleted: 0 },
+      }),
       redactMasterDatasetForRole: (dataset, maskInternal) => ({ ...dataset, __maskedInternalCosts: Boolean(maskInternal) }),
-      sanitizeCalculatedColumns: (cols) => (Array.isArray(cols) ? cols.filter((c) => c && c.key && !String(c.leftKey || '').startsWith('calc:')) : []),
+      sanitizeCalculatedColumns: (cols) => (Array.isArray(cols) ? cols.filter((c) => c && (c.id || c.key) && !String(c.leftColumnKey || c.leftKey || '').startsWith('calc:')) : []),
       sanitizeColumnWidths: (w) => (w && typeof w === 'object' ? w : {}),
       sanitizeFrozenColumns: (f) => (Array.isArray(f) ? f.slice(0, 5) : []),
     },
@@ -187,10 +247,14 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
     currentActor = actor;
     const req = { json: async () => body };
     const res = await route.POST(req, { params: Promise.resolve({ id: 'proj-1' }) });
+    const ct = res.headers.get('content-type') || '';
+    if (ct.includes('application/pdf')) {
+      return { status: res.status, contentType: ct, sha: res.headers.get('X-Report-Sha256'), bytes: Buffer.from(await res.arrayBuffer()) };
+    }
     return { status: res.status, json: await res.json() };
   }
 
-  return { get, post, rows, lockCalls };
+  return { get, post, rows, docTemplates, lockCalls };
 }
 
 test('PR #31: Authorized viewer can save/update own PRIVATE layout, but is blocked 403 from PROJECT_SHARED', async () => {
@@ -417,4 +481,72 @@ test('V1.2.1 Section 6: Server masks internal cost columns for EXTERNAL_VIEWER a
   assert.deepEqual(storedRow.groupingRulesJson.frozenColumns, ['itemCode', 'description']);
   assert.deepEqual(storedRow.groupingRulesJson.columnWidths, { itemCode: 120, description: 340 });
   assert.equal(storedRow.groupingRulesJson.calculatedColumns.length, 1);
+});
+
+test('V1.2.2 Section 3: Company-wide templates RBAC, independent version approval (SoD), immutable issued snapshots & binary PDF export', async () => {
+  const pm1 = { userId: 'u-pm1', role: 'PROJECT_MANAGER', sessionVersion: 1 };
+  const pm2 = { userId: 'u-pm2', role: 'PROJECT_MANAGER', sessionVersion: 1 };
+  const dir = { userId: 'u-dir', role: 'DIRECTOR', sessionVersion: 1 };
+  const viewer = { userId: 'u-viewer', role: 'VIEWER', sessionVersion: 1 };
+  const h = createHarness({
+    actorCapsByUserId: {
+      'u-pm1': { effectiveRole: 'PROJECT_MANAGER', fieldAccessRole: 'PROJECT_MANAGER', canWritePrivate: true, canShareProject: true, canReadFormalFinancialAudit: true },
+      'u-pm2': { effectiveRole: 'PROJECT_MANAGER', fieldAccessRole: 'PROJECT_MANAGER', canWritePrivate: true, canShareProject: true, canReadFormalFinancialAudit: true },
+      'u-dir': { effectiveRole: 'DIRECTOR', fieldAccessRole: 'EXECUTIVE', canWritePrivate: true, canShareProject: true, canReadFormalFinancialAudit: true },
+      'u-viewer': { effectiveRole: 'VIEWER', fieldAccessRole: 'EXTERNAL_VIEWER', canWritePrivate: false, canShareProject: false, canReadFormalFinancialAudit: false },
+    },
+  });
+
+  // 1. PM cannot create COMPANY_SHARED template -> 403
+  const rCompDeny = await h.post(pm1, { action: 'SAVE_LAYOUT', layoutName: 'Corp Std', sharingScope: 'COMPANY_SHARED', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rCompDeny.status, 403);
+  assert.equal(rCompDeny.json.error, 'COMPANY_TEMPLATE_FORBIDDEN');
+
+  // 2. Director creates COMPANY_SHARED template v1 -> 201 (projectId = null)
+  const rCompOk = await h.post(dir, { action: 'SAVE_LAYOUT', layoutName: 'Corp BOQ Std', sharingScope: 'COMPANY_SHARED', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rCompOk.status, 201);
+  assert.equal(rCompOk.json.saved.sharingScope, 'COMPANY_SHARED');
+  assert.equal(rCompOk.json.saved.versionNumber, 1);
+
+  // 3. PM1 creates PROJECT_SHARED layout -> 201
+  const rProj = await h.post(pm1, { action: 'SAVE_LAYOUT', layoutName: 'Site Monthly', sharingScope: 'PROJECT_SHARED', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rProj.status, 201);
+  const layoutId = rProj.json.saved.id;
+
+  // 4. Separation of Duties: PM1 cannot self-approve own layout -> 403 LAYOUT_SELF_APPROVAL_FORBIDDEN
+  const rSelf = await h.post(pm1, { action: 'APPROVE_LAYOUT_VERSION', layoutId });
+  assert.equal(rSelf.status, 403);
+  assert.equal(rSelf.json.error, 'LAYOUT_SELF_APPROVAL_FORBIDDEN');
+
+  // 5. Independent reviewer PM2 approves PM1's layout -> 201 (locked immutable attestation)
+  const rAppr = await h.post(pm2, { action: 'APPROVE_LAYOUT_VERSION', layoutId, approvalNotes: 'Verified columns' });
+  assert.equal(rAppr.status, 201);
+  assert.equal(rAppr.json.approval.isLocked, true);
+  assert.equal(rAppr.json.approval.status, 'APPROVED');
+
+  // 6. Duplicate approval blocked -> 409
+  const rApprDup = await h.post(dir, { action: 'APPROVE_LAYOUT_VERSION', layoutId });
+  assert.equal(rApprDup.status, 409);
+  assert.equal(rApprDup.json.error, 'LAYOUT_ALREADY_APPROVED');
+
+  // 7. Immutable Issued Report Snapshot pinned to source + template version + approval
+  const rIssueDeny = await h.post(viewer, { action: 'ISSUE_REPORT_SNAPSHOT', templateDefinitionId: layoutId, config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rIssueDeny.status, 403);
+  assert.equal(rIssueDeny.json.error, 'SNAPSHOT_ISSUE_FORBIDDEN');
+
+  const rIssued = await h.post(pm1, { action: 'ISSUE_REPORT_SNAPSHOT', templateDefinitionId: layoutId, snapshotTitle: 'Billing Cut-off #1', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rIssued.status, 201);
+  assert.equal(rIssued.json.issued.isLocked, true);
+  assert.equal(rIssued.json.issued.status, 'ISSUED');
+  assert.equal(rIssued.json.issued.parsedData.sourceDocumentId, 'src-1');
+  assert.equal(rIssued.json.issued.parsedData.templateDefinitionId, layoutId);
+  assert.equal(rIssued.json.issued.parsedData.templateApprovalId, rAppr.json.approval.id);
+  assert.ok(String(rIssued.json.issued.parsedData.reportSha256).length === 64);
+
+  // 8. Binary PDF export returns valid %PDF-1.4 with X-Report-Sha256
+  const rPdf = await h.post(pm1, { action: 'EXPORT_PDF', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rPdf.status, 200);
+  assert.equal(rPdf.contentType, 'application/pdf');
+  assert.ok(rPdf.sha && rPdf.sha.length === 64);
+  assert.ok(rPdf.bytes.toString('utf8').startsWith('%PDF-1.4'));
 });

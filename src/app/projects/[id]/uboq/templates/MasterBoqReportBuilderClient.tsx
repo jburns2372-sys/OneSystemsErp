@@ -18,8 +18,32 @@ interface SavedMasterLayout {
   versionNumber: number;
   name: string;
   sharingScope: string;
+  isOwnedByActor?: boolean;
+  approval?: {
+    approvalId: string;
+    approvedById: string;
+    approvedByRole: string;
+    approvedAt: string;
+    notes: string;
+  } | null;
   createdAt: string;
   config: MasterReportLayoutConfig;
+}
+
+interface IssuedReportSnapshot {
+  id: string;
+  snapshotTitle: string;
+  isLocked: boolean;
+  status: string;
+  sourceDocumentId: string;
+  sourceSha256Hash: string;
+  templateDefinitionId: string | null;
+  templateVersionNumber: number | null;
+  templateApprovalId: string | null;
+  reportSha256: string;
+  contractTotal: number;
+  payItemCount: number;
+  issuedAt: string;
 }
 
 interface InputMappingSection {
@@ -49,6 +73,7 @@ function formatCellValue(val: string | number | null | undefined, fmt: string): 
 export default function MasterBoqReportBuilderClient({ projectId }: { projectId: string }) {
   const [dataset, setDataset] = useState<MasterBoqDataset | null>(null);
   const [savedLayouts, setSavedLayouts] = useState<SavedMasterLayout[]>([]);
+  const [issuedSnapshots, setIssuedSnapshots] = useState<IssuedReportSnapshot[]>([]);
   const [inputMapping, setInputMapping] = useState<InputMappingSection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,8 +84,10 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
   const [activeLayoutGroupId, setActiveLayoutGroupId] = useState<string | null>(null);
   const [activeLayoutId, setActiveLayoutId] = useState<string | null>(null);
   const [layoutName, setLayoutName] = useState('');
-  const [sharingScope, setSharingScope] = useState<'PRIVATE' | 'PROJECT_SHARED'>('PRIVATE');
+  const [sharingScope, setSharingScope] = useState<'PRIVATE' | 'PROJECT_SHARED' | 'COMPANY_SHARED'>('PRIVATE');
   const [canShareProject, setCanShareProject] = useState(false);
+  const [canManageCompanyTemplates, setCanManageCompanyTemplates] = useState(false);
+  const [canApproveTemplates, setCanApproveTemplates] = useState(false);
   const [maskInternalCosts, setMaskInternalCosts] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortCol, setSortCol] = useState<string | null>(null);
@@ -95,9 +122,12 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
       }
       setDataset(json.masterSource ?? null);
       setSavedLayouts(Array.isArray(json.savedLayouts) ? json.savedLayouts : []);
+      setIssuedSnapshots(Array.isArray(json.issuedSnapshots) ? json.issuedSnapshots : []);
       setInputMapping(Array.isArray(json.inputMapping) ? json.inputMapping : []);
       const allowShare = Boolean(json.capabilities?.canShareProject);
       setCanShareProject(allowShare);
+      setCanManageCompanyTemplates(Boolean(json.capabilities?.canManageCompanyTemplates));
+      setCanApproveTemplates(Boolean(json.capabilities?.canApproveTemplates));
       setMaskInternalCosts(Boolean(json.capabilities?.maskInternalCostColumns));
       setSharingScope(allowShare ? 'PROJECT_SHARED' : 'PRIVATE');
     } catch (e) {
@@ -121,9 +151,12 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
         }
         setDataset(json.masterSource ?? null);
         setSavedLayouts(Array.isArray(json.savedLayouts) ? json.savedLayouts : []);
+        setIssuedSnapshots(Array.isArray(json.issuedSnapshots) ? json.issuedSnapshots : []);
         setInputMapping(Array.isArray(json.inputMapping) ? json.inputMapping : []);
         const allowShare = Boolean(json.capabilities?.canShareProject);
         setCanShareProject(allowShare);
+        setCanManageCompanyTemplates(Boolean(json.capabilities?.canManageCompanyTemplates));
+        setCanApproveTemplates(Boolean(json.capabilities?.canApproveTemplates));
         setMaskInternalCosts(Boolean(json.capabilities?.maskInternalCostColumns));
         setSharingScope(allowShare ? 'PROJECT_SHARED' : 'PRIVATE');
         setError(null);
@@ -362,6 +395,81 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
     }
   }
 
+  async function handleExportPdf(issuedSnapshotId?: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/master-boq-report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'EXPORT_PDF', config, issuedSnapshotId: issuedSnapshotId ?? null }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson?.error || 'PDF export failed.');
+      }
+      const blob = await res.blob();
+      const sha = res.headers.get('X-Report-Sha256') ?? '';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${config.purpose.toLowerCase()}_${projectId.slice(0, 10)}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice(`Validated binary PDF exported${sha ? ` (SHA-256 ${sha.slice(0, 12)}…)` : ''}.`);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Unable to export PDF.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApproveLayoutVersion() {
+    if (!activeLayoutId) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/master-boq-report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'APPROVE_LAYOUT_VERSION', layoutId: activeLayoutId }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || 'Could not approve layout version.');
+      setNotice('Template version independently approved and locked.');
+      await loadMasterData();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Failed to approve template version.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleIssueSnapshot() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/master-boq-report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'ISSUE_REPORT_SNAPSHOT',
+          templateDefinitionId: activeLayoutId,
+          snapshotTitle: `${config.reportTitle || 'Master BOQ Report'} (${new Date().toISOString().slice(0, 10)})`,
+          config,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || 'Could not issue immutable snapshot.');
+      setNotice(`Immutable report snapshot issued (ID: ${json.issued?.id}).`);
+      await loadMasterData();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Failed to issue immutable snapshot.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSaveLayout(mode: 'SAVE_LAYOUT' | 'DUPLICATE_LAYOUT') {
     const cleanName = layoutName.trim() || `${config.reportTitle} Layout`;
     setBusy(true);
@@ -476,11 +584,22 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
-            style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(148,163,184,0.35)', background: 'rgba(30,41,59,0.85)', color: '#e2e8f0', fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer' }}
+            disabled={busy}
+            onClick={() => handleExportPdf()}
+            style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(56,189,248,0.45)', background: 'rgba(14,116,144,0.3)', color: '#e0f2fe', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
           >
-            Print / Save PDF
+            Export Binary PDF
           </button>
+          {canShareProject && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleIssueSnapshot}
+              style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid rgba(168,85,247,0.5)', background: 'rgba(88,28,135,0.35)', color: '#f3e8ff', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+            >
+              Issue Immutable Snapshot
+            </button>
+          )}
         </div>
       </div>
 
@@ -543,7 +662,12 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
         </div>
 
         <div style={{ padding: '12px', borderRadius: '8px', background: 'rgba(2, 6, 23, 0.65)', border: '1px solid rgba(148,163,184,0.2)' }}>
-          <div style={{ fontWeight: 700, fontSize: '0.84rem', marginBottom: '8px' }}>Selected Output Columns — Rename, Reorder, Resize &amp; Freeze ({config.selectedColumns.length})</div>
+          <div style={{ fontWeight: 700, fontSize: '0.84rem', marginBottom: '4px' }}>Selected Output Columns — Rename, Reorder, Resize &amp; Freeze ({config.selectedColumns.length})</div>
+          {(config.frozenColumns?.length ?? 0) > 0 && (
+            <div style={{ fontSize: '0.72rem', color: '#7dd3fc', marginBottom: '6px' }}>
+              Pinned columns ({config.frozenColumns?.length}) anchor contiguously to the left frozen pane identically in browser preview and Excel (.xlsx) exports.
+            </div>
+          )}
           <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'grid', gap: '6px' }}>
             {config.selectedColumns.map((key, idx) => {
               const def = dataset.availableColumns.find((c) => c.key === key);
@@ -727,10 +851,11 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
         />
         <select
           value={sharingScope}
-          onChange={(e) => setSharingScope(e.target.value as 'PRIVATE' | 'PROJECT_SHARED')}
+          onChange={(e) => setSharingScope(e.target.value as 'PRIVATE' | 'PROJECT_SHARED' | 'COMPANY_SHARED')}
           aria-label="Layout sharing scope"
           style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid rgba(148,163,184,0.3)', background: '#0f172a', color: '#f8fafc', fontSize: '0.8rem' }}
         >
+          {canManageCompanyTemplates && <option value="COMPANY_SHARED">Company-Wide Template</option>}
           {canShareProject && <option value="PROJECT_SHARED">Project Shared</option>}
           <option value="PRIVATE">Private (Personal)</option>
         </select>
@@ -742,6 +867,25 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
             Duplicate Layout
           </button>
         )}
+        {(() => {
+          const activeLayout = savedLayouts.find((l) => l.id === activeLayoutId);
+          if (!activeLayout) return null;
+          if (activeLayout.approval) {
+            return (
+              <span style={{ fontSize: '0.74rem', padding: '4px 8px', borderRadius: '6px', background: 'rgba(16,185,129,0.16)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.4)' }}>
+                Approved v{activeLayout.versionNumber} ({activeLayout.approval.approvedByRole})
+              </span>
+            );
+          }
+          if (canApproveTemplates && !activeLayout.isOwnedByActor) {
+            return (
+              <button type="button" disabled={busy} onClick={handleApproveLayoutVersion} style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid rgba(16,185,129,0.5)', background: 'rgba(6,95,70,0.45)', color: '#a7f3d0', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer' }}>
+                Approve Template v{activeLayout.versionNumber}
+              </button>
+            );
+          }
+          return null;
+        })()}
         {savedLayouts.length > 0 && (
           <select
             value={activeLayoutId ?? ''}
@@ -761,12 +905,32 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
             <option value="">Reopen Saved Layout ({savedLayouts.length})…</option>
             {savedLayouts.map((l) => (
               <option key={l.id} value={l.id}>
-                {l.name} (v{l.versionNumber} · {l.sharingScope === 'PROJECT_SHARED' ? 'Shared' : 'Private'})
+                {l.name} (v{l.versionNumber} · {l.sharingScope === 'COMPANY_SHARED' ? 'Company' : l.sharingScope === 'PROJECT_SHARED' ? 'Shared' : 'Private'}{l.approval ? ' · Approved' : ''})
               </option>
             ))}
           </select>
         )}
       </div>
+
+      {issuedSnapshots.length > 0 && (
+        <details style={{ marginBottom: '12px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(88,28,135,0.14)', border: '1px solid rgba(168,85,247,0.35)' }}>
+          <summary style={{ cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, color: '#e9d5ff' }}>
+            Immutable Issued Report Snapshots ({issuedSnapshots.length}) — Pinned to Source &amp; Template Versions
+          </summary>
+          <div style={{ marginTop: '8px', display: 'grid', gap: '6px', fontSize: '0.75rem', color: '#e2e8f0' }}>
+            {issuedSnapshots.slice(0, 8).map((snap) => (
+              <div key={snap.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', padding: '6px 8px', borderRadius: '6px', background: 'rgba(15,23,42,0.6)' }}>
+                <div>
+                  <strong>{snap.snapshotTitle}</strong> · Total: ₱ {snap.contractTotal.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Source SHA: <code>{snap.sourceSha256Hash.slice(0, 10)}</code> · Report SHA: <code>{snap.reportSha256.slice(0, 10)}</code>{snap.templateVersionNumber ? ` · Template v${snap.templateVersionNumber}` : ''}
+                </div>
+                <button type="button" disabled={busy} onClick={() => handleExportPdf(snap.id)} style={{ padding: '4px 8px', borderRadius: '5px', border: '1px solid rgba(168,85,247,0.45)', background: '#1e1b4b', color: '#e9d5ff', fontSize: '0.72rem', cursor: 'pointer' }}>
+                  Download PDF
+                </button>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
 
       {notice && (
         <div role="status" style={{ marginBottom: '12px', padding: '8px 12px', borderRadius: '6px', background: 'rgba(16,185,129,0.14)', border: '1px solid rgba(16,185,129,0.4)', color: '#6ee7b7', fontSize: '0.8rem' }}>

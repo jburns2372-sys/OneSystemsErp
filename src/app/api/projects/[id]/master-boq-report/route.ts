@@ -9,6 +9,7 @@ import { resolveActorLayoutCapabilities, SavedLayoutError } from '@/lib/uboq/tem
 import type { AwardedBoqRowClassification, AwardedBoqVerificationReport } from '@/lib/uboq/awarded-boq-reconciler';
 import {
   buildMasterBoqDatasetFromSource,
+  exportMasterReportToPdfBuffer,
   exportMasterReportToXlsxBuffer,
   MASTER_REPORT_PRESETS,
   previewOptionalInputMapping,
@@ -20,11 +21,24 @@ import {
   type MasterReportLayoutConfig,
   type MasterReportPurpose,
 } from '@/lib/uboq/master-report-builder';
+import { getUboqFeatureFlags } from '@/lib/uboq/feature-flags';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const MASTER_REPORT_TEMPLATE_CODE = 'MASTER_BOQ_REPORT';
+const COMPANY_TEMPLATE_TYPE = 'MASTER_BOQ_COMPANY_TEMPLATE';
+const TEMPLATE_APPROVAL_TYPE = 'MASTER_BOQ_TEMPLATE_APPROVAL';
+const ISSUED_SNAPSHOT_TYPE = 'MASTER_BOQ_ISSUED_SNAPSHOT';
+const COMPANY_TEMPLATE_ADMIN_ROLES = new Set([
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'SUPER_ADMIN',
+  'DIRECTOR',
+  'PROJECT_DIRECTOR',
+  'EXECUTIVE',
+  'PRESIDENT',
+]);
 const NO_CACHE = { 'Cache-Control': 'private, no-store' };
 const VALID_LAYOUT_ID_RE = /^[a-zA-Z0-9_-]{1,160}$/;
 
@@ -41,13 +55,29 @@ async function resolveSharedLayoutEditAuthority(
   txInput: unknown,
   actor: { userId: string; role: string },
   projectId: string
-): Promise<{ effectiveRole: string; canShareProject: boolean; maskInternalCostColumns: boolean }> {
+): Promise<{
+  effectiveRole: string;
+  canShareProject: boolean;
+  canManageCompanyTemplates: boolean;
+  canApproveTemplates: boolean;
+  maskInternalCostColumns: boolean;
+}> {
   const tx = txInput as Prisma.TransactionClient;
   const caps = await resolveActorLayoutCapabilities(tx, actor.userId, projectId);
   const maskInternalCostColumns =
     caps.fieldAccessRole === 'EXTERNAL_VIEWER' || !caps.canReadFormalFinancialAudit;
+  const upperRole = String(caps.effectiveRole || actor.role || '').toUpperCase();
+  const canManageCompanyTemplates = COMPANY_TEMPLATE_ADMIN_ROLES.has(upperRole);
+  const canApproveTemplates = canManageCompanyTemplates || upperRole === 'PROJECT_MANAGER' || upperRole === 'FINANCE_OFFICER';
+
   if (!caps.canShareProject) {
-    return { effectiveRole: caps.effectiveRole, canShareProject: false, maskInternalCostColumns };
+    return {
+      effectiveRole: caps.effectiveRole,
+      canShareProject: false,
+      canManageCompanyTemplates,
+      canApproveTemplates: false,
+      maskInternalCostColumns,
+    };
   }
 
   // Also honor any explicit RolePermission deny override on UBOQ / REPORTS modules
@@ -65,12 +95,24 @@ async function resolveSharedLayoutEditAuthority(
         select: { canCreate: true, canEditDraft: true },
       });
       if (perm && !perm.canCreate && !perm.canEditDraft) {
-        return { effectiveRole: caps.effectiveRole, canShareProject: false, maskInternalCostColumns };
+        return {
+          effectiveRole: caps.effectiveRole,
+          canShareProject: false,
+          canManageCompanyTemplates: false,
+          canApproveTemplates: false,
+          maskInternalCostColumns,
+        };
       }
     }
   }
 
-  return { effectiveRole: caps.effectiveRole, canShareProject: true, maskInternalCostColumns };
+  return {
+    effectiveRole: caps.effectiveRole,
+    canShareProject: true,
+    canManageCompanyTemplates,
+    canApproveTemplates,
+    maskInternalCostColumns,
+  };
 }
 
 function isValidPurpose(v: unknown): v is MasterReportPurpose {
@@ -97,7 +139,12 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
         userRole: actor.role,
       });
 
-      const [project, sourceDoc, savedRows] = await Promise.all([
+      const docTemplateFindMany =
+        typeof prisma.documentTemplate?.findMany === 'function'
+          ? prisma.documentTemplate.findMany.bind(prisma.documentTemplate)
+          : null;
+
+      const [project, sourceDoc, savedRows, governanceRows] = await Promise.all([
         prisma.project.findUnique({
           where: { id: projectId },
           select: {
@@ -133,6 +180,19 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
           orderBy: [{ updatedAt: 'desc' }, { versionNumber: 'desc' }],
           take: 100,
         }),
+        docTemplateFindMany
+          ? docTemplateFindMany({
+              where: {
+                OR: [
+                  { projectId: null, templateType: COMPANY_TEMPLATE_TYPE, status: 'ACTIVE' },
+                  { projectId, templateType: { in: [TEMPLATE_APPROVAL_TYPE, ISSUED_SNAPSHOT_TYPE] } },
+                  { projectId: null, templateType: TEMPLATE_APPROVAL_TYPE },
+                ],
+              },
+              orderBy: { createdAt: 'desc' },
+              take: 150,
+            })
+          : Promise.resolve([]),
       ]);
 
       if (!project) return null;
@@ -164,6 +224,8 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
       const shareAuth = await resolveSharedLayoutEditAuthority(prisma, actor, projectId).catch(() => ({
         effectiveRole: actor.role,
         canShareProject: false,
+        canManageCompanyTemplates: false,
+        canApproveTemplates: false,
         maskInternalCostColumns: true,
       }));
 
@@ -185,6 +247,25 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
         : null;
       const dataset = rawDataset ? redactMasterDatasetForRole(rawDataset, shareAuth.maskInternalCostColumns) : null;
 
+      const approvalByLayoutId = new Map<
+        string,
+        { approvalId: string; approvedById: string; approvedByRole: string; approvedAt: string; notes: string }
+      >();
+      for (const g of governanceRows) {
+        if (g.templateType !== TEMPLATE_APPROVAL_TYPE) continue;
+        const pd = g.parsedData && typeof g.parsedData === 'object' ? (g.parsedData as Record<string, unknown>) : {};
+        const lid = typeof pd.layoutId === 'string' ? pd.layoutId : '';
+        if (lid && !approvalByLayoutId.has(lid)) {
+          approvalByLayoutId.set(lid, {
+            approvalId: g.id,
+            approvedById: String(pd.approvedById ?? g.uploadedById ?? ''),
+            approvedByRole: String(pd.approvedByRole ?? ''),
+            approvedAt: String(pd.approvedAt ?? g.createdAt.toISOString()),
+            notes: String(pd.notes ?? ''),
+          });
+        }
+      }
+
       const savedLayouts = savedRows.map((row) => {
         const grouping =
           row.groupingRulesJson && typeof row.groupingRulesJson === 'object' && !Array.isArray(row.groupingRulesJson)
@@ -205,6 +286,7 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
           sharingScope: row.sharingScope,
           createdById: row.createdById ?? null,
           isOwnedByActor: row.createdById === actor.userId,
+          approval: approvalByLayoutId.get(row.id) ?? null,
           createdAt: row.createdAt.toISOString(),
           config: {
             purpose: isValidPurpose(grouping.purpose) ? grouping.purpose : 'CUSTOM_REPORT',
@@ -228,6 +310,69 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
         };
       });
 
+      const companyTemplates = governanceRows
+        .filter((g) => g.templateType === COMPANY_TEMPLATE_TYPE)
+        .map((g) => {
+          const pd = g.parsedData && typeof g.parsedData === 'object' ? (g.parsedData as Record<string, unknown>) : {};
+          const rawCfg = pd.config && typeof pd.config === 'object' ? (pd.config as Partial<MasterReportLayoutConfig>) : {};
+          const purpose: MasterReportPurpose = isValidPurpose(rawCfg.purpose) ? rawCfg.purpose : 'BOQ_SUMMARY';
+          const preset = MASTER_REPORT_PRESETS[purpose];
+          return {
+            id: g.id,
+            layoutGroupId: typeof pd.layoutGroupId === 'string' ? pd.layoutGroupId : g.id,
+            versionNumber: typeof pd.versionNumber === 'number' ? pd.versionNumber : 1,
+            name: g.templateName,
+            sharingScope: 'COMPANY_SHARED' as const,
+            createdById: g.uploadedById ?? null,
+            isOwnedByActor: g.uploadedById === actor.userId,
+            approval: approvalByLayoutId.get(g.id) ?? null,
+            createdAt: g.createdAt.toISOString(),
+            config: {
+              purpose,
+              selectedColumns: Array.isArray(rawCfg.selectedColumns) && rawCfg.selectedColumns.length > 0
+                ? rawCfg.selectedColumns.map(String)
+                : preset.selectedColumns,
+              headingAliases: rawCfg.headingAliases && typeof rawCfg.headingAliases === 'object'
+                ? (rawCfg.headingAliases as Record<string, string>)
+                : {},
+              selectedSections: Array.isArray(rawCfg.selectedSections) ? rawCfg.selectedSections.map(String) : [],
+              includeHeadings: rawCfg.includeHeadings !== false,
+              includeNotes: Boolean(rawCfg.includeNotes),
+              includeSubtotals: Boolean(rawCfg.includeSubtotals),
+              groupBySection: rawCfg.groupBySection !== false,
+              reportTitle: typeof rawCfg.reportTitle === 'string' ? rawCfg.reportTitle : g.templateName,
+              reportNumber: typeof rawCfg.reportNumber === 'string' ? rawCfg.reportNumber : '',
+              periodEnding: typeof rawCfg.periodEnding === 'string' ? rawCfg.periodEnding : '',
+              showSignatureBlock: Boolean(rawCfg.showSignatureBlock),
+              frozenColumns: sanitizeFrozenColumns(rawCfg.frozenColumns),
+              columnWidths: sanitizeColumnWidths(rawCfg.columnWidths),
+              calculatedColumns: sanitizeCalculatedColumns(rawCfg.calculatedColumns, shareAuth.maskInternalCostColumns),
+            } satisfies MasterReportLayoutConfig,
+          };
+        });
+
+      const issuedSnapshots = governanceRows
+        .filter((g) => g.templateType === ISSUED_SNAPSHOT_TYPE && g.projectId === projectId)
+        .map((g) => {
+          const pd = g.parsedData && typeof g.parsedData === 'object' ? (g.parsedData as Record<string, unknown>) : {};
+          return {
+            id: g.id,
+            snapshotTitle: g.templateName,
+            isLocked: g.isLocked,
+            status: g.status,
+            sourceDocumentId: String(pd.sourceDocumentId ?? ''),
+            sourceSha256Hash: String(pd.sourceSha256Hash ?? ''),
+            templateDefinitionId: pd.templateDefinitionId ? String(pd.templateDefinitionId) : null,
+            templateVersionNumber: typeof pd.templateVersionNumber === 'number' ? pd.templateVersionNumber : null,
+            templateApprovalId: pd.templateApprovalId ? String(pd.templateApprovalId) : null,
+            reportSha256: String(pd.reportSha256 ?? ''),
+            contractTotal: typeof pd.contractTotal === 'number' ? pd.contractTotal : 0,
+            payItemCount: typeof pd.payItemCount === 'number' ? pd.payItemCount : 0,
+            issuedById: g.uploadedById ?? null,
+            issuedAt: g.createdAt.toISOString(),
+          };
+        });
+
       const inputMapping = (sourceDoc?.sections ?? []).map((sec) => ({
         sectionId: sec.id,
         sheetOrPageRef: sec.sheetOrPageRef,
@@ -238,7 +383,16 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
             : {},
       }));
 
-      return { project, dataset, candidates, savedLayouts, inputMapping, capabilities: shareAuth };
+      return {
+        project,
+        dataset,
+        candidates,
+        savedLayouts: [...companyTemplates, ...savedLayouts],
+        issuedSnapshots,
+        inputMapping,
+        capabilities: shareAuth,
+        featureFlags: getUboqFeatureFlags(),
+      };
     }
   );
 }
@@ -256,9 +410,11 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
         project: ctx.project,
         masterSource: ctx.dataset,
         savedLayouts: ctx.savedLayouts,
+        issuedSnapshots: ctx.issuedSnapshots,
         inputMapping: ctx.inputMapping,
         presets: MASTER_REPORT_PRESETS,
         capabilities: ctx.capabilities,
+        featureFlags: ctx.featureFlags,
       },
       { headers: NO_CACHE }
     );
@@ -341,16 +497,346 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       });
     }
 
+    if (action === 'EXPORT_PDF') {
+      if (!ctx.featureFlags.binaryPdfExportEnabled) {
+        return NextResponse.json({ error: 'PDF_EXPORT_DISABLED_BY_FEATURE_FLAG' }, { status: 403, headers: NO_CACHE });
+      }
+      const projected = projectMasterBoqReport(ctx.dataset, config, undefined, {
+        maskInternalCostColumns: ctx.capabilities.maskInternalCostColumns,
+      });
+      const issuedSnapshotId =
+        typeof body.issuedSnapshotId === 'string' && body.issuedSnapshotId.trim()
+          ? body.issuedSnapshotId.trim().slice(0, 80)
+          : null;
+      const reportSha256 = crypto
+        .createHash('sha256')
+        .update(
+          JSON.stringify({
+            sourceDocumentId: ctx.dataset.sourceDocumentId,
+            sourceSha256Hash: ctx.dataset.sourceSha256Hash,
+            columns: projected.columns.map((c) => c.key),
+            totals: projected.totals,
+            rowCount: projected.rows.length,
+          }),
+          'utf8'
+        )
+        .digest('hex');
+      const pdfBuffer = exportMasterReportToPdfBuffer(ctx.dataset, projected, {
+        issuedSnapshotId,
+        reportSha256,
+      });
+      const safeName = `${purpose.toLowerCase()}_${ctx.project.id.slice(0, 12)}.pdf`;
+      return new NextResponse(new Uint8Array(pdfBuffer), {
+        headers: {
+          ...NO_CACHE,
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${safeName}"`,
+          'X-Report-Sha256': reportSha256,
+        },
+      });
+    }
+
+    if (action === 'APPROVE_LAYOUT_VERSION') {
+      const targetLayoutId = typeof body.layoutId === 'string' ? body.layoutId.trim() : '';
+      if (!targetLayoutId || !VALID_LAYOUT_ID_RE.test(targetLayoutId)) {
+        return NextResponse.json({ error: 'LAYOUT_ID_REQUIRED' }, { status: 400, headers: NO_CACHE });
+      }
+      const approvalNotes = String(body.approvalNotes ?? '').trim().slice(0, 240);
+
+      const approval = await withUboqRlsContext(
+        { projectId, userId: actor.userId, sessionVersion: actor.sessionVersion },
+        async () =>
+          prisma.$transaction(async (tx) => {
+            await applyProjectRlsSessionVars(tx, {
+              projectId,
+              userId: actor.userId,
+              sessionVersion: actor.sessionVersion,
+            });
+            const shareAuth = await resolveSharedLayoutEditAuthority(tx, actor, projectId);
+            if (!shareAuth.canApproveTemplates) {
+              throw new MasterReportRouteError('LAYOUT_APPROVAL_FORBIDDEN', 403);
+            }
+
+            // Locate target layout in project definitions OR company-wide templates
+            const projLayout = await tx.uboqTemplateDefinition.findFirst({
+              where: {
+                id: targetLayoutId,
+                projectId,
+                templateCode: MASTER_REPORT_TEMPLATE_CODE,
+                isSystemPreset: false,
+              },
+              select: { id: true, templateName: true, versionNumber: true, createdById: true, definitionHash: true, sharingScope: true },
+            });
+            const compLayout =
+              !projLayout && typeof tx.documentTemplate?.findFirst === 'function'
+                ? await tx.documentTemplate.findFirst({
+                    where: { id: targetLayoutId, projectId: null, templateType: COMPANY_TEMPLATE_TYPE },
+                    select: { id: true, templateName: true, uploadedById: true, parsedData: true },
+                  })
+                : null;
+
+            if (!projLayout && !compLayout) {
+              throw new MasterReportRouteError('LAYOUT_NOT_FOUND', 404);
+            }
+            if (compLayout && !shareAuth.canManageCompanyTemplates) {
+              throw new MasterReportRouteError('COMPANY_TEMPLATE_APPROVAL_FORBIDDEN', 403);
+            }
+
+            const creatorId = projLayout ? projLayout.createdById : compLayout?.uploadedById ?? null;
+            // Independent template-version approval: enforce separation of duties (no self-approval)
+            if (creatorId && creatorId === actor.userId) {
+              throw new MasterReportRouteError('LAYOUT_SELF_APPROVAL_FORBIDDEN', 403);
+            }
+
+            const existingApproval =
+              typeof tx.documentTemplate?.findFirst === 'function'
+                ? await tx.documentTemplate.findFirst({
+                    where: {
+                      templateType: TEMPLATE_APPROVAL_TYPE,
+                      fileName: `approval_${targetLayoutId}.json`,
+                    },
+                    select: { id: true },
+                  })
+                : null;
+            if (existingApproval) {
+              throw new MasterReportRouteError('LAYOUT_ALREADY_APPROVED', 409);
+            }
+
+            const compMeta =
+              compLayout?.parsedData && typeof compLayout.parsedData === 'object'
+                ? (compLayout.parsedData as Record<string, unknown>)
+                : {};
+            const versionNumber = projLayout ? projLayout.versionNumber : Number(compMeta.versionNumber ?? 1);
+            const defHash = projLayout?.definitionHash ?? String(compMeta.definitionHash ?? '');
+            const approvedAt = new Date().toISOString();
+
+            return tx.documentTemplate.create({
+              data: {
+                templateName: `Approval: ${projLayout ? projLayout.templateName : compLayout!.templateName} v${versionNumber}`,
+                templateType: TEMPLATE_APPROVAL_TYPE,
+                fileUrl: `uboq://template-approval/${targetLayoutId}`,
+                fileName: `approval_${targetLayoutId}.json`,
+                isLocked: true,
+                status: 'APPROVED',
+                projectId: projLayout ? projectId : null,
+                uploadedById: actor.userId,
+                parsedData: {
+                  layoutId: targetLayoutId,
+                  layoutScope: projLayout ? projLayout.sharingScope : 'COMPANY_SHARED',
+                  versionNumber,
+                  definitionHash: defHash,
+                  createdById: creatorId,
+                  approvedById: actor.userId,
+                  approvedByRole: shareAuth.effectiveRole,
+                  approvedAt,
+                  notes: approvalNotes,
+                } as unknown as Prisma.InputJsonValue,
+              },
+              select: { id: true, status: true, isLocked: true, createdAt: true, parsedData: true },
+            });
+          })
+      );
+
+      return NextResponse.json({ approval }, { status: 201, headers: NO_CACHE });
+    }
+
+    if (action === 'ISSUE_REPORT_SNAPSHOT') {
+      const templateDefinitionId =
+        typeof body.templateDefinitionId === 'string' && body.templateDefinitionId.trim()
+          ? body.templateDefinitionId.trim()
+          : null;
+      if (templateDefinitionId && !VALID_LAYOUT_ID_RE.test(templateDefinitionId)) {
+        return NextResponse.json({ error: 'LAYOUT_INVALID_ID' }, { status: 400, headers: NO_CACHE });
+      }
+      const snapshotTitle =
+        String(body.snapshotTitle ?? config.reportTitle ?? 'Issued Master BOQ Snapshot')
+          .trim()
+          .slice(0, 140) || 'Issued Master BOQ Snapshot';
+
+      const projected = projectMasterBoqReport(ctx.dataset, config, undefined, {
+        maskInternalCostColumns: ctx.capabilities.maskInternalCostColumns,
+      });
+
+      const reportPayload = {
+        projectId: ctx.project.id,
+        sourceDocumentId: ctx.dataset.sourceDocumentId,
+        sourceFileName: ctx.dataset.sourceFileName,
+        sourceSha256Hash: ctx.dataset.sourceSha256Hash,
+        officialAwardedContractAmount: ctx.dataset.officialAwardedContractAmount,
+        columns: projected.columns,
+        totals: projected.totals,
+        rowCount: projected.rows.length,
+        maskedInternalCosts: ctx.capabilities.maskInternalCostColumns,
+      };
+      const reportSha256 = crypto.createHash('sha256').update(JSON.stringify(reportPayload), 'utf8').digest('hex');
+
+      const issued = await withUboqRlsContext(
+        { projectId, userId: actor.userId, sessionVersion: actor.sessionVersion },
+        async () =>
+          prisma.$transaction(async (tx) => {
+            await applyProjectRlsSessionVars(tx, {
+              projectId,
+              userId: actor.userId,
+              sessionVersion: actor.sessionVersion,
+            });
+            const shareAuth = await resolveSharedLayoutEditAuthority(tx, actor, projectId);
+            if (!shareAuth.canShareProject) {
+              throw new MasterReportRouteError('SNAPSHOT_ISSUE_FORBIDDEN', 403);
+            }
+
+            let pinnedVersion: number | null = null;
+            let pinnedApprovalId: string | null = null;
+            if (templateDefinitionId) {
+              const foundProj = await tx.uboqTemplateDefinition.findFirst({
+                where: { id: templateDefinitionId, projectId, templateCode: MASTER_REPORT_TEMPLATE_CODE },
+                select: { id: true, versionNumber: true },
+              });
+              const foundComp =
+                !foundProj && typeof tx.documentTemplate?.findFirst === 'function'
+                  ? await tx.documentTemplate.findFirst({
+                      where: { id: templateDefinitionId, projectId: null, templateType: COMPANY_TEMPLATE_TYPE },
+                      select: { id: true, parsedData: true },
+                    })
+                  : null;
+              if (!foundProj && !foundComp) {
+                throw new MasterReportRouteError('LAYOUT_NOT_FOUND', 404);
+              }
+              pinnedVersion = foundProj
+                ? foundProj.versionNumber
+                : Number(((foundComp?.parsedData as Record<string, unknown>) ?? {}).versionNumber ?? 1);
+              if (typeof tx.documentTemplate?.findFirst === 'function') {
+                const appr = await tx.documentTemplate.findFirst({
+                  where: { templateType: TEMPLATE_APPROVAL_TYPE, fileName: `approval_${templateDefinitionId}.json` },
+                  select: { id: true },
+                });
+                pinnedApprovalId = appr?.id ?? null;
+              }
+            }
+
+            return tx.documentTemplate.create({
+              data: {
+                templateName: snapshotTitle,
+                templateType: ISSUED_SNAPSHOT_TYPE,
+                fileUrl: `uboq://issued-snapshot/${projectId}/${reportSha256.slice(0, 16)}`,
+                fileName: `issued_${purpose.toLowerCase()}_${reportSha256.slice(0, 12)}.json`,
+                isLocked: true,
+                status: 'ISSUED',
+                projectId,
+                uploadedById: actor.userId,
+                parsedData: {
+                  ...reportPayload,
+                  templateDefinitionId,
+                  templateVersionNumber: pinnedVersion,
+                  templateApprovalId: pinnedApprovalId,
+                  reportSha256,
+                  issuedById: actor.userId,
+                  issuedByRole: shareAuth.effectiveRole,
+                  issuedAt: new Date().toISOString(),
+                } as unknown as Prisma.InputJsonValue,
+              },
+              select: { id: true, templateName: true, isLocked: true, status: true, createdAt: true, parsedData: true },
+            });
+          })
+      );
+
+      return NextResponse.json({ issued }, { status: 201, headers: NO_CACHE });
+    }
+
     if (action === 'SAVE_LAYOUT' || action === 'DUPLICATE_LAYOUT') {
       const layoutName = String(body.layoutName ?? '').trim().slice(0, 120);
       if (layoutName.length < 2) {
         return NextResponse.json({ error: 'LAYOUT_NAME_REQUIRED' }, { status: 400, headers: NO_CACHE });
       }
-      if (body.sharingScope !== undefined && body.sharingScope !== 'PRIVATE' && body.sharingScope !== 'PROJECT_SHARED') {
+      if (
+        body.sharingScope !== undefined &&
+        body.sharingScope !== 'PRIVATE' &&
+        body.sharingScope !== 'PROJECT_SHARED' &&
+        body.sharingScope !== 'COMPANY_SHARED'
+      ) {
         return NextResponse.json({ error: 'LAYOUT_INVALID_SHARING_SCOPE' }, { status: 400, headers: NO_CACHE });
       }
-      const sharingScope: 'PRIVATE' | 'PROJECT_SHARED' =
-        body.sharingScope === 'PROJECT_SHARED' ? 'PROJECT_SHARED' : 'PRIVATE';
+      const sharingScope: 'PRIVATE' | 'PROJECT_SHARED' | 'COMPANY_SHARED' =
+        body.sharingScope === 'COMPANY_SHARED'
+          ? 'COMPANY_SHARED'
+          : body.sharingScope === 'PROJECT_SHARED'
+            ? 'PROJECT_SHARED'
+            : 'PRIVATE';
+
+      if (sharingScope === 'COMPANY_SHARED') {
+        if (!ctx.featureFlags.companyWideTemplatesEnabled) {
+          return NextResponse.json({ error: 'COMPANY_TEMPLATES_DISABLED_BY_FEATURE_FLAG' }, { status: 403, headers: NO_CACHE });
+        }
+        const existingGroupId =
+          action === 'SAVE_LAYOUT' && typeof body.layoutGroupId === 'string' && body.layoutGroupId.trim()
+            ? body.layoutGroupId.trim()
+            : null;
+        if (existingGroupId && !VALID_LAYOUT_ID_RE.test(existingGroupId)) {
+          return NextResponse.json({ error: 'LAYOUT_INVALID_GROUP_ID' }, { status: 400, headers: NO_CACHE });
+        }
+        const savedCompany = await withUboqRlsContext(
+          { projectId, userId: actor.userId, sessionVersion: actor.sessionVersion },
+          async () =>
+            prisma.$transaction(async (tx) => {
+              await applyProjectRlsSessionVars(tx, {
+                projectId,
+                userId: actor.userId,
+                sessionVersion: actor.sessionVersion,
+              });
+              const shareAuth = await resolveSharedLayoutEditAuthority(tx, actor, projectId);
+              if (!shareAuth.canManageCompanyTemplates) {
+                throw new MasterReportRouteError('COMPANY_TEMPLATE_FORBIDDEN', 403);
+              }
+
+              const layoutGroupId = existingGroupId || `cmrl_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`;
+              let nextVersion = 1;
+              if (existingGroupId && typeof tx.documentTemplate?.findMany === 'function') {
+                const prior = await tx.documentTemplate.findMany({
+                  where: { projectId: null, templateType: COMPANY_TEMPLATE_TYPE, fileUrl: `uboq://company-template/${existingGroupId}` },
+                  select: { parsedData: true },
+                });
+                if (prior.length === 0) {
+                  throw new MasterReportRouteError('LAYOUT_GROUP_NOT_FOUND', 404);
+                }
+                const maxVer = prior.reduce((m, r) => {
+                  const v = Number(((r.parsedData as Record<string, unknown>) ?? {}).versionNumber ?? 1);
+                  return Number.isFinite(v) ? Math.max(m, v) : m;
+                }, 0);
+                nextVersion = maxVer + 1;
+              }
+
+              const defHash = crypto.createHash('sha256').update(JSON.stringify({ layoutName, config }), 'utf8').digest('hex');
+              const row = await tx.documentTemplate.create({
+                data: {
+                  templateName: layoutName,
+                  templateType: COMPANY_TEMPLATE_TYPE,
+                  fileUrl: `uboq://company-template/${layoutGroupId}`,
+                  fileName: `${layoutGroupId}_v${nextVersion}.json`,
+                  isLocked: false,
+                  status: 'ACTIVE',
+                  projectId: null,
+                  uploadedById: actor.userId,
+                  parsedData: {
+                    layoutGroupId,
+                    versionNumber: nextVersion,
+                    definitionHash: defHash,
+                    sharingScope: 'COMPANY_SHARED',
+                    config,
+                  } as unknown as Prisma.InputJsonValue,
+                },
+                select: { id: true, templateName: true, createdAt: true },
+              });
+              return {
+                id: row.id,
+                layoutGroupId,
+                versionNumber: nextVersion,
+                templateName: row.templateName,
+                sharingScope: 'COMPANY_SHARED',
+                createdAt: row.createdAt,
+              };
+            })
+        );
+        return NextResponse.json({ saved: savedCompany }, { status: 201, headers: NO_CACHE });
+      }
       const existingGroupId =
         action === 'SAVE_LAYOUT' && typeof body.layoutGroupId === 'string' && body.layoutGroupId.trim()
           ? body.layoutGroupId.trim()

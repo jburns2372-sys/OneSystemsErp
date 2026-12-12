@@ -40,6 +40,7 @@ import { buildMultiStreamCashFlowSchedule, type CashFlowInputBucket } from '../.
 import { computeAgencyEstimateBreakdown, STANDARD_TAX_PROFILES } from '../../src/lib/uboq/tax-engine';
 import {
   buildMasterBoqDatasetFromSource,
+  exportMasterReportToPdfBuffer,
   exportMasterReportToXlsxBuffer,
   MASTER_REPORT_PRESETS,
   projectMasterBoqReport,
@@ -48,6 +49,8 @@ import {
   sanitizeColumnWidths,
   sanitizeFrozenColumns,
 } from '../../src/lib/uboq/master-report-builder';
+import { getUboqFeatureFlags } from '../../src/lib/uboq/feature-flags';
+import JSZip from 'jszip';
 
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -780,15 +783,23 @@ async function runSection6ReportBuilderHardening() {
   const frozen = sanitizeFrozenColumns(['itemCode', 'description', 'unit', 'quantity', 'finalLineAmount', 'extra6']);
   assert.equal(frozen.length, 5, 'Frozen columns capped at 5');
 
-  // 3. Projection with UNIT COST (DIRECT+INDIRECT), multi-column freezing, widths & safe calc columns
+  // 3. Projection with UNIT COST (DIRECT+INDIRECT), NONCONSECUTIVE column freezing parity, widths & safe calc columns
   const report = projectMasterBoqReport(dataset, {
     ...MASTER_REPORT_PRESETS.BOQ_SUMMARY,
     selectedColumns: ['itemCode', 'description', 'unit', 'quantity', 'effectiveAwardedUnitRate', 'finalLineAmount', 'calc:unit_margin', 'calc:zero_safe_div'],
     headingAliases: { effectiveAwardedUnitRate: 'UNIT COST (DIRECT+INDIRECT)' },
-    frozenColumns: ['itemCode', 'description', 'unit'],
+    // Intentionally pick NONCONSECUTIVE columns (col 1 itemCode + col 6 finalLineAmount)
+    frozenColumns: ['itemCode', 'finalLineAmount'],
     columnWidths: { itemCode: 140, description: 360 },
     calculatedColumns: sanitizedCalcs,
   });
+  // Verify deterministic UI <-> Excel contiguous left-pane ordering for nonconsecutive pinned columns
+  assert.equal(report.columns[0].key, 'itemCode', 'First pinned col must anchor to col 0');
+  assert.equal(report.columns[1].key, 'finalLineAmount', 'Nonconsecutive pinned col finalLineAmount must anchor contiguously to col 1');
+  assert.equal(report.columns[0].frozen, true);
+  assert.equal(report.columns[1].frozen, true);
+  assert.equal(report.columns[2].frozen, false);
+
   const payRow1 = report.rows.find((r) => r.values.itemCode === 'A.1')!;
   const payRow2 = report.rows.find((r) => r.values.itemCode === 'A.2')!;
   assert.equal(report.columns.find((c) => c.key === 'effectiveAwardedUnitRate')?.heading, 'UNIT COST (DIRECT+INDIRECT)');
@@ -797,7 +808,7 @@ async function runSection6ReportBuilderHardening() {
   assert.equal(payRow1.values['calc:zero_safe_div'], 250000);
   assert.equal(payRow2.values['calc:zero_safe_div'], null, 'DIV_SAFE must return null on zero denominator (never Infinity/NaN)');
 
-  // 4. Actual ExcelJS XLSX export carries frozen panes (xSplit=3) & custom column widths
+  // 4. Actual ExcelJS XLSX export carries exact xSplit=2 matching BOTH nonconsecutive pinned columns + custom widths
   const xlsxBuf = await exportMasterReportToXlsxBuffer(dataset, report);
   const wbOut = new ExcelJS.Workbook();
   await wbOut.xlsx.load(xlsxBuf as unknown as ArrayBuffer);
@@ -805,9 +816,50 @@ async function runSection6ReportBuilderHardening() {
   assert.ok(wsOut.views && wsOut.views.length > 0, 'XLSX must contain frozen view metadata');
   const firstView = wsOut.views[0] as { state?: string; xSplit?: number; ySplit?: number };
   assert.equal(firstView.state, 'frozen');
-  assert.equal(firstView.xSplit, 3, 'Leading 3 frozen columns must export as xSplit=3');
+  assert.equal(firstView.xSplit, 2, 'Nonconsecutive pinned columns (itemCode + finalLineAmount) must export contiguously with xSplit=2');
   assert.ok((firstView.ySplit ?? 0) >= 1, 'Header row must also be frozen in ySplit');
-  assert.ok((wsOut.getColumn(2).width ?? 0) >= 40, 'Custom 360px description column width must apply to XLSX column width');
+  // Description is now at column index 3 (1-based) after the 2 pinned columns
+  assert.ok((wsOut.getColumn(3).width ?? 0) >= 40, 'Custom 360px description column width must apply to XLSX column width');
+
+  // 4b. Real binary PDF export verification (valid %PDF-1.4 binary with issued snapshot metadata & exact total)
+  const pdfOut = exportMasterReportToPdfBuffer(dataset, report, {
+    issuedSnapshotId: 'snap-issued-001',
+    reportSha256: 'a'.repeat(64),
+  });
+  const pdfStr = pdfOut.toString('utf8');
+  assert.ok(pdfStr.startsWith('%PDF-1.4'), 'PDF export must emit valid %PDF-1.4 header');
+  assert.ok(pdfStr.includes('ISSUED IMMUTABLE SNAPSHOT: snap-issued-001'), 'PDF must embed issued snapshot ID');
+  assert.ok(pdfStr.includes('650,000.00'), 'PDF must embed exact verified recalculated total');
+  assert.ok(pdfStr.includes('Page 1 of 1'), 'PDF must embed pagination footer');
+
+  // 4c. Runtime feature flags verification (Item 7)
+  const defaultFlags = getUboqFeatureFlags({});
+  assert.equal(defaultFlags.strictStatutoryFailClosed, true);
+  assert.equal(defaultFlags.binaryPdfExportEnabled, true);
+  const toggledFlags = getUboqFeatureFlags({ UBOQ_ENABLE_PDF_EXPORT: 'false', UBOQ_ENABLE_COMPANY_TEMPLATES: '0' });
+  assert.equal(toggledFlags.binaryPdfExportEnabled, false);
+  assert.equal(toggledFlags.companyWideTemplatesEnabled, false);
+
+  // 4d. Multi-format extraction accuracy: genuine OOXML .docx Word table extraction (Item 2)
+  const docxZip = new JSZip();
+  docxZip.file(
+    '[Content_Types].xml',
+    '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+  );
+  docxZip.file(
+    'word/document.xml',
+    `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>
+      <w:tr><w:tc><w:p><w:r><w:t>Item Code</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Description</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Unit</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Quantity</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Unit Rate</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Amount</w:t></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>WD-01</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Fire Alarm Control Panel</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>set</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>125000</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>125000</w:t></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>WD-02</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Smoke Detector Addressable</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>pc</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>50</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>2400</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>120000</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl></w:body></w:document>`
+  );
+  const docxBuf = await docxZip.generateAsync({ type: 'nodebuffer' });
+  const docxRes = await extractUniversalDocumentPackage('Fixture_FireAlarm_BOQ.docx', docxBuf);
+  assert.equal(docxRes.blockingErrors.length, 0);
+  assert.equal(docxRes.candidates.length, 2, 'DOCX Word table must extract exact 2 fire-alarm BOQ lines');
+  const docxSum = docxRes.candidates.reduce((s, c) => s + Number(c.mappedFields.contract_line_amount ?? 0), 0);
+  assert.equal(docxSum, 245000, 'DOCX extracted line totals must reconcile to exact PHP 245,000');
 
   // 5. Role-based internal cost/margin masking (FIN-03)
   const maskedDataset = redactMasterDatasetForRole(dataset, true);

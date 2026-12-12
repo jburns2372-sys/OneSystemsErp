@@ -711,6 +711,16 @@ export function projectMasterBoqReport(
     }
   }
 
+  // Anchor all pinned/frozen columns contiguously at the left edge (preserving relative order within
+  // pinned and unpinned groups) so browser sticky panes and OOXML Excel xSplit freeze panes match 1:1,
+  // even when the user pins nonconsecutive columns (e.g., itemCode + finalLineAmount).
+  const orderedColumns: ProjectedMasterReportColumn[] = [
+    ...columns.filter((c) => c.frozen),
+    ...columns.filter((c) => !c.frozen),
+  ];
+  columns.length = 0;
+  columns.push(...orderedColumns);
+
   const progressByCell = new Map<string, VerifiedProgressInputRow>();
   const progressByCode = new Map<string, VerifiedProgressInputRow>();
   for (const pr of verifiedProgress ?? []) {
@@ -1122,6 +1132,198 @@ export async function exportMasterReportToXlsxBuffer(
 
   const arrayBuf = await wb.xlsx.writeBuffer();
   return Buffer.from(arrayBuf);
+}
+
+function pdfEscapeText(input: string): string {
+  return String(input ?? '')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+}
+
+function formatPdfCell(val: string | number | null | undefined, fmt: MasterColumnFormat): string {
+  if (val === null || val === undefined || val === '') return '';
+  if (typeof val === 'number') {
+    if (fmt === 'percent') return `${(val * 100).toFixed(2)}%`;
+    if (fmt === 'currency') {
+      return val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    return val.toLocaleString('en-US', { maximumFractionDigits: 4 });
+  }
+  return String(val);
+}
+
+/**
+ * Generates a real, multi-page binary PDF 1.4 document (Landscape A4: 842 x 595 pt)
+ * from a verified ProjectedMasterReport without requiring external browser/paid PDF services.
+ * Preserves exact contractual totals, source provenance, and issued/working-copy status.
+ */
+export function exportMasterReportToPdfBuffer(
+  dataset: MasterBoqDataset,
+  report: ProjectedMasterReport,
+  options?: { readonly issuedSnapshotId?: string | null; readonly reportSha256?: string | null }
+): Buffer {
+  const pageWidth = 842;
+  const pageHeight = 595;
+  const marginX = 28;
+  const contentWidth = pageWidth - marginX * 2;
+  const cols = report.columns;
+
+  const rawWeights = cols.map((c) => c.widthPx ?? (c.key === 'description' ? 260 : c.format === 'currency' ? 115 : 90));
+  const totalWeight = rawWeights.reduce((a, b) => a + b, 0) || 1;
+  const colWidths = rawWeights.map((w) => (w / totalWeight) * contentWidth);
+  const colXs: number[] = [];
+  let cursorX = marginX;
+  for (const w of colWidths) {
+    colXs.push(cursorX);
+    cursorX += w;
+  }
+
+  const truncateForWidth = (text: string, widthPt: number, charWidth = 4.6) => {
+    const maxChars = Math.max(4, Math.floor((widthPt - 6) / charWidth));
+    if (text.length <= maxChars) return text;
+    return `${text.slice(0, Math.max(1, maxChars - 3))}...`;
+  };
+
+  const rowsPerPage = 24;
+  const totalRowChunks = Math.max(1, Math.ceil(report.rows.length / rowsPerPage));
+  const pageStreams: string[] = [];
+
+  for (let pIdx = 0; pIdx < totalRowChunks; pIdx++) {
+    const chunk = report.rows.slice(pIdx * rowsPerPage, (pIdx + 1) * rowsPerPage);
+    const ops: string[] = [];
+
+    // Header Block
+    ops.push('BT');
+    ops.push('/F2 12 Tf');
+    ops.push(`1 0 0 1 ${marginX} ${pageHeight - 30} Tm (${pdfEscapeText(report.reportTitle)}) Tj`);
+    ops.push('/F1 8 Tf');
+    const meta1 = `Project: ${dataset.projectName}${dataset.contractNumber ? ` | Contract: ${dataset.contractNumber}` : ''}${dataset.clientName ? ` | Client: ${dataset.clientName}` : ''}`;
+    ops.push(`1 0 0 1 ${marginX} ${pageHeight - 44} Tm (${pdfEscapeText(meta1.slice(0, 140))}) Tj`);
+    const statusBanner = options?.issuedSnapshotId
+      ? `ISSUED IMMUTABLE SNAPSHOT: ${options.issuedSnapshotId} | Report SHA-256: ${(options.reportSha256 ?? '').slice(0, 16)}`
+      : report.isWorkingCopyOnly
+        ? 'WORKING COPY ONLY — Non-certifying draft export derived from immutable Awarded BOQ source.'
+        : 'READ-ONLY MASTER BOQ REPORT — Derived from immutable Awarded BOQ source.';
+    ops.push(`1 0 0 1 ${marginX} ${pageHeight - 56} Tm (${pdfEscapeText(statusBanner)}) Tj`);
+    const meta2 = `Source: ${dataset.sourceFileName} (SHA-256: ${dataset.sourceSha256Hash.slice(0, 16)}) | Pay Items: ${report.totals.payItemCount} | Recalculated BOQ Total: PHP ${formatPdfCell(report.totals.contractTotal, 'currency')}`;
+    ops.push(`1 0 0 1 ${marginX} ${pageHeight - 68} Tm (${pdfEscapeText(meta2)}) Tj`);
+    if (report.officialContractDisclosure) {
+      ops.push(`1 0 0 1 ${marginX} ${pageHeight - 80} Tm (${pdfEscapeText(report.officialContractDisclosure.slice(0, 145))}) Tj`);
+    }
+    ops.push('ET');
+
+    // Table Header Bar
+    const tableTopY = pageHeight - 96;
+    ops.push('0.12 0.16 0.24 rg');
+    ops.push(`${marginX} ${tableTopY - 16} ${contentWidth} 18 re f`);
+    ops.push('1 1 1 rg');
+    ops.push('BT /F2 7.5 Tf');
+    cols.forEach((c, cIdx) => {
+      const label = truncateForWidth(c.frozen ? `[PIN] ${c.heading}` : c.heading, colWidths[cIdx], 4.8);
+      ops.push(`1 0 0 1 ${(colXs[cIdx] + 3).toFixed(1)} ${tableTopY - 10} Tm (${pdfEscapeText(label)}) Tj`);
+    });
+    ops.push('ET');
+
+    // Data Rows
+    let y = tableTopY - 32;
+    chunk.forEach((row, rIdx) => {
+      const isHeading = row.classification === 'HEADING' || row.classification === 'SUBHEADING';
+      if (isHeading) {
+        ops.push('0.91 0.94 0.98 rg');
+        ops.push(`${marginX} ${y - 4} ${contentWidth} 16 re f`);
+      } else if (rIdx % 2 === 1) {
+        ops.push('0.97 0.98 0.99 rg');
+        ops.push(`${marginX} ${y - 4} ${contentWidth} 16 re f`);
+      }
+      ops.push('0.1 0.12 0.16 rg');
+      ops.push(`BT ${isHeading ? '/F2' : '/F1'} 7.2 Tf`);
+      cols.forEach((c, cIdx) => {
+        const rawText = formatPdfCell(row.values[c.key], c.format);
+        const text = truncateForWidth(rawText, colWidths[cIdx], 4.3);
+        ops.push(`1 0 0 1 ${(colXs[cIdx] + 3).toFixed(1)} ${y} Tm (${pdfEscapeText(text)}) Tj`);
+      });
+      ops.push('ET');
+      y -= 16;
+    });
+
+    // Totals Row on final page
+    if (pIdx === totalRowChunks - 1) {
+      ops.push('0.88 0.92 0.96 rg');
+      ops.push(`${marginX} ${y - 5} ${contentWidth} 18 re f`);
+      ops.push('0 0 0 rg');
+      ops.push('BT /F2 7.8 Tf');
+      cols.forEach((c, cIdx) => {
+        let totalText = '';
+        if (cIdx === 0) totalText = 'TOTAL';
+        else if (c.key === 'finalLineAmount') totalText = formatPdfCell(report.totals.contractTotal, 'currency');
+        else if (c.key === 'weightedPct') totalText = formatPdfCell(report.totals.weightedPctSum, 'percent');
+        else if (c.key === 'currentPeriodAmt' || c.key === 'thisPeriodAmt')
+          totalText = formatPdfCell(report.totals.currentPeriodTotal, 'currency');
+        else if (c.key === 'previousAccomplishmentAmt')
+          totalText = formatPdfCell(report.totals.previousAccomplishmentTotal, 'currency');
+        else if (c.key === 'cumulativeAccomplishmentAmt')
+          totalText = formatPdfCell(report.totals.cumulativeAccomplishmentTotal, 'currency');
+        else if (c.key === 'percentCompleted')
+          totalText = formatPdfCell(report.totals.overallPercentCompleted, 'percent');
+        if (totalText) {
+          ops.push(`1 0 0 1 ${(colXs[cIdx] + 3).toFixed(1)} ${y} Tm (${pdfEscapeText(truncateForWidth(totalText, colWidths[cIdx], 4.6))}) Tj`);
+        }
+      });
+      ops.push('ET');
+    }
+
+    // Page Footer
+    ops.push('0.35 0.4 0.48 rg');
+    ops.push('BT /F1 7.5 Tf');
+    ops.push(
+      `1 0 0 1 ${marginX} 20 Tm (${pdfEscapeText(`OneSystemsERP Master BOQ Report | Page ${pIdx + 1} of ${totalRowChunks}`)}) Tj`
+    );
+    ops.push('ET');
+
+    pageStreams.push(ops.join('\n'));
+  }
+
+  // Assemble valid PDF 1.4 object table
+  const objects: string[] = [];
+  // Obj 1: Catalog, Obj 2: Pages, Obj 3: Helvetica, Obj 4: Helvetica-Bold
+  const pageObjNums: number[] = [];
+  const baseObjNum = 5;
+  for (let i = 0; i < pageStreams.length; i++) {
+    pageObjNums.push(baseObjNum + i * 2);
+  }
+  objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  objects.push(
+    `2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageObjNums.length} >>\nendobj\n`
+  );
+  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+  objects.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n');
+
+  pageStreams.forEach((stream, i) => {
+    const pageNumObj = baseObjNum + i * 2;
+    const contentNumObj = pageNumObj + 1;
+    objects.push(
+      `${pageNumObj} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentNumObj} 0 R >>\nendobj\n`
+    );
+    objects.push(
+      `${contentNumObj} 0 obj\n<< /Length ${Buffer.byteLength(stream, 'utf8')} >>\nstream\n${stream}\nendstream\nendobj\n`
+    );
+  });
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += obj;
+  }
+  const xrefStart = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf8');
 }
 
 /**
