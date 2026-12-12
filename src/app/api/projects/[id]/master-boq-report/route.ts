@@ -222,7 +222,12 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
             : {},
       }));
 
-      return { project, dataset, candidates, savedLayouts, inputMapping };
+      const shareAuth = await resolveSharedLayoutEditAuthority(prisma, actor, projectId).catch(() => ({
+        effectiveRole: actor.role,
+        canShareProject: false,
+      }));
+
+      return { project, dataset, candidates, savedLayouts, inputMapping, capabilities: shareAuth };
     }
   );
 }
@@ -242,6 +247,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
         savedLayouts: ctx.savedLayouts,
         inputMapping: ctx.inputMapping,
         presets: MASTER_REPORT_PRESETS,
+        capabilities: ctx.capabilities,
       },
       { headers: NO_CACHE }
     );

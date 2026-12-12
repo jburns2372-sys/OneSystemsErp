@@ -1,7 +1,6 @@
 // @ts-nocheck
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient();
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 const router = Router();
 const EXEC_GUEST_ROLES = new Set(['GUEST USER', 'GUEST_USER']);
@@ -146,19 +145,24 @@ router.post('/getCompanyOverview', async (req, res) => {
     const { user, effectiveRole, isRealSystemAdmin } = await _getAccessDetails(req);
     const isSuperAdmin = isRealSystemAdmin && (effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'SYSTEM_ADMIN');
 
-    // Fetch all active/ongoing projects or the specific selected project
-    const projectFilter: any = { status: { in: ['ACTIVE', 'ONGOING', 'STARTED'] } };
+    // Fetch all active/ongoing/planning projects or the specific selected project
+    const projectFilter: any = { status: { in: ['ACTIVE', 'ONGOING', 'STARTED', 'PLANNING'] } };
     if (projectId && projectId !== 'ALL') {
       projectFilter.id = projectId;
     }
     
     if (!isSuperAdmin) {
-      projectFilter.userAssignments = {
-        some: {
-          userId: user.id,
-          assignmentStatus: 'active'
+      projectFilter.OR = [
+        { managerId: user.id },
+        {
+          userAssignments: {
+            some: {
+              userId: user.id,
+              assignmentStatus: { in: ['active', 'ACTIVE'] }
+            }
+          }
         }
-      };
+      ];
     }
 
     const activeProjects = await prisma.project.findMany({
@@ -171,8 +175,15 @@ router.post('/getCompanyOverview', async (req, res) => {
           select: { netVariationAmount: true }
         },
         billings: {
-          where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } },
-          select: { currentBillingAmount: true, payments: { select: { amountPaid: true } } }
+          where: { status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] } },
+          select: {
+            currentBillingAmount: true,
+            deductions: { select: { netAmountDue: true }, take: 1 },
+            payments: {
+              where: { paymentStatus: { in: ['PAID', 'CLEARED'] } },
+              select: { amountPaid: true }
+            }
+          }
         },
         expenses: {
           where: { status: 'APPROVED' },
@@ -225,12 +236,13 @@ router.post('/getCompanyOverview', async (req, res) => {
       const projectVOs = p.variationOrders.reduce((sum, vo) => sum + (vo.netVariationAmount || 0), 0);
       totalApprovedVOs += projectVOs;
 
-      // Billings & Collections
+      // Billings & Collections (approved / partially paid / paid billings only)
       p.billings.forEach(b => {
         totalBilledAmount += b.currentBillingAmount;
         const collected = b.payments.reduce((sum, pmt) => sum + pmt.amountPaid, 0);
+        const netDue = b.deductions?.[0]?.netAmountDue ?? b.currentBillingAmount;
         totalCollectedAmount += collected;
-        totalOutstandingReceivables += (b.currentBillingAmount - collected);
+        totalOutstandingReceivables += Math.max(0, netDue - collected);
       });
 
       // Costs
@@ -304,12 +316,17 @@ router.post('/getProjectPortfolio', async (req, res) => {
 
     const projects = await prisma.project.findMany({
       where: isSuperAdmin ? undefined : {
-        userAssignments: {
-          some: {
-            userId: user.id,
-            assignmentStatus: 'active'
+        OR: [
+          { managerId: user.id },
+          {
+            userAssignments: {
+              some: {
+                userId: user.id,
+                assignmentStatus: { in: ['active', 'ACTIVE'] }
+              }
+            }
           }
-        }
+        ]
       },
       orderBy: { contractAmount: 'desc' },
       select: {
@@ -328,7 +345,7 @@ router.post('/getProjectPortfolio', async (req, res) => {
           select: { netVariationAmount: true }
         },
         billings: {
-          where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } },
+          where: { status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] } },
           select: { currentBillingAmount: true, payments: { select: { amountPaid: true } } }
         },
         consolidatedBoqItems: {

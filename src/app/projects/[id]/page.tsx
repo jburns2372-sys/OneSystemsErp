@@ -584,7 +584,7 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'reports' && (
-        <ProjectReportsTab projectId={project.id} />
+        await withUboqRlsContext(rlsCtx, () => ProjectReportsTab({ projectId: project.id, actorId: actor.userId }))
       )}
 
       {tab === 'audit-trail' && (

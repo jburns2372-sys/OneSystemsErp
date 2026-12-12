@@ -57,7 +57,12 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
   const [activeLayoutGroupId, setActiveLayoutGroupId] = useState<string | null>(null);
   const [activeLayoutId, setActiveLayoutId] = useState<string | null>(null);
   const [layoutName, setLayoutName] = useState('');
-  const [sharingScope, setSharingScope] = useState<'PRIVATE' | 'PROJECT_SHARED'>('PROJECT_SHARED');
+  const [sharingScope, setSharingScope] = useState<'PRIVATE' | 'PROJECT_SHARED'>('PRIVATE');
+  const [canShareProject, setCanShareProject] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortCol, setSortCol] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [freezeFirstCol, setFreezeFirstCol] = useState(true);
   const [page, setPage] = useState(1);
 
   // Optional Input Mapping preview state (Phase D)
@@ -82,6 +87,9 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
       setDataset(json.masterSource ?? null);
       setSavedLayouts(Array.isArray(json.savedLayouts) ? json.savedLayouts : []);
       setInputMapping(Array.isArray(json.inputMapping) ? json.inputMapping : []);
+      const allowShare = Boolean(json.capabilities?.canShareProject);
+      setCanShareProject(allowShare);
+      setSharingScope(allowShare ? 'PROJECT_SHARED' : 'PRIVATE');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load Master BOQ Report Builder.');
     } finally {
@@ -98,14 +106,85 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
     return projectMasterBoqReport(dataset, config);
   }, [dataset, config]);
 
+  const filteredAndSortedRows = useMemo(() => {
+    if (!projected) return [];
+    const q = searchQuery.trim().toLowerCase();
+    const base = q
+      ? projected.rows.filter((r) =>
+          projected.columns.some((c) => {
+            const val = r.values[c.key];
+            return val !== null && val !== undefined && String(val).toLowerCase().includes(q);
+          })
+        )
+      : projected.rows;
+
+    if (!sortCol) return base;
+    return [...base].sort((a, b) => {
+      const av = a.values[sortCol];
+      const bv = b.values[sortCol];
+      if (av === bv) return 0;
+      if (av === null || av === undefined || av === '') return 1;
+      if (bv === null || bv === undefined || bv === '') return -1;
+      const cmp =
+        typeof av === 'number' && typeof bv === 'number'
+          ? av - bv
+          : String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' });
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [projected, searchQuery, sortCol, sortDir]);
+
   const pageSize = 50;
-  const totalPages = projected ? Math.max(1, Math.ceil(projected.rows.length / pageSize)) : 1;
+  const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const visibleRows = useMemo(() => {
-    if (!projected) return [];
     const start = (safePage - 1) * pageSize;
-    return projected.rows.slice(start, start + pageSize);
-  }, [projected, safePage]);
+    return filteredAndSortedRows.slice(start, start + pageSize);
+  }, [filteredAndSortedRows, safePage]);
+
+  function toggleSort(colKey: string) {
+    if (sortCol !== colKey) {
+      setSortCol(colKey);
+      setSortDir('asc');
+    } else if (sortDir === 'asc') {
+      setSortDir('desc');
+    } else {
+      setSortCol(null);
+      setSortDir('asc');
+    }
+    setPage(1);
+  }
+
+  function restoreOriginalPresentation() {
+    setConfig({
+      ...MASTER_REPORT_PRESETS.BOQ_SUMMARY,
+      selectedColumns: ['itemCode', 'description', 'unit', 'quantity', 'effectiveAwardedUnitRate', 'finalLineAmount'],
+      headingAliases: {},
+      selectedSections: [],
+      includeHeadings: true,
+      includeNotes: true,
+      includeSubtotals: true,
+    });
+    setActiveLayoutGroupId(null);
+    setActiveLayoutId(null);
+    setSearchQuery('');
+    setSortCol(null);
+    setPage(1);
+    setNotice('Restored original uploaded BOQ presentation (underlying contractual source untouched).');
+  }
+
+  function applyDirectIndirectUnitCostHeading() {
+    setConfig((prev) => ({
+      ...prev,
+      selectedColumns: prev.selectedColumns.includes('effectiveAwardedUnitRate')
+        ? prev.selectedColumns
+        : [...prev.selectedColumns, 'effectiveAwardedUnitRate'],
+      headingAliases: {
+        ...prev.headingAliases,
+        effectiveAwardedUnitRate: 'UNIT COST (DIRECT+INDIRECT)',
+      },
+    }));
+    setNotice('Applied heading "UNIT COST (DIRECT+INDIRECT)" backed by authoritative Final Line Amount ÷ Quantity (no double counting).');
+  }
 
   function selectPurpose(purpose: MasterReportPurpose) {
     setConfig({ ...MASTER_REPORT_PRESETS[purpose] });
@@ -270,6 +349,20 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button
             type="button"
+            onClick={applyDirectIndirectUnitCostHeading}
+            style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(56,189,248,0.4)', background: 'rgba(15,23,42,0.85)', color: '#7dd3fc', fontWeight: 600, fontSize: '0.78rem', cursor: 'pointer' }}
+          >
+            Use &ldquo;UNIT COST (DIRECT+INDIRECT)&rdquo;
+          </button>
+          <button
+            type="button"
+            onClick={restoreOriginalPresentation}
+            style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(148,163,184,0.35)', background: 'rgba(15,23,42,0.85)', color: '#cbd5e1', fontWeight: 600, fontSize: '0.78rem', cursor: 'pointer' }}
+          >
+            Restore Original BOQ View
+          </button>
+          <button
+            type="button"
             disabled={busy}
             onClick={handleExportXlsx}
             style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#10b981', color: '#022c22', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
@@ -399,6 +492,17 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
           <input type="checkbox" checked={config.showSignatureBlock} onChange={(e) => setConfig((p) => ({ ...p, showSignatureBlock: e.target.checked }))} /> Signature Block
         </label>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+          <input type="checkbox" checked={freezeFirstCol} onChange={(e) => setFreezeFirstCol(e.target.checked)} /> Freeze 1st Column
+        </label>
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+          placeholder="Search item code, description, unit…"
+          aria-label="Search BOQ rows"
+          style={{ padding: '6px 9px', borderRadius: '6px', border: '1px solid rgba(56,189,248,0.35)', background: '#0f172a', color: '#f8fafc', minWidth: '210px' }}
+        />
       </div>
 
       {/* Section Filter Chips */}
@@ -449,8 +553,8 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
           aria-label="Layout sharing scope"
           style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid rgba(148,163,184,0.3)', background: '#0f172a', color: '#f8fafc', fontSize: '0.8rem' }}
         >
-          <option value="PROJECT_SHARED">Project Shared</option>
-          <option value="PRIVATE">Private</option>
+          {canShareProject && <option value="PROJECT_SHARED">Project Shared</option>}
+          <option value="PRIVATE">Private (Personal)</option>
         </select>
         <button type="button" disabled={busy} onClick={() => handleSaveLayout('SAVE_LAYOUT')} style={{ padding: '6px 12px', borderRadius: '6px', border: 'none', background: '#0284c7', color: '#fff', fontWeight: 600, fontSize: '0.79rem', cursor: 'pointer' }}>
           {activeLayoutGroupId ? 'Save New Version' : 'Save Layout'}
@@ -496,20 +600,29 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
       <div style={{ overflowX: 'auto', maxHeight: '460px', overflowY: 'auto', borderRadius: '8px', border: '1px solid rgba(148,163,184,0.22)' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.79rem', color: '#e2e8f0' }}>
           <thead>
-            <tr style={{ background: '#020617', position: 'sticky', top: 0, zIndex: 1 }}>
-              {projected.columns.map((c) => (
-                <th
-                  key={c.key}
-                  style={{
-                    padding: '8px 9px',
-                    textAlign: c.format === 'currency' || c.format === 'number' || c.format === 'percent' ? 'right' : 'left',
-                    borderBottom: '1px solid rgba(148,163,184,0.28)',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {c.heading}
-                </th>
-              ))}
+            <tr style={{ background: '#020617', position: 'sticky', top: 0, zIndex: 2 }}>
+              {projected.columns.map((c, colIdx) => {
+                const isFrozen = freezeFirstCol && colIdx === 0;
+                const isSorted = sortCol === c.key;
+                return (
+                  <th
+                    key={c.key}
+                    onClick={() => toggleSort(c.key)}
+                    title="Click to sort column"
+                    style={{
+                      padding: '8px 9px',
+                      textAlign: c.format === 'currency' || c.format === 'number' || c.format === 'percent' ? 'right' : 'left',
+                      borderBottom: '1px solid rgba(148,163,184,0.28)',
+                      whiteSpace: 'nowrap',
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                      ...(isFrozen ? { position: 'sticky', left: 0, zIndex: 3, background: '#020617', borderRight: '1px solid rgba(148,163,184,0.25)' } : {}),
+                    }}
+                  >
+                    {c.heading}{isSorted ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -517,18 +630,22 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
               const isHeading = row.classification === 'HEADING' || row.classification === 'SUBHEADING';
               return (
                 <tr key={row.id} style={{ borderTop: '1px solid rgba(148,163,184,0.12)', background: isHeading ? 'rgba(30,41,59,0.55)' : 'transparent', fontWeight: isHeading ? 700 : 400 }}>
-                  {projected.columns.map((c) => (
-                    <td
-                      key={c.key}
-                      style={{
-                        padding: '7px 9px',
-                        textAlign: c.format === 'currency' || c.format === 'number' || c.format === 'percent' ? 'right' : 'left',
-                        whiteSpace: c.key === 'description' ? 'normal' : 'nowrap',
-                      }}
-                    >
-                      {formatCellValue(row.values[c.key], c.format)}
-                    </td>
-                  ))}
+                  {projected.columns.map((c, colIdx) => {
+                    const isFrozen = freezeFirstCol && colIdx === 0;
+                    return (
+                      <td
+                        key={c.key}
+                        style={{
+                          padding: '7px 9px',
+                          textAlign: c.format === 'currency' || c.format === 'number' || c.format === 'percent' ? 'right' : 'left',
+                          whiteSpace: c.key === 'description' ? 'normal' : 'nowrap',
+                          ...(isFrozen ? { position: 'sticky', left: 0, zIndex: 1, background: isHeading ? '#1e293b' : '#0f172a', borderRight: '1px solid rgba(148,163,184,0.18)' } : {}),
+                        }}
+                      >
+                        {formatCellValue(row.values[c.key], c.format)}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
             })}
@@ -557,7 +674,7 @@ export default function MasterBoqReportBuilderClient({ projectId }: { projectId:
 
       {totalPages > 1 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', fontSize: '0.78rem', color: '#94a3b8' }}>
-          <span>Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, projected.rows.length)} of {projected.rows.length.toLocaleString()} rows</span>
+          <span>Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredAndSortedRows.length)} of {filteredAndSortedRows.length.toLocaleString()} rows</span>
           <div style={{ display: 'flex', gap: '6px' }}>
             <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} style={{ padding: '4px 9px', borderRadius: '5px', background: '#0f172a', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.3)' }}>Previous</button>
             <span>Page {safePage} / {totalPages}</span>
