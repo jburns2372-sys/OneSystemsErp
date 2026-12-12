@@ -137,6 +137,8 @@ async function _getAccessDetails() {
   return { user, effectiveRole, isRealSystemAdmin };
 }
 
+import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
+
 /**
  * Retrieves the high-level company overview KPIs for the Executive Home Dashboard
  */
@@ -145,12 +147,55 @@ export async function getCompanyOverview(projectId?: string) {
     const { user, effectiveRole, isRealSystemAdmin } = await _getAccessDetails();
     const isSuperAdmin = isRealSystemAdmin && (effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'SYSTEM_ADMIN');
 
-    // Fetch all active/ongoing projects or the specific selected project
+    const overviewSelect = {
+      id: true,
+      status: true,
+      contractAmount: true,
+      variationOrders: {
+        where: { currentStatus: 'APPROVED' },
+        select: { netVariationAmount: true }
+      },
+      billings: {
+        where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } },
+        select: { currentBillingAmount: true, payments: { select: { amountPaid: true } } }
+      },
+      expenses: {
+        where: { status: 'APPROVED' },
+        select: { netAmount: true }
+      },
+      payrolls: {
+        where: { paymentStatus: 'PAID' },
+        select: { netPay: true }
+      },
+      subcontractBillings: {
+        where: { approvalStatus: 'APPROVED' },
+        select: { currentGross: true, remainingBalance: true, packageId: true, jobOrderId: true }
+      },
+      materialRequests: {
+        select: {
+          purchaseOrders: {
+            select: {
+              payables: {
+                where: { status: { not: 'PAID' } },
+                select: { amount: true, paidAmount: true, status: true }
+              }
+            }
+          }
+        }
+      },
+      _count: {
+        select: {
+          projectValidations: {
+            where: { riskLevel: { in: ['HIGH', 'CRITICAL'] } }
+          }
+        }
+      }
+    } as const;
+
     const projectFilter: any = { status: { in: ['ACTIVE', 'ONGOING', 'STARTED'] } };
     if (projectId && projectId !== 'ALL') {
       projectFilter.id = projectId;
     }
-    
     if (!isSuperAdmin) {
       projectFilter.userAssignments = {
         some: {
@@ -160,52 +205,25 @@ export async function getCompanyOverview(projectId?: string) {
       };
     }
 
-    const activeProjects = await prisma.project.findMany({
-      where: projectFilter,
-      select: {
-        id: true,
-        contractAmount: true,
-        variationOrders: {
-          where: { currentStatus: 'APPROVED' },
-          select: { netVariationAmount: true }
+    const discovered = await listAuthorizedProjects(
+      prisma,
+      { userId: user.id, sessionVersion: user.sessionVersion ?? 0 },
+      {
+        fallbackActiveProjectId: projectId && projectId !== 'ALL' ? projectId : null,
+        fetchById: async (pid) => {
+          if (projectId && projectId !== 'ALL' && pid !== projectId) return null;
+          const row = await prisma.project.findUnique({ where: { id: pid }, select: overviewSelect });
+          if (!row || !['ACTIVE', 'ONGOING', 'STARTED'].includes(row.status)) return null;
+          return row;
         },
-        billings: {
-          where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } },
-          select: { currentBillingAmount: true, payments: { select: { amountPaid: true } } }
-        },
-        expenses: {
-          where: { status: 'APPROVED' },
-          select: { netAmount: true }
-        },
-        payrolls: {
-          where: { paymentStatus: 'PAID' },
-          select: { netPay: true }
-        },
-        subcontractBillings: {
-          where: { approvalStatus: 'APPROVED' },
-          select: { currentGross: true, remainingBalance: true, packageId: true, jobOrderId: true }
-        },
-        materialRequests: {
-          select: {
-            purchaseOrders: {
-              select: {
-                payables: {
-                  where: { status: { not: 'PAID' } },
-                  select: { amount: true, paidAmount: true, status: true }
-                }
-              }
-            }
-          }
-        },
-        _count: {
-          select: {
-            projectValidations: {
-              where: { riskLevel: { in: ['HIGH', 'CRITICAL'] } }
-            }
-          }
-        }
+        fetchAllNonRls: () =>
+          prisma.project.findMany({
+            where: projectFilter,
+            select: overviewSelect,
+          }),
       }
-    });
+    );
+    const activeProjects = discovered.projects;
 
     let totalContractAmount = 0;
     let totalApprovedVOs = 0;
@@ -297,40 +315,51 @@ export async function getProjectPortfolio() {
     const { user, effectiveRole, isRealSystemAdmin } = await _getAccessDetails();
     const isSuperAdmin = isRealSystemAdmin && (effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'SYSTEM_ADMIN');
 
-    const projects = await prisma.project.findMany({
-      where: isSuperAdmin ? undefined : {
-        userAssignments: {
-          some: {
-            userId: user.id,
-            assignmentStatus: 'active'
-          }
-        }
+    const portfolioSelect = {
+      id: true,
+      name: true,
+      contractNumber: true,
+      client: true,
+      status: true,
+      contractAmount: true,
+      startDate: true,
+      revisedCompletionDate: true,
+      originalCompletionDate: true,
+      projectValidationScore: true, // Fetch AI risk score
+      variationOrders: {
+        where: { currentStatus: 'APPROVED' },
+        select: { netVariationAmount: true }
       },
-      orderBy: { contractAmount: 'desc' },
-      select: {
-        id: true,
-        name: true,
-        contractNumber: true,
-        client: true,
-        status: true,
-        contractAmount: true,
-        startDate: true,
-        revisedCompletionDate: true,
-        originalCompletionDate: true,
-        projectValidationScore: true, // Fetch AI risk score
-        variationOrders: {
-          where: { currentStatus: 'APPROVED' },
-          select: { netVariationAmount: true }
-        },
-        billings: {
-          where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } },
-          select: { currentBillingAmount: true, payments: { select: { amountPaid: true } } }
-        },
-        consolidatedBoqItems: {
-          select: { totalCost: true }
-        }
+      billings: {
+        where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } },
+        select: { currentBillingAmount: true, payments: { select: { amountPaid: true } } }
+      },
+      consolidatedBoqItems: {
+        select: { totalCost: true }
       }
-    });
+    } as const;
+
+    const discoveredPortfolio = await listAuthorizedProjects(
+      prisma,
+      { userId: user.id, sessionVersion: user.sessionVersion ?? 0 },
+      {
+        fetchById: (pid) => prisma.project.findUnique({ where: { id: pid }, select: portfolioSelect }),
+        fetchAllNonRls: () =>
+          prisma.project.findMany({
+            where: isSuperAdmin ? undefined : {
+              userAssignments: {
+                some: {
+                  userId: user.id,
+                  assignmentStatus: 'active'
+                }
+              }
+            },
+            orderBy: { contractAmount: 'desc' },
+            select: portfolioSelect,
+          }),
+      }
+    );
+    const projects = [...discoveredPortfolio.projects].sort((a, b) => (b.contractAmount || 0) - (a.contractAmount || 0));
 
     const result = projects.map(p => {
       const totalVOs = p.variationOrders.reduce((sum, vo) => sum + (vo.netVariationAmount || 0), 0);

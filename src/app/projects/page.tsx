@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
+import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
 import ProjectStartButton from './ProjectStartButton';
 import ManagerAssigner from './ManagerAssigner';
 import DeleteProjectButton from './DeleteProjectButton';
@@ -13,34 +14,47 @@ export const dynamic = 'force-dynamic';
 export default async function ProjectsPage() {
   const __session = await verifySession();
   const userId = __session?.id || '';
+  const sessionVersion = __session?.sessionVersion ?? 0;
   const permissions = await getUserPermissions(userId);
 
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  // Dashboard role simulation is presentation-only. Never use a mutable cookie
-  // to widen the database query that determines visible project assignments.
-  // These are the authenticated user's authoritative persisted role values.
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
+  // Dashboard role simulation is presentation-only. Never read mutable cookies
+  // to widen or narrow the authoritative database project discovery boundary.
+  const projectInclude = {
+    manager: true,
+    consolidatedBoqItems: { select: { totalCost: true } },
+    _count: { select: { uboqSourceDocuments: true } },
+  } as const;
 
-
-  const projects = await prisma.project.findMany({
-    where: isSuperAdmin ? {} : {
-      userAssignments: {
-        some: {
-          userId: userId,
-          assignmentStatus: 'active'
-        }
-      }
-    },
-    orderBy: { createdAt: 'desc' },
-    include: { 
-      manager: true,
-      consolidatedBoqItems: { select: { totalCost: true } },
-      _count: { select: { uboqSourceDocuments: true } }
+  const discovery = await listAuthorizedProjects(
+    prisma,
+    { userId, sessionVersion },
+    {
+      fetchById: (projectId) =>
+        prisma.project.findUnique({
+          where: { id: projectId },
+          include: projectInclude,
+        }),
+      fetchAllNonRls: (isGlobalAdmin) =>
+        prisma.project.findMany({
+          where: isGlobalAdmin
+            ? {}
+            : {
+                userAssignments: {
+                  some: {
+                    userId: userId,
+                    assignmentStatus: 'active',
+                  },
+                },
+              },
+          orderBy: { createdAt: 'desc' },
+          include: projectInclude,
+        }),
     }
-  });
+  );
+  const projects = discovery.projects;
 
   const canAssignManager = permissions?.PROJECT_MANAGEMENT?.canUpdate || false;
-  let users: any[] = [];
+  let users: Array<{ id: string; name: string | null; role: string }> = [];
   if (canAssignManager || permissions?.PROJECT_MANAGEMENT?.canCreate) {
     users = await prisma.user.findMany({ 
       select: { id: true, name: true, role: true },
@@ -62,6 +76,41 @@ export default async function ProjectsPage() {
         </div>
       </header>
 
+      {discovery.status !== 'OK' && (
+        <div
+          role="alert"
+          data-testid="projects-discovery-error"
+          style={{
+            marginBottom: '16px',
+            padding: '14px 16px',
+            borderRadius: '10px',
+            background:
+              discovery.status === 'DISCOVERY_RPC_UNAVAILABLE'
+                ? 'rgba(245, 158, 11, 0.14)'
+                : 'rgba(239, 68, 68, 0.14)',
+            border:
+              discovery.status === 'DISCOVERY_RPC_UNAVAILABLE'
+                ? '1px solid rgba(245, 158, 11, 0.45)'
+                : '1px solid rgba(239, 68, 68, 0.45)',
+            color: discovery.status === 'DISCOVERY_RPC_UNAVAILABLE' ? '#fde68a' : '#fecaca',
+            fontSize: '0.88rem',
+            lineHeight: 1.5,
+          }}
+        >
+          <strong>
+            {discovery.status === 'UNAUTHORIZED'
+              ? 'Project access could not be authorized.'
+              : discovery.status === 'DISCOVERY_RPC_UNAVAILABLE'
+                ? 'Project directory discovery requires database authorization update.'
+                : 'Project directory failed to load.'}
+          </strong>{' '}
+          {discovery.message}{' '}
+          {discovery.diagnosticCode && (
+            <code style={{ opacity: 0.85 }}>[{discovery.diagnosticCode}]</code>
+          )}
+        </div>
+      )}
+
       <div className={styles.tableContainer}>
         <table className={styles.table}>
           <thead>
@@ -76,12 +125,18 @@ export default async function ProjectsPage() {
             </tr>
           </thead>
           <tbody>
-            {projects.length === 0 ? (
+            {discovery.status !== 'OK' ? (
+              <tr>
+                <td colSpan={7} className={styles.emptyState}>
+                  Unable to verify authorized project list ({discovery.diagnosticCode || discovery.status}). Existing projects and documents have not been altered.
+                </td>
+              </tr>
+            ) : projects.length === 0 ? (
               <tr>
                 <td colSpan={7} className={styles.emptyState}>No projects yet. Create a project first, then add its contract, BOQ and supporting documents.</td>
               </tr>
             ) : projects.map(project => {
-              const formatDate = (d: any) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'TBA';
+              const formatDate = (d: Date | string | null | undefined) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'TBA';
               const consolidatedCost = project.consolidatedBoqItems?.reduce((sum, i) => sum + (i.totalCost || 0), 0) || 0;
               return (
               <tr key={project.id}>

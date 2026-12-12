@@ -894,10 +894,16 @@ function projectListingFixture(realRole, simulatedRole) {
     },
   };
   const jsx = (type, props) => ({ type, props });
+  const projectOwnership = load('src/lib/uboq/project-ownership.ts', {
+    'node:async_hooks': require('node:async_hooks'),
+    'node:crypto': require('node:crypto'),
+  });
+  const projectDiscovery = load('src/lib/uboq/project-discovery.ts', { './project-ownership': projectOwnership });
   const deps = {
     '@/lib/dal/auth': { verifySession: async () => ({ id: 'authenticated-user', role: realRole }) },
     './page.module.css': {},
     '@/lib/prisma': { prisma },
+    '@/lib/uboq/project-discovery': projectDiscovery,
     'next/link': () => null,
     'next/headers': { cookies: async () => {
       cookieReads++;

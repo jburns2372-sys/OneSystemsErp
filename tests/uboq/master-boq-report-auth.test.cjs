@@ -56,9 +56,32 @@ class MockSavedLayoutError extends Error {
   }
 }
 
-function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny = false } = {}) {
-  const rows = [...initialRows];
+function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny = false, emptyProjectedRows = false } = {}) {
+  const rows = [];
   const docTemplates = [];
+  const auditLogs = initialRows.map((r, idx) => ({
+    id: 'aud-init-' + (idx + 1),
+    createdAt: r.createdAt || new Date(),
+    moduleName: 'MASTER_BOQ_TEMPLATE',
+    transactionId: r.sharingScope === 'COMPANY_SHARED' ? 'COMPANY' : r.projectId,
+    actionType: 'TEMPLATE_CREATED',
+    newValue: JSON.stringify({
+      schemaVersion: 1,
+      id: r.id,
+      layoutGroupId: r.layoutGroupId,
+      versionNumber: r.versionNumber || 1,
+      supersedesId: null,
+      duplicatedFromId: null,
+      projectId: r.sharingScope === 'COMPANY_SHARED' ? null : r.projectId,
+      templateName: r.templateName,
+      sharingScope: r.sharingScope,
+      definitionHash: '0'.repeat(64),
+      changeSummary: 'Seeded',
+      createdById: r.createdById,
+      createdAt: (r.createdAt || new Date()).toISOString(),
+      config: { purpose: 'BOQ_SUMMARY', selectedColumns: ['itemCode', 'description', 'finalLineAmount'], headingAliases: {}, selectedSections: [], includeHeadings: true, includeNotes: false, includeSubtotals: false, groupBySection: true, reportTitle: r.templateName, reportNumber: '', periodEnding: '', showSignatureBlock: false, frozenColumns: [], columnWidths: {}, calculatedColumns: [] },
+    }),
+  }));
   const lockCalls = [];
   let currentActor = null;
 
@@ -167,6 +190,31 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
         return created;
       },
     },
+    auditLog: {
+      findMany: async ({ where }) =>
+        [...auditLogs]
+          .reverse()
+          .filter((a) => {
+            if (where?.moduleName) {
+              if (typeof where.moduleName === 'string' && a.moduleName !== where.moduleName) return false;
+              if (where.moduleName.in && !where.moduleName.in.includes(a.moduleName)) return false;
+            }
+            if (where?.transactionId !== undefined) {
+              if (typeof where.transactionId === 'string' && a.transactionId !== where.transactionId) return false;
+              if (where.transactionId?.in && !where.transactionId.in.includes(a.transactionId)) return false;
+            }
+            return true;
+          }),
+      create: async ({ data }) => {
+        const created = {
+          id: 'aud-' + (auditLogs.length + 1),
+          createdAt: new Date(Date.now() + auditLogs.length * 10),
+          ...data,
+        };
+        auditLogs.push(created);
+        return created;
+      },
+    },
     $executeRaw: async (strings, ...values) => {
       lockCalls.push({ sql: strings.join('?'), values });
       return 1;
@@ -233,10 +281,17 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
       exportMasterReportToPdfBuffer: () => Buffer.from('%PDF-1.4\n%%EOF\n', 'utf8'),
       previewOptionalInputMapping: () => ({}),
       projectMasterBoqReport: (_dataset, config) => ({
-        configUsed: config,
-        columns: [{ key: 'itemCode', heading: 'Item', group: 'BOQ', format: 'text' }],
-        rows: [],
-        totals: { payItemCount: 1, contractTotal: 500000, weightedPctSum: 1, previousAccomplishmentTotal: 0, currentPeriodTotal: 0, cumulativeAccomplishmentTotal: 0, overallPercentCompleted: 0 },
+        config,
+        columns: [
+          { key: 'itemCode', heading: 'Item', group: 'BOQ', format: 'text' },
+          { key: 'finalLineAmount', heading: 'Final Amount', group: 'BOQ', format: 'currency' },
+        ],
+        rows: emptyProjectedRows
+          ? []
+          : [{ id: 'r-1', classification: 'PAY_ITEM', section: 'General', sourceRowNumber: 1, values: { itemCode: 'A.1', finalLineAmount: 500000 } }],
+        totals: { payItemCount: emptyProjectedRows ? 0 : 1, contractTotal: emptyProjectedRows ? 0 : 500000, weightedPctSum: 1, previousAccomplishmentTotal: 0, currentPeriodTotal: 0, cumulativeAccomplishmentTotal: 0, overallPercentCompleted: 0 },
+        officialContractDisclosure: null,
+        hasVerifiedProgressRecords: false,
       }),
       redactMasterDatasetForRole: (dataset, maskInternal) => ({ ...dataset, __maskedInternalCosts: Boolean(maskInternal) }),
       sanitizeCalculatedColumns: (cols) => (Array.isArray(cols) ? cols.filter((c) => c && (c.id || c.key) && !String(c.leftColumnKey || c.leftKey || '').startsWith('calc:')) : []),
@@ -252,18 +307,18 @@ function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny 
     return { status: res.status, json: await res.json() };
   }
 
-  async function post(actor, body) {
+  async function post(actor, body, targetProjectId = 'proj-1') {
     currentActor = actor;
     const req = { json: async () => body };
-    const res = await route.POST(req, { params: Promise.resolve({ id: 'proj-1' }) });
+    const res = await route.POST(req, { params: Promise.resolve({ id: targetProjectId }) });
     const ct = res.headers.get('content-type') || '';
-    if (ct.includes('application/pdf')) {
+    if (ct.includes('application/pdf') || ct.includes('spreadsheetml')) {
       return { status: res.status, contentType: ct, sha: res.headers.get('X-Report-Sha256'), bytes: Buffer.from(await res.arrayBuffer()) };
     }
     return { status: res.status, json: await res.json() };
   }
 
-  return { get, post, rows, docTemplates, lockCalls };
+  return { get, post, rows, docTemplates, auditLogs, lockCalls };
 }
 
 test('PR #31: Authorized viewer can save/update own PRIVATE layout, but is blocked 403 from PROJECT_SHARED', async () => {
@@ -307,7 +362,8 @@ test('PR #31: Authorized viewer can save/update own PRIVATE layout, but is block
   });
   assert.equal(rPromote.status, 403);
   assert.equal(rPromote.json.error, 'LAYOUT_SHARING_FORBIDDEN');
-  assert.equal(h.rows.length, 2, 'Blocked shared writes must create zero DB rows');
+  assert.equal(h.auditLogs.length, 2, 'Blocked shared writes must create zero DB rows');
+  assert.equal(h.rows.length, 0, 'Zero writes to frozen T0-T12 UboqTemplateDefinition');
 });
 
 test('PR #31: Cross-actor private group hijack, viewer edit of shared group, privatization, and stale version conflicts are blocked', async () => {
@@ -486,10 +542,12 @@ test('V1.2.1 Section 6: Server masks internal cost columns for EXTERNAL_VIEWER a
     },
   });
   assert.equal(saved.status, 201);
-  const storedRow = h.rows[h.rows.length - 1];
-  assert.deepEqual(storedRow.groupingRulesJson.frozenColumns, ['itemCode', 'description']);
-  assert.deepEqual(storedRow.groupingRulesJson.columnWidths, { itemCode: 120, description: 340 });
-  assert.equal(storedRow.groupingRulesJson.calculatedColumns.length, 1);
+  // Persisted via append-only AuditLog (ZERO writes to frozen T0-T12 UboqTemplateDefinition)
+  assert.equal(h.rows.length, 0);
+  const storedPayload = JSON.parse(h.auditLogs[h.auditLogs.length - 1].newValue);
+  assert.deepEqual(storedPayload.config.frozenColumns, ['itemCode', 'description']);
+  assert.deepEqual(storedPayload.config.columnWidths, { itemCode: 120, description: 340 });
+  assert.equal(storedPayload.config.calculatedColumns.length, 1);
 });
 
 test('V1.2.2 Section 3: Company-wide templates RBAC, independent version approval (SoD), immutable issued snapshots & binary PDF export', async () => {
@@ -547,15 +605,55 @@ test('V1.2.2 Section 3: Company-wide templates RBAC, independent version approva
   assert.equal(rIssued.status, 201);
   assert.equal(rIssued.json.issued.isLocked, true);
   assert.equal(rIssued.json.issued.status, 'ISSUED');
-  assert.equal(rIssued.json.issued.parsedData.sourceDocumentId, 'src-1');
+  assert.equal(rIssued.json.issued.isCompleteSnapshot, true);
+  assert.equal(rIssued.json.issued.parsedData.sourceMetadata.sourceDocumentId, 'src-1');
   assert.equal(rIssued.json.issued.parsedData.templateDefinitionId, layoutId);
   assert.equal(rIssued.json.issued.parsedData.templateApprovalId, rAppr.json.approval.id);
+  assert.equal(rIssued.json.issued.parsedData.rows.length, 1);
   assert.ok(String(rIssued.json.issued.parsedData.reportSha256).length === 64);
 
-  // 8. Binary PDF export returns valid %PDF-1.4 with X-Report-Sha256
-  const rPdf = await h.post(pm1, { action: 'EXPORT_PDF', config: { purpose: 'BOQ_SUMMARY' } });
+  // 8. View & replay exact frozen Final Report via VIEW_ISSUED_SNAPSHOT, EXPORT_PDF & EXPORT_XLSX
+  const snapId = rIssued.json.issued.id;
+  const rView = await h.post(pm1, { action: 'VIEW_ISSUED_SNAPSHOT', issuedSnapshotId: snapId });
+  assert.equal(rView.status, 200);
+  assert.equal(rView.json.snapshot.rows.length, 1);
+  assert.equal(rView.json.snapshot.reportSha256, rIssued.json.issued.reportSha256);
+
+  const rPdf = await h.post(pm1, { action: 'EXPORT_PDF', issuedSnapshotId: snapId, config: { purpose: 'BOQ_SUMMARY' } });
   assert.equal(rPdf.status, 200);
   assert.equal(rPdf.contentType, 'application/pdf');
-  assert.ok(rPdf.sha && rPdf.sha.length === 64);
+  assert.equal(rPdf.sha, rIssued.json.issued.reportSha256);
   assert.ok(rPdf.bytes.toString('utf8').startsWith('%PDF-1.4'));
+
+  const rXlsx = await h.post(pm1, { action: 'EXPORT_XLSX', issuedSnapshotId: snapId, config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rXlsx.status, 200);
+
+  // 9. Missing template name returns user-friendly validation + diagnosticRef
+  const rEmptyName = await h.post(pm1, { action: 'SAVE_LAYOUT', layoutName: ' ', sharingScope: 'PRIVATE', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rEmptyName.status, 400);
+  assert.equal(rEmptyName.json.error, 'LAYOUT_NAME_REQUIRED');
+  assert.ok(/Template Name/i.test(rEmptyName.json.message));
+  assert.ok(/^DIAG-MBR-/.test(rEmptyName.json.diagnosticRef));
+
+  // 10. Company template strips project-specific sections/reportNumber/periodEnding so zero financial data transfers
+  const compStored = JSON.parse(h.auditLogs.find((a) => a.transactionId === 'COMPANY').newValue);
+  assert.equal(compStored.projectId, null);
+  assert.deepEqual(compStored.config.selectedSections, []);
+  assert.equal(compStored.config.reportNumber, '');
+
+  // 11. Incomplete snapshot (0 rows) is strictly rejected HTTP 422
+  const hEmpty = createHarness({
+    emptyProjectedRows: true,
+    actorCapsByUserId: {
+      'u-pm1': { effectiveRole: 'PROJECT_MANAGER', fieldAccessRole: 'PROJECT_MANAGER', canWritePrivate: true, canShareProject: true, canReadFormalFinancialAudit: true },
+    },
+  });
+  const rInc = await hEmpty.post(pm1, { action: 'ISSUE_REPORT_SNAPSHOT', snapshotTitle: 'Empty Snap', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rInc.status, 422);
+  assert.equal(rInc.json.error, 'SNAPSHOT_INCOMPLETE_DATA');
+  assert.ok(/^DIAG-MBR-/.test(rInc.json.diagnosticRef));
+
+  // 12. Zero writes to frozen T0-T12 UboqTemplateDefinition or restricted DocumentTemplate
+  assert.equal(h.rows.length, 0);
+  assert.equal(h.docTemplates.length, 0);
 });

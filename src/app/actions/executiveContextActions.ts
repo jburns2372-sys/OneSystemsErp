@@ -24,23 +24,27 @@ export async function getGlobalProjectsAndContext() {
   
   const __session = await verifySession();
   const userId = __session?.id || '';
+  const sessionVersion = __session?.sessionVersion ?? 0;
   const { prisma } = await import('@/lib/prisma');
-  
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
+  const { listAuthorizedProjectsBasic } = await import('@/lib/uboq/project-discovery');
 
-  const projects = await prisma.project.findMany({
-    where: isSuperAdmin ? undefined : {
-      userAssignments: {
-        some: {
-          userId: userId,
-          assignmentStatus: 'active'
-        }
-      }
-    },
-    select: { id: true, name: true, startDate: true, endDate: true },
-    orderBy: { createdAt: 'desc' }
-  });
+  const discovered = await listAuthorizedProjectsBasic(
+    prisma,
+    { userId, sessionVersion },
+    { fallbackActiveProjectId: currentProjectId !== 'ALL' ? currentProjectId : null }
+  );
 
-  return { projects, currentProjectId };
+  const projects = discovered.projects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    startDate: p.startDate,
+    endDate: p.endDate,
+  }));
+
+  return {
+    projects,
+    currentProjectId,
+    discoveryStatus: discovered.status,
+    diagnosticCode: discovered.diagnosticCode ?? null,
+  };
 }

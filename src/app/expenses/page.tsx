@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import LogExpenseClient from './LogExpenseClient';
 import { cookies } from 'next/headers';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,17 +34,12 @@ export default async function ExpensesPage() {
     include: { project: true, loggedBy: true, breakdownItems: true }
   });
 
-  const projectsFilter: any = {};
-  if (!isSuperAdmin) {
-    projectsFilter.userAssignments = {
-      some: { userId: sessionId, assignmentStatus: 'active' }
-    };
-  }
-
-  const projects = await prisma.project.findMany({
-    where: projectsFilter,
-    select: { id: true, name: true } 
-  });
+  const discoveredProjects = await listAuthorizedProjectsBasic(
+    prisma,
+    { userId: sessionId, sessionVersion: __session?.sessionVersion ?? 0 },
+    { fallbackActiveProjectId: activeProjectId, orderByName: true }
+  );
+  const projects = discoveredProjects.projects.map((p) => ({ id: p.id, name: p.name }));
   const users = await prisma.user.findMany({ select: { id: true, name: true } });
 
   // Fetch corresponding payables to get the due date
