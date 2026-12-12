@@ -155,6 +155,8 @@ interface StoredIssuedSnapshotPayload {
   readonly status: 'ISSUED';
   readonly isCompleteSnapshot: true;
   readonly sourceMetadata: {
+    readonly verification?: Pick<MasterBoqDataset,
+      'contractorName' | 'headingAndNoteCount' | 'discrepancyCount' | 'calculationCheck' | 'formulaCheck'>;
     readonly projectId: string;
     readonly projectName: string;
     readonly projectLocation: string | null;
@@ -310,7 +312,7 @@ function sanitizeLayoutConfigForPersistence(
 }
 
 async function readAuditRecords<T>(
-  db: Pick<Prisma.TransactionClient, 'auditLog'>,
+  db: Pick<typeof prisma, 'auditLog'>,
   where: {
     moduleName: string | { in: string[] };
     transactionId?: string | { in: string[] };
@@ -340,7 +342,7 @@ async function readAuditRecords<T>(
 }
 
 async function loadAllTemplatesAndGovernance(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: Pick<typeof prisma, 'auditLog'>,
   projectId: string,
   actorUserId: string,
   maskInternalCostColumns: boolean
@@ -487,6 +489,9 @@ function buildDatasetAndProjectionFromSnapshot(snap: StoredIssuedSnapshotPayload
   dataset: MasterBoqDataset;
   projected: ProjectedMasterReport;
 } {
+  if (!snap.config || !snap.sourceMetadata?.verification) {
+    throw new MasterReportRouteError('SNAPSHOT_INCOMPLETE_HISTORICAL_DATA', 422);
+  }
   const dataset: MasterBoqDataset = {
     projectId: snap.sourceMetadata.projectId,
     projectName: snap.sourceMetadata.projectName,
@@ -499,14 +504,19 @@ function buildDatasetAndProjectionFromSnapshot(snap: StoredIssuedSnapshotPayload
     sourceSha256Hash: snap.sourceMetadata.sourceSha256Hash,
     recalculatedTotal: snap.totals.contractTotal,
     payItemCount: snap.totals.payItemCount,
-    discrepancyCount: 0,
+    ...snap.sourceMetadata.verification,
     availableColumns: [],
     sections: [],
     rows: [],
     hasVerifiedProgressRecords: snap.hasVerifiedProgressRecords,
   };
   const projected: ProjectedMasterReport = {
-    config: snap.config,
+    purpose: snap.config.purpose,
+    reportTitle: snap.config.reportTitle,
+    reportNumber: snap.config.reportNumber,
+    periodEnding: snap.config.periodEnding,
+    showSignatureBlock: snap.config.showSignatureBlock,
+    isWorkingCopyOnly: true,
     columns: snap.columns,
     rows: snap.rows,
     totals: snap.totals,
@@ -759,7 +769,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         );
         if (!snapMatch) return buildSafeErrorResponse('SNAPSHOT_NOT_FOUND', 404, diagnosticRef);
         const sp = snapMatch.parsed;
-        if (!sp.isCompleteSnapshot || !Array.isArray(sp.rows) || sp.rows.length === 0 || !Array.isArray(sp.columns) || sp.columns.length === 0) {
+        if (!sp.config || !sp.sourceMetadata?.verification || !sp.isCompleteSnapshot || !Array.isArray(sp.rows) || sp.rows.length === 0 || !Array.isArray(sp.columns) || sp.columns.length === 0) {
           return buildSafeErrorResponse('SNAPSHOT_INCOMPLETE_HISTORICAL_DATA', 422, diagnosticRef);
         }
         const rebuilt = buildDatasetAndProjectionFromSnapshot(sp);
@@ -772,7 +782,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       }
 
       const buffer = await exportMasterReportToXlsxBuffer(exportDataset, exportProjected);
-      const safeName = `${(issuedSnapshotId ? 'final_report' : exportProjected.config.purpose.toLowerCase())}_${ctx.project.id.slice(0, 12)}.xlsx`;
+      const safeName = `${(issuedSnapshotId ? 'final_report' : exportProjected.purpose.toLowerCase())}_${ctx.project.id.slice(0, 12)}.xlsx`;
       return new NextResponse(new Uint8Array(buffer), {
         headers: {
           ...NO_CACHE,
@@ -801,7 +811,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         );
         if (!snapMatch) return buildSafeErrorResponse('SNAPSHOT_NOT_FOUND', 404, diagnosticRef);
         const sp = snapMatch.parsed;
-        if (!sp.isCompleteSnapshot || !Array.isArray(sp.rows) || sp.rows.length === 0 || !Array.isArray(sp.columns) || sp.columns.length === 0) {
+        if (!sp.config || !sp.sourceMetadata?.verification || !sp.isCompleteSnapshot || !Array.isArray(sp.rows) || sp.rows.length === 0 || !Array.isArray(sp.columns) || sp.columns.length === 0) {
           return buildSafeErrorResponse('SNAPSHOT_INCOMPLETE_HISTORICAL_DATA', 422, diagnosticRef);
         }
         const rebuilt = buildDatasetAndProjectionFromSnapshot(sp);
@@ -831,7 +841,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         issuedSnapshotId,
         reportSha256,
       });
-      const safeName = `${(issuedSnapshotId ? 'final_report' : exportProjected.config.purpose.toLowerCase())}_${ctx.project.id.slice(0, 12)}.pdf`;
+      const safeName = `${(issuedSnapshotId ? 'final_report' : exportProjected.purpose.toLowerCase())}_${ctx.project.id.slice(0, 12)}.pdf`;
       return new NextResponse(new Uint8Array(pdfBuffer), {
         headers: {
           ...NO_CACHE,
@@ -958,6 +968,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       }
 
       const sourceMetadata = {
+        verification: {
+          contractorName: ctx.dataset.contractorName,
+          headingAndNoteCount: ctx.dataset.headingAndNoteCount,
+          discrepancyCount: ctx.dataset.discrepancyCount,
+          calculationCheck: ctx.dataset.calculationCheck,
+          formulaCheck: ctx.dataset.formulaCheck,
+        },
         projectId: ctx.project.id,
         projectName: ctx.project.name,
         projectLocation: ctx.project.location ?? null,
@@ -971,7 +988,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
       const canonicalHashInput = {
         sourceMetadata,
-        config: projected.config,
+        config,
         columns: projected.columns,
         rows: projected.rows,
         totals: projected.totals,
@@ -1041,7 +1058,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
               templateVersionNumber: pinnedVersion,
               templateApprovalId: pinnedApprovalId,
               templateName: pinnedTemplateName,
-              config: projected.config,
+              config,
               columns: projected.columns,
               rows: projected.rows,
               totals: projected.totals,
