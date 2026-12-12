@@ -1,8 +1,12 @@
 // @ts-nocheck
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Adjust path as per AWS project structure
-import { validateTransactionWithAI } from '../lib/aiValidation'; // Adjust path as per AWS project structure
+import { backendPrisma as prisma } from '../lib/prismaRls';
+import { validateTransactionWithAI } from '../lib/aiValidation';
+import {
+  assertAuthorizedProjectAccess,
+  handleModuleRouteError,
+  resolveVerifiedBackendActor,
+} from '../lib/erpModuleScope';
 
 const router = Router();
 
@@ -20,7 +24,9 @@ function convertDatesInBody(body: any, dateFields: string[]) {
 
 router.post('/createPettyCashAccount', async (req, res) => {
   try {
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canCreate' });
     const data = req.body;
+    assertAuthorizedProjectAccess(actor, data.projectId);
     const account = await prisma.pettyCashAccount.create({
       data: {
         accountName: data.accountName,
@@ -36,14 +42,18 @@ router.post('/createPettyCashAccount', async (req, res) => {
     });
     return res.json({ success: true, account });
   } catch (error: any) {
-    console.error('Error creating PC account:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
 router.post('/updatePettyCashAccount', async (req, res) => {
   try {
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canEdit' });
     const { id, data } = req.body;
+    const existing = await prisma.pettyCashAccount.findUnique({ where: { id }, select: { projectId: true } });
+    if (!existing) return res.status(404).json({ success: false, error: 'Account not found' });
+    assertAuthorizedProjectAccess(actor, existing.projectId);
+    if (data?.projectId) assertAuthorizedProjectAccess(actor, data.projectId);
     const account = await prisma.pettyCashAccount.update({
       where: { id },
       data: {
@@ -55,15 +65,18 @@ router.post('/updatePettyCashAccount', async (req, res) => {
     });
     return res.json({ success: true, account });
   } catch (error: any) {
-    console.error('Error updating PC account:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
 router.post('/logPettyCashExpense', async (req, res) => {
   try {
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canCreate' });
     const rawData = req.body;
     const data = convertDatesInBody(rawData, ['date']); // Ensure date is a Date object
+    const targetAcc = await prisma.pettyCashAccount.findUnique({ where: { id: data.accountId }, select: { projectId: true } });
+    if (!targetAcc) return res.status(404).json({ success: false, error: 'Account not found' });
+    assertAuthorizedProjectAccess(actor, targetAcc.projectId ?? data.projectId);
 
     // === AI VALIDATION INTERCEPTOR ===
     const validation = await validateTransactionWithAI(
@@ -157,17 +170,18 @@ router.post('/logPettyCashExpense', async (req, res) => {
 
     return res.json({ success: true });
   } catch (error: any) {
-    console.error('Error logging PC expense:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
 router.post('/createPettyCashReplenishment', async (req, res) => {
   try {
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canCreate' });
     const { accountId, expenseIds } = req.body;
     const result = await prisma.$transaction(async (tx) => {
       const account = await tx.pettyCashAccount.findUnique({ where: { id: accountId } });
       if (!account) throw new Error('Account not found');
+      assertAuthorizedProjectAccess(actor, account.projectId);
 
       // Verify all expenses are valid and PENDING
       const expenses = await tx.pettyCashExpense.findMany({
@@ -209,31 +223,35 @@ router.post('/createPettyCashReplenishment', async (req, res) => {
     });
     return res.json(result);
   } catch (error: any) {
-    console.error('Error creating PC replenishment:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
 router.post('/submitPettyCashReplenishment', async (req, res) => {
   try {
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canEdit' });
     const { id } = req.body;
+    const existing = await prisma.pettyCashReplenishment.findUnique({ where: { id }, include: { account: { select: { projectId: true } } } });
+    if (!existing) return res.status(404).json({ success: false, error: 'Request not found' });
+    assertAuthorizedProjectAccess(actor, existing.account?.projectId);
     await prisma.pettyCashReplenishment.update({
       where: { id },
       data: { status: 'SUBMITTED' }
     });
     return res.json({ success: true });
   } catch (error: any) {
-    console.error('Error submitting PC replenishment:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
 router.post('/processPettyCashReplenishment', async (req, res) => {
   try {
-    const { id, action, reviewerRemarks, approverId } = req.body;
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canApprove' });
+    const { id, action, reviewerRemarks } = req.body;
     const result = await prisma.$transaction(async (tx) => {
-      const req = await tx.pettyCashReplenishment.findUnique({ where: { id } });
-      if (!req) throw new Error('Request not found');
+      const reqRow = await tx.pettyCashReplenishment.findUnique({ where: { id }, include: { account: { select: { projectId: true } } } });
+      if (!reqRow) throw new Error('Request not found');
+      assertAuthorizedProjectAccess(actor, reqRow.account?.projectId);
 
       const status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
       
@@ -243,7 +261,7 @@ router.post('/processPettyCashReplenishment', async (req, res) => {
           status,
           reviewerAction: action,
           reviewerRemarks: reviewerRemarks || null,
-          approverId: approverId || null,
+          approverId: actor.userId,
           approvalDate: action === 'APPROVE' ? new Date() : null,
         }
       });
@@ -260,20 +278,21 @@ router.post('/processPettyCashReplenishment', async (req, res) => {
     });
     return res.json(result);
   } catch (error: any) {
-    console.error('Error processing PC replenishment:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
 router.post('/releasePettyCashReplenishment', async (req, res) => {
   try {
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canApprove' });
     const { id, releaseMode, releaseRefNo, receiverId } = req.body;
     const result = await prisma.$transaction(async (tx) => {
-      const req = await tx.pettyCashReplenishment.findUnique({ 
+      const reqRow = await tx.pettyCashReplenishment.findUnique({ 
         where: { id },
         include: { account: true, expenses: true }
       });
-      if (!req || req.status !== 'APPROVED') throw new Error('Request not found or not approved');
+      if (!reqRow || reqRow.status !== 'APPROVED') throw new Error('Request not found or not approved');
+      assertAuthorizedProjectAccess(actor, reqRow.account?.projectId);
 
       // Update request to RELEASED and CLOSED
       const updated = await tx.pettyCashReplenishment.update({
@@ -283,7 +302,7 @@ router.post('/releasePettyCashReplenishment', async (req, res) => {
           releaseDate: new Date(),
           releaseMode,
           releaseRefNo,
-          receiverId
+          receiverId: receiverId || actor.userId
         }
       });
 
@@ -295,16 +314,15 @@ router.post('/releasePettyCashReplenishment', async (req, res) => {
 
       // Restore Account Balance
       await tx.pettyCashAccount.update({
-        where: { id: req.accountId },
-        data: { currentBalance: { increment: req.amountRequested } }
+        where: { id: reqRow.accountId },
+        data: { currentBalance: { increment: reqRow.amountRequested } }
       });
 
       return { success: true, req: updated };
     });
     return res.json(result);
   } catch (error: any) {
-    console.error('Error releasing PC replenishment:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
