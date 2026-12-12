@@ -2,6 +2,7 @@
 import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
 const PUBLIC_EXECUTIVE_AUTH_ERRORS = new Set([
@@ -190,7 +191,7 @@ export async function getCompanyOverview(projectId?: string) {
           }
         }
       }
-    } as const;
+    } satisfies Prisma.ProjectSelect;
 
     const projectFilter: any = { status: { in: ['ACTIVE', 'ONGOING', 'STARTED'] } };
     if (projectId && projectId !== 'ALL') {
@@ -337,7 +338,7 @@ export async function getProjectPortfolio() {
       consolidatedBoqItems: {
         select: { totalCost: true }
       }
-    } as const;
+    } satisfies Prisma.ProjectSelect;
 
     const discoveredPortfolio = await listAuthorizedProjects(
       prisma,

@@ -309,8 +309,22 @@ function sanitizeLayoutConfigForPersistence(
   };
 }
 
+interface AuditLogReader {
+  auditLog?: {
+    findMany: (args: {
+      where: {
+        moduleName: string | { in: string[] };
+        transactionId?: string | { in: string[] };
+      };
+      orderBy: { createdAt: 'desc' };
+      take: number;
+      select: { id: true; createdAt: true; newValue: true };
+    }) => Promise<Array<{ id: string; createdAt: Date; newValue: string | null }>>;
+  };
+}
+
 async function readAuditRecords<T>(
-  db: Pick<Prisma.TransactionClient, 'auditLog'>,
+  db: AuditLogReader,
   where: {
     moduleName: string | { in: string[] };
     transactionId?: string | { in: string[] };
@@ -340,7 +354,7 @@ async function readAuditRecords<T>(
 }
 
 async function loadAllTemplatesAndGovernance(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: AuditLogReader,
   projectId: string,
   actorUserId: string,
   maskInternalCostColumns: boolean
@@ -492,6 +506,7 @@ function buildDatasetAndProjectionFromSnapshot(snap: StoredIssuedSnapshotPayload
     projectName: snap.sourceMetadata.projectName,
     projectLocation: snap.sourceMetadata.projectLocation,
     clientName: snap.sourceMetadata.clientName,
+    contractorName: null,
     contractNumber: snap.sourceMetadata.contractNumber,
     officialAwardedContractAmount: snap.sourceMetadata.officialAwardedContractAmount,
     sourceDocumentId: snap.sourceMetadata.sourceDocumentId,
@@ -499,14 +514,22 @@ function buildDatasetAndProjectionFromSnapshot(snap: StoredIssuedSnapshotPayload
     sourceSha256Hash: snap.sourceMetadata.sourceSha256Hash,
     recalculatedTotal: snap.totals.contractTotal,
     payItemCount: snap.totals.payItemCount,
+    headingAndNoteCount: snap.rows.filter((r) => r.classification !== 'PAY_ITEM').length,
     discrepancyCount: 0,
+    calculationCheck: 'PASS',
+    formulaCheck: 'PASS',
     availableColumns: [],
     sections: [],
     rows: [],
     hasVerifiedProgressRecords: snap.hasVerifiedProgressRecords,
   };
   const projected: ProjectedMasterReport = {
-    config: snap.config,
+    purpose: snap.config.purpose,
+    reportTitle: snap.snapshotTitle || snap.config.reportTitle,
+    reportNumber: snap.config.reportNumber ?? '',
+    periodEnding: snap.config.periodEnding ?? '',
+    showSignatureBlock: Boolean(snap.config.showSignatureBlock),
+    isWorkingCopyOnly: false,
     columns: snap.columns,
     rows: snap.rows,
     totals: snap.totals,
@@ -772,7 +795,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       }
 
       const buffer = await exportMasterReportToXlsxBuffer(exportDataset, exportProjected);
-      const safeName = `${(issuedSnapshotId ? 'final_report' : exportProjected.config.purpose.toLowerCase())}_${ctx.project.id.slice(0, 12)}.xlsx`;
+      const safeName = `${(issuedSnapshotId ? 'final_report' : exportProjected.purpose.toLowerCase())}_${ctx.project.id.slice(0, 12)}.xlsx`;
       return new NextResponse(new Uint8Array(buffer), {
         headers: {
           ...NO_CACHE,
@@ -831,7 +854,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         issuedSnapshotId,
         reportSha256,
       });
-      const safeName = `${(issuedSnapshotId ? 'final_report' : exportProjected.config.purpose.toLowerCase())}_${ctx.project.id.slice(0, 12)}.pdf`;
+      const safeName = `${(issuedSnapshotId ? 'final_report' : exportProjected.purpose.toLowerCase())}_${ctx.project.id.slice(0, 12)}.pdf`;
       return new NextResponse(new Uint8Array(pdfBuffer), {
         headers: {
           ...NO_CACHE,
@@ -971,7 +994,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
       const canonicalHashInput = {
         sourceMetadata,
-        config: projected.config,
+        config,
         columns: projected.columns,
         rows: projected.rows,
         totals: projected.totals,
@@ -1041,7 +1064,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
               templateVersionNumber: pinnedVersion,
               templateApprovalId: pinnedApprovalId,
               templateName: pinnedTemplateName,
-              config: projected.config,
+              config,
               columns: projected.columns,
               rows: projected.rows,
               totals: projected.totals,
