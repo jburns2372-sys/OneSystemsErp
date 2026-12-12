@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { assertProjectGraphOwnership, applyProjectRlsSessionVars, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { assertUboqStageAuthorization } from '@/lib/uboq/security/stage-rbac';
+import { resolveActorLayoutCapabilities, SavedLayoutError } from '@/lib/uboq/templates/saved-layouts';
 import type { AwardedBoqRowClassification, AwardedBoqVerificationReport } from '@/lib/uboq/awarded-boq-reconciler';
 import {
   buildMasterBoqDatasetFromSource,
@@ -21,6 +22,50 @@ export const dynamic = 'force-dynamic';
 
 const MASTER_REPORT_TEMPLATE_CODE = 'MASTER_BOQ_REPORT';
 const NO_CACHE = { 'Cache-Control': 'private, no-store' };
+const VALID_LAYOUT_ID_RE = /^[a-zA-Z0-9_-]{1,160}$/;
+
+class MasterReportRouteError extends Error {
+  constructor(
+    public readonly code: string,
+    public readonly status: number
+  ) {
+    super(code);
+  }
+}
+
+async function resolveSharedLayoutEditAuthority(
+  txInput: unknown,
+  actor: { userId: string; role: string },
+  projectId: string
+): Promise<{ effectiveRole: string; canShareProject: boolean }> {
+  const tx = txInput as Prisma.TransactionClient;
+  const caps = await resolveActorLayoutCapabilities(tx, actor.userId, projectId);
+  if (!caps.canShareProject) {
+    return { effectiveRole: caps.effectiveRole, canShareProject: false };
+  }
+
+  // Also honor any explicit RolePermission deny override on UBOQ / REPORTS modules
+  if (typeof tx.systemRole?.findUnique === 'function' && typeof tx.rolePermission?.findFirst === 'function') {
+    const sysRole = await tx.systemRole.findUnique({
+      where: { name: caps.effectiveRole },
+      select: { id: true },
+    });
+    if (sysRole) {
+      const perm = await tx.rolePermission.findFirst({
+        where: {
+          roleId: sysRole.id,
+          moduleId: { in: ['UBOQ', 'UNIVERSAL_BOQ', 'REPORTS', 'REPORTING'] },
+        },
+        select: { canCreate: true, canEditDraft: true },
+      });
+      if (perm && !perm.canCreate && !perm.canEditDraft) {
+        return { effectiveRole: caps.effectiveRole, canShareProject: false };
+      }
+    }
+  }
+
+  return { effectiveRole: caps.effectiveRole, canShareProject: true };
+}
 
 function isValidPurpose(v: unknown): v is MasterReportPurpose {
   return (
@@ -145,6 +190,8 @@ async function loadMasterContext(projectId: string, actor: { userId: string; rol
           versionNumber: row.versionNumber,
           name: row.templateName,
           sharingScope: row.sharingScope,
+          createdById: row.createdById ?? null,
+          isOwnedByActor: row.createdById === actor.userId,
           createdAt: row.createdAt.toISOString(),
           config: {
             purpose: isValidPurpose(grouping.purpose) ? grouping.purpose : 'CUSTOM_REPORT',
@@ -277,15 +324,32 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (layoutName.length < 2) {
         return NextResponse.json({ error: 'LAYOUT_NAME_REQUIRED' }, { status: 400, headers: NO_CACHE });
       }
-      const sharingScope = body.sharingScope === 'PROJECT_SHARED' ? 'PROJECT_SHARED' : 'PRIVATE';
+      if (body.sharingScope !== undefined && body.sharingScope !== 'PRIVATE' && body.sharingScope !== 'PROJECT_SHARED') {
+        return NextResponse.json({ error: 'LAYOUT_INVALID_SHARING_SCOPE' }, { status: 400, headers: NO_CACHE });
+      }
+      const sharingScope: 'PRIVATE' | 'PROJECT_SHARED' =
+        body.sharingScope === 'PROJECT_SHARED' ? 'PROJECT_SHARED' : 'PRIVATE';
       const existingGroupId =
         action === 'SAVE_LAYOUT' && typeof body.layoutGroupId === 'string' && body.layoutGroupId.trim()
           ? body.layoutGroupId.trim()
           : null;
+      if (existingGroupId && !VALID_LAYOUT_ID_RE.test(existingGroupId)) {
+        return NextResponse.json({ error: 'LAYOUT_INVALID_GROUP_ID' }, { status: 400, headers: NO_CACHE });
+      }
       const duplicatedFromId =
         action === 'DUPLICATE_LAYOUT' && typeof body.sourceLayoutId === 'string' && body.sourceLayoutId.trim()
           ? body.sourceLayoutId.trim()
           : null;
+      if (duplicatedFromId && !VALID_LAYOUT_ID_RE.test(duplicatedFromId)) {
+        return NextResponse.json({ error: 'LAYOUT_INVALID_SOURCE_ID' }, { status: 400, headers: NO_CACHE });
+      }
+      const expectedVersionNumber =
+        body.expectedVersionNumber !== undefined && body.expectedVersionNumber !== null
+          ? Number(body.expectedVersionNumber)
+          : undefined;
+      if (expectedVersionNumber !== undefined && (!Number.isInteger(expectedVersionNumber) || expectedVersionNumber < 1)) {
+        return NextResponse.json({ error: 'LAYOUT_INVALID_EXPECTED_VERSION' }, { status: 400, headers: NO_CACHE });
+      }
 
       const saved = await withUboqRlsContext(
         { projectId, userId: actor.userId, sessionVersion: actor.sessionVersion },
@@ -296,21 +360,92 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
               userId: actor.userId,
               sessionVersion: actor.sessionVersion,
             });
-            let layoutGroupId = existingGroupId || `mrl_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`;
+
+            // Validate actor's template-sharing/editing capability inside the transaction
+            const shareAuth = await resolveSharedLayoutEditAuthority(tx, actor, projectId);
+            if (sharingScope === 'PROJECT_SHARED' && !shareAuth.canShareProject) {
+              throw new MasterReportRouteError('LAYOUT_SHARING_FORBIDDEN', 403);
+            }
+
+            if (duplicatedFromId) {
+              const sourceRow = await tx.uboqTemplateDefinition.findFirst({
+                where: {
+                  id: duplicatedFromId,
+                  projectId,
+                  templateCode: MASTER_REPORT_TEMPLATE_CODE,
+                  isSystemPreset: false,
+                  OR: [{ sharingScope: 'PROJECT_SHARED' }, { createdById: actor.userId }],
+                },
+                select: { id: true },
+              });
+              if (!sourceRow) {
+                throw new MasterReportRouteError('LAYOUT_SOURCE_NOT_FOUND', 404);
+              }
+            }
+
+            const layoutGroupId = existingGroupId || `mrl_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`;
             let nextVersion = 1;
             let supersedesId: string | null = null;
             if (existingGroupId) {
-              const latest = await tx.uboqTemplateDefinition.findFirst({
-                where: { projectId, layoutGroupId: existingGroupId },
-                orderBy: { versionNumber: 'desc' },
-                select: { id: true, versionNumber: true },
-              });
-              if (latest) {
-                nextVersion = latest.versionNumber + 1;
-                supersedesId = latest.id;
-              } else {
-                layoutGroupId = `mrl_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`;
+              // Serialize concurrent updates to the same layout group to keep versionNumber monotonic and race-safe
+              if (typeof tx.$executeRaw === 'function') {
+                const lockKey = `master_boq_layout:${projectId}:${existingGroupId}`;
+                await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
               }
+
+              const [earliest, latest] = await Promise.all([
+                tx.uboqTemplateDefinition.findFirst({
+                  where: {
+                    projectId,
+                    layoutGroupId: existingGroupId,
+                    templateCode: MASTER_REPORT_TEMPLATE_CODE,
+                    isSystemPreset: false,
+                  },
+                  orderBy: { versionNumber: 'asc' },
+                  select: { id: true, createdById: true, sharingScope: true },
+                }),
+                tx.uboqTemplateDefinition.findFirst({
+                  where: {
+                    projectId,
+                    layoutGroupId: existingGroupId,
+                    templateCode: MASTER_REPORT_TEMPLATE_CODE,
+                    isSystemPreset: false,
+                  },
+                  orderBy: { versionNumber: 'desc' },
+                  select: { id: true, versionNumber: true, createdById: true, sharingScope: true },
+                }),
+              ]);
+
+              if (!latest) {
+                throw new MasterReportRouteError('LAYOUT_GROUP_NOT_FOUND', 404);
+              }
+
+              const originalOwnerId = earliest?.createdById ?? latest.createdById;
+              const isOriginalOwner = Boolean(originalOwnerId && originalOwnerId === actor.userId);
+              const isLatestOwner = Boolean(latest.createdById && latest.createdById === actor.userId);
+
+              if (latest.sharingScope === 'PRIVATE') {
+                // Only the original private layout owner may append revisions to a PRIVATE layout group
+                if (!isOriginalOwner || !isLatestOwner) {
+                  throw new MasterReportRouteError('LAYOUT_GROUP_OWNERSHIP_FORBIDDEN', 403);
+                }
+              } else {
+                // PROJECT_SHARED layout group: requires validated shared-template editing authority
+                if (!shareAuth.canShareProject) {
+                  throw new MasterReportRouteError('LAYOUT_EDIT_FORBIDDEN', 403);
+                }
+                // Non-owner collaborators cannot privatize another actor's shared layout group
+                if (!isOriginalOwner && sharingScope === 'PRIVATE') {
+                  throw new MasterReportRouteError('LAYOUT_PRIVATIZE_FORBIDDEN', 403);
+                }
+              }
+
+              if (expectedVersionNumber !== undefined && latest.versionNumber !== expectedVersionNumber) {
+                throw new MasterReportRouteError('LAYOUT_VERSION_CONFLICT', 409);
+              }
+
+              nextVersion = latest.versionNumber + 1;
+              supersedesId = latest.id;
             }
             const defHash = crypto
               .createHash('sha256')
@@ -357,6 +492,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
     return NextResponse.json({ error: 'UNSUPPORTED_ACTION' }, { status: 400, headers: NO_CACHE });
   } catch (err) {
+    if (err instanceof MasterReportRouteError || err instanceof SavedLayoutError) {
+      return NextResponse.json(
+        { error: err.code },
+        { status: err.status, headers: NO_CACHE }
+      );
+    }
     const msg = err instanceof Error ? err.message : '';
     const forbidden = /UNAUTHORIZED|FORBIDDEN|RBAC|PBAC|DENIED/i.test(msg);
     return NextResponse.json(
