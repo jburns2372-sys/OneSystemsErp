@@ -136,7 +136,7 @@ export default function ActiveProjectSelector({
                 Access: {currentAssignment.accessLevel.replace(/_/g, ' ').toUpperCase()}
               </span>
               <span style={{ fontSize: '0.72rem', color: 'var(--accent-color)', fontWeight: 600 }}>
-                Contract: ₱{(currentAssignment.project.contractAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                Contract: {currentAssignment.project.contractAmount ? `₱${currentAssignment.project.contractAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Pending'}
               </span>
             </div>
           </div>

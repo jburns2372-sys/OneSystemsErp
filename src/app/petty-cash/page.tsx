@@ -1,18 +1,30 @@
 import styles from '../projects/page.module.css';
+import { cookies } from 'next/headers';
+import { verifySession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 import PettyCashClient from './PettyCashClient';
 import PCAccountRow from './PCAccountRow';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PettyCashPage() {
-  const accounts = await prisma.pettyCashAccount.findMany({
-    include: { project: true, custodian: true }
-  });
-  
-  const projects = await prisma.project.findMany({ select: { id: true, name: true } });
-  const users = await prisma.user.findMany({ select: { id: true, name: true } });
+  const [__session, cookieStore, accounts, users] = await Promise.all([
+    verifySession(),
+    cookies(),
+    prisma.pettyCashAccount.findMany({
+      include: { project: true, custodian: true }
+    }),
+    prisma.user.findMany({ select: { id: true, name: true } }),
+  ]);
+  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const discoveredProjects = await listAuthorizedProjectsBasic(
+    prisma,
+    { userId: __session?.id || '', sessionVersion: __session?.sessionVersion ?? 0 },
+    { fallbackActiveProjectId: activeProjectId, orderByName: true }
+  );
+  const projects = discoveredProjects.projects.map((p) => ({ id: p.id, name: p.name }));
 
   return (
     <div className={styles.container}>

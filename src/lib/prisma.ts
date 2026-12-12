@@ -34,11 +34,14 @@ function createPrismaClient() {
           const rlsCtx = uboqRlsStorage.getStore();
           if (rlsCtx && !rlsCtx.inInteractiveTx && model) {
             return uboqRlsStorage.run({ ...rlsCtx, inInteractiveTx: true }, () =>
-              prismaBase.$transaction(async (tx) => {
-                await applyProjectRlsSessionVars(tx, rlsCtx);
-                const delegateKey = model.charAt(0).toLowerCase() + model.slice(1);
-                return (tx as unknown as Record<string, Record<string, (a: unknown) => Promise<unknown>>>)[delegateKey][operation](args);
-              })
+              prismaBase.$transaction(
+                async (tx) => {
+                  await applyProjectRlsSessionVars(tx, rlsCtx);
+                  const delegateKey = model.charAt(0).toLowerCase() + model.slice(1);
+                  return (tx as unknown as Record<string, Record<string, (a: unknown) => Promise<unknown>>>)[delegateKey][operation](args);
+                },
+                { maxWait: 15000, timeout: 30000 }
+              )
             );
           }
 

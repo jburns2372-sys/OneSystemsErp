@@ -5,7 +5,16 @@ import {
   type AwardedBoqRowClassification,
   type AwardedBoqVerificationReport,
 } from './awarded-boq-reconciler';
-import { neutralizeSpreadsheetFormulaForCsv } from './intake/security-guard';
+
+function neutralizeSpreadsheetFormulaText(rawText: string): string {
+  const text = String(rawText ?? '');
+  if (!text) return text;
+  // M02: Escape ALL formula-capable untrusted strings starting with =, +, -, @, tab (\t), or CR (\r)
+  if (/^[\t\r=+\-@]/.test(text) || /^\s+[=+\-@]/.test(text)) {
+    return `'${text}`;
+  }
+  return text;
+}
 
 export type MasterReportPurpose =
   | 'BOQ_SUMMARY'
@@ -14,6 +23,149 @@ export type MasterReportPurpose =
   | 'CUSTOM_REPORT';
 
 export type MasterColumnFormat = 'text' | 'number' | 'currency' | 'percent' | 'formula';
+
+export type SafeCalcOperator = 'ADD' | 'SUB' | 'MUL' | 'DIV_SAFE';
+
+export interface SafeCalculatedColumnSpec {
+  readonly id: string;
+  readonly heading: string;
+  readonly leftColumnKey: string;
+  readonly operator: SafeCalcOperator;
+  readonly rightColumnKey: string;
+  readonly format: 'number' | 'currency' | 'percent';
+}
+
+export const SAFE_NUMERIC_CALC_OPERANDS: ReadonlySet<string> = new Set([
+  'quantity',
+  'effectiveAwardedUnitRate',
+  'finalLineAmount',
+  'weightedPct',
+  'directUnitCost',
+  'directCost',
+  'ocmAmount',
+  'profitAmount',
+  'vatAmount',
+  'indirectCost',
+  'currentPeriodQty',
+  'currentPeriodAmt',
+  'previousAccomplishmentAmt',
+  'thisPeriodAmt',
+  'cumulativeAccomplishmentAmt',
+  'percentCompleted',
+]);
+
+export const INTERNAL_COST_COLUMN_KEYS: ReadonlySet<string> = new Set([
+  'directUnitCost',
+  'directCost',
+  'ocmAmount',
+  'profitAmount',
+  'indirectCost',
+]);
+
+export function sanitizeCalculatedColumns(
+  raw: unknown,
+  maskInternalCostColumns = false
+): SafeCalculatedColumnSpec[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SafeCalculatedColumnSpec[] = [];
+  const seenIds = new Set<string>();
+  for (const item of raw.slice(0, 12)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawId = String(rec.id ?? '').trim().replace(/^calc:/, '');
+    if (!/^[a-zA-Z0-9_-]{2,48}$/.test(rawId)) continue;
+    const id = `calc:${rawId}`;
+    if (seenIds.has(id)) continue;
+    const left = String(rec.leftColumnKey ?? '').trim();
+    const right = String(rec.rightColumnKey ?? '').trim();
+    const op = String(rec.operator ?? '').trim().toUpperCase() as SafeCalcOperator;
+    const fmt = String(rec.format ?? 'currency').trim() as 'number' | 'currency' | 'percent';
+    // Prevent arbitrary expressions and circular calc:* references
+    if (!SAFE_NUMERIC_CALC_OPERANDS.has(left) || !SAFE_NUMERIC_CALC_OPERANDS.has(right)) continue;
+    if (!['ADD', 'SUB', 'MUL', 'DIV_SAFE'].includes(op)) continue;
+    if (!['number', 'currency', 'percent'].includes(fmt)) continue;
+    if (maskInternalCostColumns && (INTERNAL_COST_COLUMN_KEYS.has(left) || INTERNAL_COST_COLUMN_KEYS.has(right))) {
+      continue;
+    }
+    const heading = String(rec.heading ?? rawId).replace(/[\x00-\x1f\x7f]/g, '').replace(/^[=+@-]+/, '').trim().slice(0, 90);
+    if (!heading) continue;
+    seenIds.add(id);
+    out.push({ id, heading, leftColumnKey: left, operator: op, rightColumnKey: right, format: fmt });
+  }
+  return out;
+}
+
+export function sanitizeColumnWidths(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const n = Number(v);
+    if (typeof k === 'string' && k.length <= 80 && Number.isFinite(n)) {
+      out[k] = Math.round(Math.min(480, Math.max(80, n)));
+    }
+  }
+  return out;
+}
+
+export function sanitizeFrozenColumns(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw.slice(0, 5)) {
+    const k = String(item ?? '').trim();
+    if (k && k.length <= 80 && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
+}
+
+export function evaluateSafeCalcValue(
+  spec: SafeCalculatedColumnSpec,
+  rowNumericValues: Record<string, number | null>
+): number | null {
+  const l = rowNumericValues[spec.leftColumnKey];
+  const r = rowNumericValues[spec.rightColumnKey];
+  if (l === null || l === undefined || r === null || r === undefined) return null;
+  if (!Number.isFinite(l) || !Number.isFinite(r)) return null;
+  let result: number;
+  switch (spec.operator) {
+    case 'ADD':
+      result = l + r;
+      break;
+    case 'SUB':
+      result = l - r;
+      break;
+    case 'MUL':
+      result = l * r;
+      break;
+    case 'DIV_SAFE':
+      if (Math.abs(r) < 1e-12) return null; // Zero-denominator protection
+      result = l / r;
+      break;
+    default:
+      return null;
+  }
+  if (!Number.isFinite(result)) return null;
+  return spec.format === 'percent' ? Number(result.toFixed(6)) : roundCurrency(result, 2);
+}
+
+export function redactMasterDatasetForRole(dataset: MasterBoqDataset, maskInternalCostColumns: boolean): MasterBoqDataset {
+  if (!maskInternalCostColumns) return dataset;
+  return {
+    ...dataset,
+    availableColumns: dataset.availableColumns.filter((c) => !INTERNAL_COST_COLUMN_KEYS.has(c.key)),
+    rows: dataset.rows.map((r) => ({
+      ...r,
+      directUnitCost: null,
+      directCost: null,
+      ocmAmount: null,
+      profitAmount: null,
+      indirectCost: null,
+    })),
+  };
+}
 
 export interface MasterReportColumnDef {
   readonly key: string;
@@ -96,6 +248,9 @@ export interface MasterReportLayoutConfig {
   readonly reportNumber: string;
   readonly periodEnding: string;
   readonly showSignatureBlock: boolean;
+  readonly frozenColumns?: ReadonlyArray<string>;
+  readonly columnWidths?: Readonly<Record<string, number>>;
+  readonly calculatedColumns?: ReadonlyArray<SafeCalculatedColumnSpec>;
 }
 
 export interface ProjectedMasterReportColumn {
@@ -103,6 +258,9 @@ export interface ProjectedMasterReportColumn {
   readonly heading: string;
   readonly group: MasterReportColumnDef['group'];
   readonly format: MasterColumnFormat;
+  readonly widthPx?: number;
+  readonly frozen?: boolean;
+  readonly calcSpec?: SafeCalculatedColumnSpec;
 }
 
 export interface ProjectedMasterReportRow {
@@ -274,7 +432,7 @@ export const MASTER_REPORT_PRESETS: Readonly<Record<MasterReportPurpose, MasterR
 function safeHeadingText(raw: string | undefined, fallback: string): string {
   const trimmed = String(raw ?? '').trim().slice(0, 120);
   if (!trimmed) return fallback;
-  return neutralizeSpreadsheetFormulaForCsv(trimmed);
+  return neutralizeSpreadsheetFormulaText(trimmed);
 }
 
 function toNumOrNull(val: unknown): number | null {
@@ -485,21 +643,64 @@ export function buildMasterBoqDatasetFromSource(params: {
 export function projectMasterBoqReport(
   dataset: MasterBoqDataset,
   config: MasterReportLayoutConfig,
-  verifiedProgress?: ReadonlyArray<VerifiedProgressInputRow>
+  verifiedProgress?: ReadonlyArray<VerifiedProgressInputRow>,
+  options?: { readonly maskInternalCostColumns?: boolean }
 ): ProjectedMasterReport {
-  const colMap = new Map(dataset.availableColumns.map((c) => [c.key, c]));
+  const maskInternal = Boolean(options?.maskInternalCostColumns);
+  const colMap = new Map(
+    dataset.availableColumns
+      .filter((c) => !maskInternal || !INTERNAL_COST_COLUMN_KEYS.has(c.key))
+      .map((c) => [c.key, c])
+  );
+  const safeCalcs = sanitizeCalculatedColumns(config.calculatedColumns, maskInternal);
+  const calcMap = new Map(safeCalcs.map((c) => [c.id, c]));
+  const safeWidths = sanitizeColumnWidths(config.columnWidths);
+  const frozenSet = new Set(sanitizeFrozenColumns(config.frozenColumns));
+
   const columns: ProjectedMasterReportColumn[] = [];
   const seen = new Set<string>();
 
   for (const key of config.selectedColumns) {
+    if (seen.has(key)) continue;
+    const calcSpec = calcMap.get(key);
+    if (calcSpec) {
+      seen.add(key);
+      columns.push({
+        key: calcSpec.id,
+        heading: safeHeadingText(config.headingAliases[key], calcSpec.heading),
+        group: 'BOQ',
+        format: calcSpec.format,
+        widthPx: safeWidths[key],
+        frozen: frozenSet.has(key),
+        calcSpec,
+      });
+      continue;
+    }
     const def = colMap.get(key);
-    if (!def || seen.has(key)) continue;
+    if (!def) continue;
     seen.add(key);
     columns.push({
       key: def.key,
       heading: safeHeadingText(config.headingAliases[key], def.defaultHeading),
       group: def.group,
       format: def.format,
+      widthPx: safeWidths[key],
+      frozen: frozenSet.has(key),
+    });
+  }
+
+  // Also include any defined calculated columns not explicitly in selectedColumns
+  for (const calcSpec of safeCalcs) {
+    if (seen.has(calcSpec.id)) continue;
+    seen.add(calcSpec.id);
+    columns.push({
+      key: calcSpec.id,
+      heading: safeHeadingText(config.headingAliases[calcSpec.id], calcSpec.heading),
+      group: 'BOQ',
+      format: calcSpec.format,
+      widthPx: safeWidths[calcSpec.id],
+      frozen: frozenSet.has(calcSpec.id),
+      calcSpec,
     });
   }
 
@@ -507,10 +708,27 @@ export function projectMasterBoqReport(
     for (const fallbackKey of MASTER_REPORT_PRESETS.BOQ_SUMMARY.selectedColumns) {
       const def = colMap.get(fallbackKey);
       if (def) {
-        columns.push({ key: def.key, heading: def.defaultHeading, group: def.group, format: def.format });
+        columns.push({
+          key: def.key,
+          heading: def.defaultHeading,
+          group: def.group,
+          format: def.format,
+          widthPx: safeWidths[def.key],
+          frozen: frozenSet.has(def.key),
+        });
       }
     }
   }
+
+  // Anchor all pinned/frozen columns contiguously at the left edge (preserving relative order within
+  // pinned and unpinned groups) so browser sticky panes and OOXML Excel xSplit freeze panes match 1:1,
+  // even when the user pins nonconsecutive columns (e.g., itemCode + finalLineAmount).
+  const orderedColumns: ProjectedMasterReportColumn[] = [
+    ...columns.filter((c) => c.frozen),
+    ...columns.filter((c) => !c.frozen),
+  ];
+  columns.length = 0;
+  columns.push(...orderedColumns);
 
   const progressByCell = new Map<string, VerifiedProgressInputRow>();
   const progressByCode = new Map<string, VerifiedProgressInputRow>();
@@ -571,8 +789,31 @@ export function projectMasterBoqReport(
       if (cumAmt !== null) cumTotal = roundCurrency(cumTotal + cumAmt, 2);
     }
 
+    const rowNumericLookup: Record<string, number | null> = {
+      quantity: r.quantity,
+      effectiveAwardedUnitRate: r.effectiveAwardedUnitRate !== null ? roundCurrency(r.effectiveAwardedUnitRate, 2) : null,
+      finalLineAmount: r.finalLineAmount !== null ? roundCurrency(r.finalLineAmount, 2) : null,
+      weightedPct: rowWeightedPct !== null ? Number(rowWeightedPct.toFixed(6)) : null,
+      directUnitCost: maskInternal ? null : (r.directUnitCost !== null ? roundCurrency(r.directUnitCost, 2) : null),
+      directCost: maskInternal ? null : (r.directCost !== null ? roundCurrency(r.directCost, 2) : null),
+      ocmAmount: maskInternal ? null : (r.ocmAmount !== null ? roundCurrency(r.ocmAmount, 2) : null),
+      profitAmount: maskInternal ? null : (r.profitAmount !== null ? roundCurrency(r.profitAmount, 2) : null),
+      vatAmount: r.vatAmount !== null ? roundCurrency(r.vatAmount, 2) : null,
+      indirectCost: maskInternal ? null : (r.indirectCost !== null ? roundCurrency(r.indirectCost, 2) : null),
+      currentPeriodQty: currQty,
+      currentPeriodAmt: currAmt,
+      previousAccomplishmentAmt: prevAmt,
+      thisPeriodAmt: currAmt,
+      cumulativeAccomplishmentAmt: cumAmt,
+      percentCompleted: pctCompleted !== null ? Number(pctCompleted.toFixed(6)) : null,
+    };
+
     const values: Record<string, string | number | null> = {};
     for (const col of columns) {
+      if (col.calcSpec) {
+        values[col.key] = isPay ? evaluateSafeCalcValue(col.calcSpec, rowNumericLookup) : null;
+        continue;
+      }
       if (col.key.startsWith('extra:')) {
         const ek = col.key.slice(6);
         values[col.key] = r.extraSourceColumns[ek] ?? null;
@@ -723,7 +964,7 @@ export async function exportMasterReportToXlsxBuffer(
 
   // Project Identity & Provenance Header Block
   const addInfoRow = (label: string, value: string, bold = false) => {
-    const row = ws.addRow([neutralizeSpreadsheetFormulaForCsv(label), neutralizeSpreadsheetFormulaForCsv(value)]);
+    const row = ws.addRow([neutralizeSpreadsheetFormulaText(label), neutralizeSpreadsheetFormulaText(value)]);
     row.font = { bold, size: bold ? 12 : 10 };
   };
 
@@ -802,7 +1043,7 @@ export async function exportMasterReportToXlsxBuffer(
           return { formula: `${cumCol}${excelRowNum}/$${amtCol}$${totalRowPlaceholderNum}`, result: val };
         }
       }
-      if (typeof val === 'string') return neutralizeSpreadsheetFormulaForCsv(val);
+      if (typeof val === 'string') return neutralizeSpreadsheetFormulaText(val);
       return val ?? '';
     });
 
@@ -875,14 +1116,223 @@ export async function exportMasterReportToXlsxBuffer(
     sigRoles.font = { bold: true };
   }
 
-  // Sensible column widths
+  // Apply user-configured column widths (or sensible defaults)
   report.columns.forEach((col, i) => {
-    ws.getColumn(i + 1).width =
+    const defaultWidth =
       col.key === 'description' ? 46 : col.key === 'remarks' ? 24 : col.format === 'currency' ? 18 : 14;
+    ws.getColumn(i + 1).width = col.widthPx
+      ? Math.max(8, Math.min(72, Math.round(col.widthPx / 7)))
+      : defaultWidth;
   });
+
+  // Freeze header row and any leading selected frozen columns in the exported worksheet
+  let leadingFrozenCount = 0;
+  for (const col of report.columns) {
+    if (col.frozen) leadingFrozenCount++;
+    else break;
+  }
+  ws.views = [
+    {
+      state: 'frozen',
+      xSplit: leadingFrozenCount,
+      ySplit: headerRow.number,
+    },
+  ];
 
   const arrayBuf = await wb.xlsx.writeBuffer();
   return Buffer.from(arrayBuf);
+}
+
+function pdfEscapeText(input: string): string {
+  return String(input ?? '')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+}
+
+function formatPdfCell(val: string | number | null | undefined, fmt: MasterColumnFormat): string {
+  if (val === null || val === undefined || val === '') return '';
+  if (typeof val === 'number') {
+    if (fmt === 'percent') return `${(val * 100).toFixed(2)}%`;
+    if (fmt === 'currency') {
+      return val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    return val.toLocaleString('en-US', { maximumFractionDigits: 4 });
+  }
+  return String(val);
+}
+
+/**
+ * Generates a real, multi-page binary PDF 1.4 document (Landscape A4: 842 x 595 pt)
+ * from a verified ProjectedMasterReport without requiring external browser/paid PDF services.
+ * Preserves exact contractual totals, source provenance, and issued/working-copy status.
+ */
+export function exportMasterReportToPdfBuffer(
+  dataset: MasterBoqDataset,
+  report: ProjectedMasterReport,
+  options?: { readonly issuedSnapshotId?: string | null; readonly reportSha256?: string | null }
+): Buffer {
+  const pageWidth = 842;
+  const pageHeight = 595;
+  const marginX = 28;
+  const contentWidth = pageWidth - marginX * 2;
+  const cols = report.columns;
+
+  const rawWeights = cols.map((c) => c.widthPx ?? (c.key === 'description' ? 260 : c.format === 'currency' ? 115 : 90));
+  const totalWeight = rawWeights.reduce((a, b) => a + b, 0) || 1;
+  const colWidths = rawWeights.map((w) => (w / totalWeight) * contentWidth);
+  const colXs: number[] = [];
+  let cursorX = marginX;
+  for (const w of colWidths) {
+    colXs.push(cursorX);
+    cursorX += w;
+  }
+
+  const truncateForWidth = (text: string, widthPt: number, charWidth = 4.6) => {
+    const maxChars = Math.max(4, Math.floor((widthPt - 6) / charWidth));
+    if (text.length <= maxChars) return text;
+    return `${text.slice(0, Math.max(1, maxChars - 3))}...`;
+  };
+
+  const rowsPerPage = 24;
+  const totalRowChunks = Math.max(1, Math.ceil(report.rows.length / rowsPerPage));
+  const pageStreams: string[] = [];
+
+  for (let pIdx = 0; pIdx < totalRowChunks; pIdx++) {
+    const chunk = report.rows.slice(pIdx * rowsPerPage, (pIdx + 1) * rowsPerPage);
+    const ops: string[] = [];
+
+    // Header Block
+    ops.push('BT');
+    ops.push('/F2 12 Tf');
+    ops.push(`1 0 0 1 ${marginX} ${pageHeight - 30} Tm (${pdfEscapeText(report.reportTitle)}) Tj`);
+    ops.push('/F1 8 Tf');
+    const meta1 = `Project: ${dataset.projectName}${dataset.contractNumber ? ` | Contract: ${dataset.contractNumber}` : ''}${dataset.clientName ? ` | Client: ${dataset.clientName}` : ''}`;
+    ops.push(`1 0 0 1 ${marginX} ${pageHeight - 44} Tm (${pdfEscapeText(meta1.slice(0, 140))}) Tj`);
+    const statusBanner = options?.issuedSnapshotId
+      ? `ISSUED IMMUTABLE SNAPSHOT: ${options.issuedSnapshotId} | Report SHA-256: ${(options.reportSha256 ?? '').slice(0, 16)}`
+      : report.isWorkingCopyOnly
+        ? 'WORKING COPY ONLY — Non-certifying draft export derived from immutable Awarded BOQ source.'
+        : 'READ-ONLY MASTER BOQ REPORT — Derived from immutable Awarded BOQ source.';
+    ops.push(`1 0 0 1 ${marginX} ${pageHeight - 56} Tm (${pdfEscapeText(statusBanner)}) Tj`);
+    const meta2 = `Source: ${dataset.sourceFileName} (SHA-256: ${dataset.sourceSha256Hash.slice(0, 16)}) | Pay Items: ${report.totals.payItemCount} | Recalculated BOQ Total: PHP ${formatPdfCell(report.totals.contractTotal, 'currency')}`;
+    ops.push(`1 0 0 1 ${marginX} ${pageHeight - 68} Tm (${pdfEscapeText(meta2)}) Tj`);
+    if (report.officialContractDisclosure) {
+      ops.push(`1 0 0 1 ${marginX} ${pageHeight - 80} Tm (${pdfEscapeText(report.officialContractDisclosure.slice(0, 145))}) Tj`);
+    }
+    ops.push('ET');
+
+    // Table Header Bar
+    const tableTopY = pageHeight - 96;
+    ops.push('0.12 0.16 0.24 rg');
+    ops.push(`${marginX} ${tableTopY - 16} ${contentWidth} 18 re f`);
+    ops.push('1 1 1 rg');
+    ops.push('BT /F2 7.5 Tf');
+    cols.forEach((c, cIdx) => {
+      const label = truncateForWidth(c.frozen ? `[PIN] ${c.heading}` : c.heading, colWidths[cIdx], 4.8);
+      ops.push(`1 0 0 1 ${(colXs[cIdx] + 3).toFixed(1)} ${tableTopY - 10} Tm (${pdfEscapeText(label)}) Tj`);
+    });
+    ops.push('ET');
+
+    // Data Rows
+    let y = tableTopY - 32;
+    chunk.forEach((row, rIdx) => {
+      const isHeading = row.classification === 'HEADING' || row.classification === 'SUBHEADING';
+      if (isHeading) {
+        ops.push('0.91 0.94 0.98 rg');
+        ops.push(`${marginX} ${y - 4} ${contentWidth} 16 re f`);
+      } else if (rIdx % 2 === 1) {
+        ops.push('0.97 0.98 0.99 rg');
+        ops.push(`${marginX} ${y - 4} ${contentWidth} 16 re f`);
+      }
+      ops.push('0.1 0.12 0.16 rg');
+      ops.push(`BT ${isHeading ? '/F2' : '/F1'} 7.2 Tf`);
+      cols.forEach((c, cIdx) => {
+        const rawText = formatPdfCell(row.values[c.key], c.format);
+        const text = truncateForWidth(rawText, colWidths[cIdx], 4.3);
+        ops.push(`1 0 0 1 ${(colXs[cIdx] + 3).toFixed(1)} ${y} Tm (${pdfEscapeText(text)}) Tj`);
+      });
+      ops.push('ET');
+      y -= 16;
+    });
+
+    // Totals Row on final page
+    if (pIdx === totalRowChunks - 1) {
+      ops.push('0.88 0.92 0.96 rg');
+      ops.push(`${marginX} ${y - 5} ${contentWidth} 18 re f`);
+      ops.push('0 0 0 rg');
+      ops.push('BT /F2 7.8 Tf');
+      cols.forEach((c, cIdx) => {
+        let totalText = '';
+        if (cIdx === 0) totalText = 'TOTAL';
+        else if (c.key === 'finalLineAmount') totalText = formatPdfCell(report.totals.contractTotal, 'currency');
+        else if (c.key === 'weightedPct') totalText = formatPdfCell(report.totals.weightedPctSum, 'percent');
+        else if (c.key === 'currentPeriodAmt' || c.key === 'thisPeriodAmt')
+          totalText = formatPdfCell(report.totals.currentPeriodTotal, 'currency');
+        else if (c.key === 'previousAccomplishmentAmt')
+          totalText = formatPdfCell(report.totals.previousAccomplishmentTotal, 'currency');
+        else if (c.key === 'cumulativeAccomplishmentAmt')
+          totalText = formatPdfCell(report.totals.cumulativeAccomplishmentTotal, 'currency');
+        else if (c.key === 'percentCompleted')
+          totalText = formatPdfCell(report.totals.overallPercentCompleted, 'percent');
+        if (totalText) {
+          ops.push(`1 0 0 1 ${(colXs[cIdx] + 3).toFixed(1)} ${y} Tm (${pdfEscapeText(truncateForWidth(totalText, colWidths[cIdx], 4.6))}) Tj`);
+        }
+      });
+      ops.push('ET');
+    }
+
+    // Page Footer
+    ops.push('0.35 0.4 0.48 rg');
+    ops.push('BT /F1 7.5 Tf');
+    ops.push(
+      `1 0 0 1 ${marginX} 20 Tm (${pdfEscapeText(`OneSystemsERP Master BOQ Report | Page ${pIdx + 1} of ${totalRowChunks}`)}) Tj`
+    );
+    ops.push('ET');
+
+    pageStreams.push(ops.join('\n'));
+  }
+
+  // Assemble valid PDF 1.4 object table
+  const objects: string[] = [];
+  // Obj 1: Catalog, Obj 2: Pages, Obj 3: Helvetica, Obj 4: Helvetica-Bold
+  const pageObjNums: number[] = [];
+  const baseObjNum = 5;
+  for (let i = 0; i < pageStreams.length; i++) {
+    pageObjNums.push(baseObjNum + i * 2);
+  }
+  objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  objects.push(
+    `2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageObjNums.length} >>\nendobj\n`
+  );
+  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+  objects.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n');
+
+  pageStreams.forEach((stream, i) => {
+    const pageNumObj = baseObjNum + i * 2;
+    const contentNumObj = pageNumObj + 1;
+    objects.push(
+      `${pageNumObj} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentNumObj} 0 R >>\nendobj\n`
+    );
+    objects.push(
+      `${contentNumObj} 0 obj\n<< /Length ${Buffer.byteLength(stream, 'utf8')} >>\nstream\n${stream}\nendstream\nendobj\n`
+    );
+  });
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += obj;
+  }
+  const xrefStart = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf8');
 }
 
 /**

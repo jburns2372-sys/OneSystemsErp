@@ -101,6 +101,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         let fieldRelevance: unknown = null;
         let projectRelevance: DocumentRelevanceAssessment | null = null;
         let extractionVerified = false;
+        let extractionErrorCode: string | null = null;
+        let diagnosticRef: string | null = null;
 
         if (projectRecord) {
           const knownRefs: string[] = [];
@@ -164,14 +166,26 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
               });
               extractionVerified = true;
             }
-          } catch {
+          } catch (extractErr) {
             // Rule 5: Extraction failures MUST NEVER be treated as verified project information.
             extractionVerified = false;
+            const errMsg = extractErr instanceof Error ? extractErr.message : String(extractErr ?? '');
+            extractionErrorCode = /UBOQ_OCR_TRAINEDDATA_MISSING/i.test(errMsg)
+              ? 'UBOQ_OCR_TRAINEDDATA_MISSING'
+              : /UBOQ_OCR_WORKER_SCRIPT_MISSING/i.test(errMsg)
+                ? 'UBOQ_OCR_WORKER_SCRIPT_MISSING'
+                : /UBOQ_OCR_TIMEOUT/i.test(errMsg)
+                  ? 'UBOQ_OCR_TIMEOUT'
+                  : /UBOQ_PDF_WORKER_UNAVAILABLE/i.test(errMsg)
+                    ? 'UBOQ_PDF_WORKER_UNAVAILABLE'
+                    : 'UBOQ_DOCUMENT_EXTRACTION_FAILED';
+            diagnosticRef = `DIAG-DOC-${Date.now().toString(36).toUpperCase()}`;
+            console.error('[UBOQ_DOC_EXTRACTION_FAILED]', JSON.stringify({ diagnosticRef, projectId, documentRole, code: extractionErrorCode }));
             projectRelevance = {
               status: 'NEEDS_CONFIRMATION',
               disposition: 'HOLD_FOR_USER_CONFIRMATION',
               confidence: 0,
-              reason: 'Document contents could not be verified automatically; held for user confirmation before using in project records.',
+              reason: 'Document contents could not be verified automatically; stored safely in the private register and held for retry or user confirmation.',
               matchedSignals: [],
               conflictingSignals: [],
               extractedIdentifiers: {
@@ -213,6 +227,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
             ? 'UNVERIFIED_EXTRACTION_HOLD'
             : 'PENDING_CLASSIFICATION_REVIEW';
 
+        const processingStatus = extractionErrorCode
+          ? 'PROCESSING_FAILED'
+          : isHeldForConfirmation || !extractionVerified
+            ? 'VERIFICATION_REQUIRED'
+            : contractExtraction
+              ? 'VERIFICATION_REQUIRED'
+              : 'EXTRACTED';
+
         try {
           const created = await prisma.$transaction(async (tx) => {
             await applyProjectRlsSessionVars(tx, {
@@ -226,8 +248,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
                 isLockedImmutable: true, uploadedById: actor.userId,
                 metadataJson: {
                   intakeMode: 'EVIDENCE_ONLY',
+                  processingStatus,
                   reviewState,
                   extractionVerified,
+                  ...(extractionErrorCode ? { extractionErrorCode, lastDiagnosticRef: diagnosticRef } : {}),
                   financialProcessingHeld: isHeldForConfirmation || !extractionVerified || isSupportingEvidence,
                   operationalProcessingHeld: isHeldForConfirmation || !extractionVerified,
                   excludedFromAwardedContractCalculations: isSupportingEvidence || isHeldForConfirmation || !extractionVerified,
@@ -243,7 +267,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
             id: created.id,
             duplicate: false,
             status: isHeldForConfirmation ? 'NEEDS_CONFIRMATION' : 'PRESERVED_EVIDENCE',
+            processingStatus,
             extractionVerified,
+            ...(extractionErrorCode ? { extractionErrorCode, diagnosticRef } : {}),
             projectRelevance,
           }, {
             status: 201,

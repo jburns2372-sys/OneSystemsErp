@@ -2,7 +2,7 @@ import { verifySession } from '@/lib/dal/auth';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import { logout } from '@/app/actions/auth';
-import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 import { resolveEffectiveHeaderAccessContext } from '@/lib/uboq/ux-helpers';
 import ActiveProjectSelector from './ActiveProjectSelector';
 import ExitRolePreviewButton from './ExitRolePreviewButton';
@@ -30,60 +30,22 @@ export default async function Topbar() {
     const dbUser = await prisma.user.findUnique({ where: { id: sessionId } });
     user = dbUser;
     if (dbUser) {
-      const user = dbUser;
-      accessContext = resolveEffectiveHeaderAccessContext(user.role, rawSimulatedRole);
-      const loadScopedProjects = async () => {
-        if (accessContext.isGlobalProjectReader) {
-          const allProjects = await prisma.project.findMany({
-            orderBy: { name: 'asc' },
-            select: { id: true, name: true, contractAmount: true, originalContractDuration: true },
-          });
-          return allProjects.map((p) => ({
-            projectId: p.id,
-            project: p,
-            projectRole: accessContext.realRoleCode,
-            accessLevel: 'FULL',
-          }));
-        }
-        const [directAssignments, managedProjects] = await Promise.all([
-          prisma.projectUserAssignment.findMany({
-            where: { userId: user.id, assignmentStatus: { in: ['active', 'ACTIVE'] } },
-            include: { project: { select: { name: true, contractAmount: true, originalContractDuration: true } } },
-            orderBy: { project: { name: 'asc' } },
-          }),
-          prisma.project.findMany({
-            where: { managerId: user.id },
-            orderBy: { name: 'asc' },
-            select: { id: true, name: true, contractAmount: true, originalContractDuration: true },
-          }),
-        ]);
-        const seen = new Set(directAssignments.map((a) => a.projectId));
-        return [
-          ...directAssignments,
-          ...managedProjects
-            .filter((p) => !seen.has(p.id))
-            .map((p) => ({
-              projectId: p.id,
-              project: p,
-              projectRole: accessContext.realRoleCode,
-              accessLevel: 'MANAGER',
-            })),
-        ];
-      };
-
-      // Under PostgreSQL FORCE RLS (uboq_check_tenant_rls), Project and ProjectUserAssignment
-      // require a signed project RLS context. Bind the active project cookie truthfully using
-      // the authenticated DB user's real session without widening privileges.
-      try {
-        assignments = activeProjectId
-          ? await withUboqRlsContext(
-              { userId: user.id, sessionVersion, projectId: activeProjectId },
-              loadScopedProjects
-            )
-          : await loadScopedProjects();
-      } catch {
-        assignments = [];
-      }
+      accessContext = resolveEffectiveHeaderAccessContext(dbUser.role, rawSimulatedRole);
+      const discovered = await listAuthorizedProjectsBasic(
+        prisma,
+        { userId: dbUser.id, sessionVersion },
+        { fallbackActiveProjectId: activeProjectId, orderByName: true, previewRecent: true }
+      );
+      assignments = discovered.projects.map((p) => ({
+        projectId: p.id,
+        project: {
+          name: p.name,
+          contractAmount: p.contractAmount,
+          originalContractDuration: p.originalContractDuration,
+        },
+        projectRole: accessContext.realRoleCode,
+        accessLevel: accessContext.isGlobalProjectReader ? 'FULL' : 'ASSIGNED',
+      }));
     }
   }
 

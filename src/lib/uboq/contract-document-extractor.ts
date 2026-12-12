@@ -68,6 +68,7 @@ export interface ExtractedContractDocument {
     readonly contractReference: ExtractedContractField<string> | null;
     readonly noticeOfAwardRef: ExtractedContractField<string> | null;
     readonly noticeToProceedRef: ExtractedContractField<string> | null;
+    readonly approvedBudgetAmount?: ExtractedContractField<number> | null;
     readonly awardedAmount: ExtractedContractField<number> | null;
     readonly currency: string | null;
     readonly pricingBasis: ContractPricingBasis;
@@ -122,6 +123,7 @@ export interface CrossDocumentReconciliationReport {
     readonly contractReference: string | null;
     readonly noticeOfAwardRef: string | null;
     readonly noticeToProceedRef: string | null;
+    readonly approvedBudgetAmount?: number | null;
     readonly awardedAmount: number | null;
     readonly currency: string | null;
     readonly pricingBasis: ContractPricingBasis;
@@ -285,18 +287,22 @@ function detectDocumentKindFromContent(fullText: string): {
 
   if (/\bSUBJECT:\s*Notice\s+of\s+Award\b|\bTEST\s+AWARD\s+PARTICULARS\b|\bAWARD\s+PARTICULARS\b|\bSimulated\s+award\s+notice\b/i.test(fullText)) {
     add('NOTICE_OF_AWARD', 6, 'Contains Notice of Award subject/award particulars');
-  } else if (/\bReference\s+No\.?\s*[|:]?\s*NOA[-_A-Z0-9]+/i.test(fullText)) {
+  } else if (/\bReference\s+No\.?\s*[|:]?\s*NOA[-_A-Z0-9]+|\bNOA\s*(?:No\.?|#)\s*[:#]?\s*[A-Z0-9/_-]+/i.test(fullText)) {
     add('NOTICE_OF_AWARD', 5, 'Primary Reference No. is an NOA identifier');
-  } else if (/^\s*NOTICE\s+OF\s+AWARD\b/im.test(fullText)) {
-    add('NOTICE_OF_AWARD', 4, 'Contains Notice of Award heading');
+  } else if (/\bNOTICE\s+OF\s+AWARD\b/i.test(fullText)) {
+    add('NOTICE_OF_AWARD', 5, 'Contains Notice of Award heading');
+  } else if (/\bhereby\s+awarded\b|\bnotice\s+of\s+award\b/i.test(fullText)) {
+    add('NOTICE_OF_AWARD', 4, 'Contains award notification language');
   }
 
   if (/\bCOMMENCEMENT\s+PARTICULARS\b|\bAuthorized\s+Start\s+Date\b|\bgiven\s+this\s+(?:dummy\s+)?Notice\s+to\s+Proceed\b|\bSimulated\s+commencement\s+authorization\b/i.test(fullText)) {
     add('NOTICE_TO_PROCEED', 6, 'Contains Notice to Proceed commencement particulars');
-  } else if (/\bReference\s+No\.?\s*[|:]?\s*NTP[-_A-Z0-9]+/i.test(fullText)) {
+  } else if (/\bReference\s+No\.?\s*[|:]?\s*NTP[-_A-Z0-9]+|\bNTP\s*(?:No\.?|#)\s*[:#]?\s*[A-Z0-9/_-]+/i.test(fullText)) {
     add('NOTICE_TO_PROCEED', 5, 'Primary Reference No. is an NTP identifier');
-  } else if (/^\s*NOTICE\s+TO\s+PROCEED\b/im.test(fullText)) {
-    add('NOTICE_TO_PROCEED', 4, 'Contains Notice to Proceed heading');
+  } else if (/\bNOTICE\s+TO\s+PROCEED\b/i.test(fullText)) {
+    add('NOTICE_TO_PROCEED', 5, 'Contains Notice to Proceed heading');
+  } else if (/\bproceed\s+with\s+the\s+(?:work|execution|implementation|delivery)\b|\bupon\s+receipt\s+of\s+this\s+Notice\b/i.test(fullText)) {
+    add('NOTICE_TO_PROCEED', 4, 'Contains Notice to Proceed execution language');
   }
 
   if (/\bBILL\s+OF\s+QUANTITIES\b/i.test(fullText) && scores.CONTRACT_AGREEMENT.score === 0) {
@@ -466,8 +472,10 @@ export function extractContractDocumentFromPages(
     lines,
     [
       [/^Project\s+(?:and|\/|&)\s+Contract\s+ID\s*[|:]?\s+(.+)$/i, 'Project / Contract ID'],
-      [/^Project\s+(?:ID|Code|Ref(?:erence)?)\s*[|:]?\s+(.+)$/i, 'Project ID'],
-      [/^Contract\s+ID\s*[|:]?\s+(.+)$/i, 'Contract ID'],
+      [/^Project\s+(?:ID|Code|Ref(?:erence)?)\s*(?:No\.?)?\s*[|:]?\s+(.+)$/i, 'Project ID'],
+      [/^(?:Contract\s+ID|IB\s+No\.?|ITB\s+No\.?|Bid\s+Ref(?:erence)?(?:\s+No\.?)?|Solicitation\s+No\.?)\s*[|:]?\s+(.+)$/i, 'Contract / Bid Reference'],
+      [/\b(BAC[-_][0-9]{4}[-_][0-9A-Z]{1,4}[-_][0-9A-Z]{2,8})\b/i, 'BAC Reference'],
+      [/\b(?:IB|ITB|PR|PB)\s*No\.?\s*[:#]?\s*([A-Z0-9]{2,}[-_/][A-Z0-9/_-]{2,32})\b/i, 'Procurement Reference'],
     ],
     { valueCleaner: cleanRefToken }
   );
@@ -483,6 +491,7 @@ export function extractContractDocumentFromPages(
     ],
     { valueCleaner: cleanEntityText }
   );
+  if (clientName && /^(delivery|supply|installation|testing|commissioning)[.,]?$/i.test(clientName.value.trim())) clientName = null;
   // Fallback: top letterhead line above "PROJECT OWNER" / "CLIENT"
   if (!clientName && lines.length >= 2 && /PROJECT\s+OWNER|CLIENT/i.test(lines[1].line)) {
     const letterhead = cleanEntityText(lines[0].line);
@@ -529,9 +538,30 @@ export function extractContractDocumentFromPages(
       [/^Contract\s+Agreement\s*[|:]\s*(.+)$/i, 'Contract Agreement'],
       [/^Contract\s+Agreement\s+([A-Z]{2,}[-_][A-Z0-9_-]+)/i, 'Contract Agreement'],
       [/^Contract\s+(?:Ref(?:erence)?|No\.?)\s*[|:]?\s+(.+)$/i, 'Contract Ref'],
+      [/\bPurchase\s+Order\s+No\.?\s*[:#]?\s*([A-Z0-9][A-Z0-9/_-]{2,40})\b/i, 'Purchase Order No.'],
     ],
     { valueCleaner: cleanRefToken }
   );
+  if (!contractReference) {
+    for (const p of pages) {
+      const flat = normalizeWhitespace(p.text);
+      const poMatch = /\bPurchase\s+Order\s+No\.?\s*[:#]?\s*([A-Z0-9][A-Z0-9/_-]{2,40})\b/i.exec(flat);
+      if (poMatch) {
+        const cleaned = cleanRefToken(poMatch[1]);
+        if (cleaned) {
+          contractReference = {
+            value: cleaned,
+            rawText: poMatch[1],
+            pageNumber: p.pageNumber,
+            snippet: makeSnippet(poMatch[0]),
+            confidence: clampConfidence((p.confidence ?? 0.92) * 0.94),
+            sourceLabel: 'Purchase Order No.',
+          };
+          break;
+        }
+      }
+    }
+  }
   if (!contractReference && genericRef && (kindInfo.kind === 'CONTRACT_AGREEMENT' || /^CA[-_]/i.test(genericRef.value))) {
     contractReference = genericRef;
   }
@@ -539,43 +569,103 @@ export function extractContractDocumentFromPages(
   let noticeOfAwardRef = findLabeledValue(
     lines,
     [
-      [/^Notice\s+of\s+Award\s*[|:]\s*(.+)$/i, 'Notice of Award'],
+      [/^Notice\s+of\s+Award\s*(?:No\.?|#)?\s*[|:]\s*(.+)$/i, 'Notice of Award'],
+      [/\bNOA\s*(?:No\.?|#)\s*[|:#]?\s*([A-Z0-9][A-Z0-9/_-]{2,40})\b/i, 'NOA Number'],
       [/^Notice\s+of\s+Award\s+([A-Z]{2,}[-_][A-Z0-9_-]+)/i, 'Notice of Award'],
       [/\b(NOA[-_][A-Z0-9_-]{3,40})\b/i, 'Notice of Award Reference'],
+      ...(kindInfo.kind === 'NOTICE_OF_AWARD'
+        ? [
+            [/\b(?:Award|Control|Doc(?:ument)?)\s*No\.?\s*[:#]?\s*([0-9]{2,4}-[0-9]{2}-[0-9]{2,6})\b/i, 'NOA Control Number'] as const,
+            [/^\s*(?:No\.?\s*[:#]?\s*)?([0-9]{2}-[0-9]{2}-[0-9]{3,6})\s*$/i, 'NOA Header Control Number'] as const,
+          ]
+        : []),
     ],
     { valueCleaner: cleanRefToken }
   );
   if (genericRef && (kindInfo.kind === 'NOTICE_OF_AWARD' || /^NOA[-_]/i.test(genericRef.value))) {
-    noticeOfAwardRef = genericRef;
+    noticeOfAwardRef = noticeOfAwardRef ?? genericRef;
   }
 
   let noticeToProceedRef = findLabeledValue(
     lines,
     [
-      [/^Notice\s+to\s+Proceed\s*[|:]\s*(.+)$/i, 'Notice to Proceed'],
+      [/^Notice\s+to\s+Proceed\s*(?:No\.?|#)?\s*[|:]\s*(.+)$/i, 'Notice to Proceed'],
+      [/\bNTP\s*(?:No\.?|#)\s*[|:#]?\s*([A-Z0-9][A-Z0-9/_-]{2,40})\b/i, 'NTP Number'],
       [/^Notice\s+to\s+Proceed\s+([A-Z]{2,}[-_][A-Z0-9_-]+)/i, 'Notice to Proceed'],
       [/\b(NTP[-_][A-Z0-9_-]{3,40})\b/i, 'Notice to Proceed Reference'],
     ],
     { valueCleaner: cleanRefToken }
   );
   if (genericRef && (kindInfo.kind === 'NOTICE_TO_PROCEED' || /^NTP[-_]/i.test(genericRef.value))) {
-    noticeToProceedRef = genericRef;
+    noticeToProceedRef = noticeToProceedRef ?? genericRef;
   }
 
-  // 6. Awarded Contract Amount (strictly ignoring negative disclaimers / unverified ABC notes!)
-  const NEGATIVE_AMOUNT_LINE = /\b(must\s+not\s+be\s+used|unverified\s+reference\s+estimate|approved\s+budget\s+for\s+the\s+contract|\babc\b|source-workbook\s+abc|not\s+be\s+substituted)\b/i;
+  // 6A. Approved Budget for the Contract (ABC) — tracked separately so ABC is NEVER confused with Awarded Contract Amount
+  let approvedBudgetAmount: ExtractedContractField<number> | null = null;
+  for (const pl of lines) {
+    if (!/\b(approved\s+budget(?:\s+for\s+the\s+contract)?|\babc\b)\b/i.test(pl.line)) continue;
+    const afterLabel = pl.line.replace(/^.*?(?:approved\s+budget(?:\s+for\s+the\s+contract)?|\babc\b)/i, '');
+    const val = parseMoneyAmount(afterLabel) ?? parseMoneyAmount(pl.line);
+    if (val !== null) {
+      approvedBudgetAmount = {
+        value: val,
+        rawText: makeSnippet(afterLabel || pl.line, 80),
+        pageNumber: pl.pageNumber,
+        snippet: makeSnippet(pl.line),
+        confidence: clampConfidence(pl.confidence),
+        sourceLabel: 'Approved Budget for the Contract (ABC)',
+      };
+      break;
+    }
+  }
+  if (!approvedBudgetAmount) {
+    for (const p of pages) {
+      const flat = normalizeWhitespace(p.text);
+      const m = /(?:approved\s+budget\s+for\s+the\s+contract(?:\s*\(abc\))?|\babc\b).{0,180}?((?:₱|PHP|Php|PhP|P\.?\s*)\s*[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?)/i.exec(flat);
+      if (m) {
+        const val = parseMoneyAmount(m[1]);
+        if (val !== null) {
+          approvedBudgetAmount = {
+            value: val,
+            rawText: normalizeWhitespace(m[1]),
+            pageNumber: p.pageNumber,
+            snippet: makeSnippet(m[0]),
+            confidence: clampConfidence((p.confidence ?? 0.94) * 0.96),
+            sourceLabel: 'Approved Budget for the Contract (ABC)',
+          };
+          break;
+        }
+      }
+    }
+  }
+
+  // 6B. Awarded Contract Amount (strictly ignoring negative disclaimers / ABC / performance security / unverified estimates!)
+  const NEGATIVE_AMOUNT_LINE = /\b(must\s+not\s+be\s+used|unverified\s+reference\s+estimate|approved\s+budget(?:\s+for\s+the\s+contract)?|\babc\b|source-workbook\s+abc|not\s+be\s+substituted|performance\s+security|5%\s+of\s+the\s+contract|30%\s+of\s+the\s+contract|surety\s+bond|cashier'?s)\b/i;
   let awardedAmount: ExtractedContractField<number> | null = null;
   let pricingBasis: ContractPricingBasis = 'UNSPECIFIED';
   let currency: string | null = null;
 
   const amountPatterns: ReadonlyArray<readonly [RegExp, string]> = [
     [/^(?:Awarded\s+)?Contract\s+(?:Price|Amount|Sum|Value)(?:\s*\([^)]*\))?\s*[|:]?\s+(.+)$/i, 'Contract Price / Amount'],
-    [/^(?:Total\s+)?Award\s+Amount(?:\s*\([^)]*\))?\s*[|:]?\s+(.+)$/i, 'Award Amount'],
+    [/^(?:Total\s+)?Award(?:ed)?\s+(?:Contract\s+)?Amount(?:\s*\([^)]*\))?\s*[|:]?\s+(.+)$/i, 'Award Amount'],
     [/^(?:Total\s+)?Contract\s+Value\s*[|:]?\s+(.+)$/i, 'Contract Value'],
-    [/\b(?:synthetic\s+total|sample\s+contract\s+value|contract\s+amount)\s+(?:is|remains|of)\s+(.+)$/i, 'Contract Value Clause'],
+    [/^(?:Total\s+)?Bid\s+(?:Price|Amount)(?:\s*\([^)]*\))?\s*[|:]?\s+(.+)$/i, 'Bid Price / Amount'],
+    [/\b(?:synthetic\s+total|sample\s+contract\s+value|contract\s+(?:amount|price))\s+(?:is|remains|of)\s+(.+)$/i, 'Contract Value Clause'],
   ];
 
-  for (const pl of lines) {
+  // Inspect single lines first, then 2-line wrapped table-cell windows (common in scanned government NOA tables)
+  const lineWindows: PageLine[] = [...lines];
+  for (let i = 0; i + 1 < lines.length; i++) {
+    if (lines[i].pageNumber === lines[i + 1].pageNumber) {
+      lineWindows.push({
+        pageNumber: lines[i].pageNumber,
+        line: `${lines[i].line} ${lines[i + 1].line}`,
+        confidence: Math.min(lines[i].confidence, lines[i + 1].confidence),
+      });
+    }
+  }
+
+  for (const pl of lineWindows) {
     if (NEGATIVE_AMOUNT_LINE.test(pl.line)) continue;
     for (const [rx, sourceLabel] of amountPatterns) {
       const m = rx.exec(pl.line);
@@ -603,16 +693,117 @@ export function extractContractDocumentFromPages(
     if (awardedAmount) break;
   }
 
+  // OCR-tolerant wrapped table row fallback for scanned NOAs (e.g. "Contract A..." + "...Amoun... Pesos & 89/100 (Php43,106,674.89)")
+  if (!awardedAmount) {
+    for (const pl of lineWindows) {
+      if (NEGATIVE_AMOUNT_LINE.test(pl.line)) continue;
+      if (!/\b(?:contract\s+(?:a|am|p|v)|c?on[tf]ract\s+amoun|award(?:ed)?\s+amoun|bid\s+price)\b/i.test(pl.line)) {
+        continue;
+      }
+      const m = /(?:pesos\s*(?:&|and)\s*\d{1,2}\s*\/\s*100\s*\(\s*|\(\s*)((?:₱|PHP|Php|PhP|P\.?)\s*[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?)\s*\)/i.exec(
+        pl.line
+      );
+      if (!m) continue;
+      const val = parseMoneyAmount(m[1]);
+      if (val === null) continue;
+      if (approvedBudgetAmount && val === approvedBudgetAmount.value) continue;
+      awardedAmount = {
+        value: val,
+        rawText: normalizeWhitespace(m[1]),
+        pageNumber: pl.pageNumber,
+        snippet: makeSnippet(pl.line),
+        confidence: clampConfidence(pl.confidence * 0.94),
+        sourceLabel: 'Contract Amount (Wrapped OCR Table Row)',
+      };
+      currency = 'PHP';
+      break;
+    }
+  }
+
+  // Multi-line prose award clause fallback (e.g., government/corporate NOA letters where the amount wraps across lines)
+  if (!awardedAmount) {
+    const proseAwardPatterns: ReadonlyArray<readonly [RegExp, string]> = [
+      [
+        /\b(?:hereby\s+awarded|award(?:ed)?\s+(?:the\s+contract|to)?).{0,220}?(?:in|at|for)\s+(?:the\s+)?(?:total\s+)?(?:contract\s+)?(?:amount|price|sum)\s+of\b.{0,220}?((?:₱|PHP|Php|PhP|P\.?\s*)\s*[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?)/i,
+        'Award Clause',
+      ],
+      [
+        /\b(?:total\s+)?(?:awarded\s+)?(?:contract\s+(?:price|amount|sum)|evaluated\s+bid\s+price|bid\s+price)\s*(?:of|is|amounting\s+to|:)\s*.{0,220}?((?:₱|PHP|Php|PhP|P\.?\s*)\s*[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?)/i,
+        'Contract Price Clause',
+      ],
+      [
+        /\b(?:amount\s+of|pesos(?:\s*(?:&|and)\s*\d{1,2}\s*\/\s*100)?)\s*\(\s*((?:₱|PHP|Php|PhP|P\.?\s*)\s*[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?)\s*\)/i,
+        'Parenthetical Award Amount',
+      ],
+    ];
+    for (const p of pages) {
+      const sentences = normalizeWhitespace(p.text).split(/(?<=[.!?;])\s+/);
+      for (const sent of sentences) {
+        if (NEGATIVE_AMOUNT_LINE.test(sent) && !/\b(?:awarded|contract\s+price|bid\s+price)\b/i.test(sent)) continue;
+        // If a single sentence contains both ABC and the awarded clause, inspect only the clause after the award cue
+        const focusText =
+          NEGATIVE_AMOUNT_LINE.test(sent) && /\b(?:awarded|contract\s+price|bid\s+price)\b/i.test(sent)
+            ? sent.slice(sent.search(/\b(?:awarded|contract\s+price|bid\s+price)\b/i))
+            : sent;
+        for (const [rx, sourceLabel] of proseAwardPatterns) {
+          const m = rx.exec(focusText);
+          if (!m) continue;
+          const val = parseMoneyAmount(m[1]);
+          if (val === null) continue;
+          // Do not mistake an identical ABC figure when the clause itself mentions ABC
+          if (approvedBudgetAmount && val === approvedBudgetAmount.value && NEGATIVE_AMOUNT_LINE.test(focusText)) {
+            continue;
+          }
+          awardedAmount = {
+            value: val,
+            rawText: normalizeWhitespace(m[1]),
+            pageNumber: p.pageNumber,
+            snippet: makeSnippet(focusText),
+            confidence: clampConfidence((p.confidence ?? 0.94) * 0.95),
+            sourceLabel,
+          };
+          if (/₱|\bPHP\b|\bPhp\b|Philippine\s+pesos|\bP\.?\s*\d/i.test(focusText) || /₱|\bPHP\b|Philippine\s+pesos/i.test(fullText)) {
+            currency = 'PHP';
+          }
+          break;
+        }
+        if (awardedAmount) break;
+      }
+      if (awardedAmount) break;
+    }
+  }
+
   // 7. Award / Agreement / Issue Date
-  const awardDateRaw = findLabeledValue(
+  let awardDateRaw = findLabeledValue(
     lines,
     [
       [/^(?:Agreement|Award)\s+Date\s*[|:]?\s+(.+)$/i, 'Agreement / Award Date'],
       [/^Date\s+Issued\s*[|:]?\s+(.+)$/i, 'Date Issued'],
       [/^Date\s+of\s+Award\s*[|:]?\s+(.+)$/i, 'Date of Award'],
+      [/^Date\s*[|:]\s*(.+)$/i, 'Document Date'],
     ],
     { valueCleaner: (v) => parseContractDateToIso(v) }
   );
+  if (!awardDateRaw && (kindInfo.kind === 'NOTICE_OF_AWARD' || kindInfo.kind === 'CONTRACT_AGREEMENT' || kindInfo.kind === 'NOTICE_TO_PROCEED')) {
+    // Letterhead standalone date line near top of notice (first 18 lines)
+    for (const pl of lines.slice(0, 18)) {
+      if (/\b(commencement|completion|valid|expire|deadline|received)\b/i.test(pl.line)) continue;
+      if (pl.line.length <= 42) {
+        const iso = parseContractDateToIso(pl.line);
+        if (iso) {
+          awardDateRaw = {
+            value: iso,
+            rawText: pl.line,
+            pageNumber: pl.pageNumber,
+            snippet: makeSnippet(pl.line),
+            confidence: clampConfidence(pl.confidence * 0.92),
+            sourceLabel: 'Letter Date',
+          };
+          break;
+        }
+      }
+    }
+  }
 
   // 8. Commencement / Authorized Start Date
   let commencementDate: ExtractedContractField<string> | null = findLabeledValue(
@@ -621,16 +812,20 @@ export function extractContractDocumentFromPages(
       [/^Authorized\s+Start\s+Date\s*[|:]?\s+(.+)$/i, 'Authorized Start Date'],
       [/^Commencement\s+Date\s*[|:]?\s+(.+)$/i, 'Commencement Date'],
       [/^Start\s+Date\s*[|:]?\s+(.+)$/i, 'Start Date'],
+      [/^Effectivity\s+Date\s*[|:]?\s+(.+)$/i, 'Effectivity Date'],
+      [/^Date\s+Received\s*[|:]?\s+(.+)$/i, 'Date Received (NTP)'],
       [/^Commencement\s*\/\s*Duration\s*[|:]?\s+([^|]+)/i, 'Commencement / Duration'],
     ],
     { valueCleaner: (v) => parseContractDateToIso(v) }
   );
   if (!commencementDate) {
-    // Handle multi-line prose like "specifies a test commencement of 23 November\n2026"
+    // Handle multi-line prose like "specifies a test commencement of 23 November 2026" or "effective on April 30, 2026"
     for (const p of pages) {
-      const m = /\bcommencement(?:\s+date)?\s+of\s+([0-9]{1,2}\s+[A-Za-z]{3,9}\s+20\d{2}|[A-Za-z]{3,9}\s+[0-9]{1,2},?\s+20\d{2}|20\d{2}-\d{2}-\d{2})/i.exec(
-        normalizeWhitespace(p.text)
-      );
+      const flat = normalizeWhitespace(p.text);
+      const m =
+        /\b(?:commencement(?:\s+date)?\s+(?:of|on)|effective\s+(?:date\s*(?:of|is|:)|on)|commence\s+(?:work\s+)?on|received\s+(?:by\s+[^0-9]{0,40}?)?on)\s+([0-9]{1,2}\s+[A-Za-z]{3,9}\.?\s+20\d{2}|[A-Za-z]{3,9}\.?\s+[0-9]{1,2},?\s+20\d{2}|20\d{2}-\d{2}-\d{2})/i.exec(
+          flat
+        );
       if (m) {
         const iso = parseContractDateToIso(m[1]);
         if (iso) {
@@ -652,9 +847,9 @@ export function extractContractDocumentFromPages(
   let contractDurationDays: ExtractedContractField<number> | null = null;
   let durationInclusive: boolean | null = null;
   const durationPatterns: ReadonlyArray<readonly [RegExp, string]> = [
-    [/^(?:Contract|Project)\s+(?:Period|Duration)\s*[|:]?\s+(.+)$/i, 'Contract Period / Duration'],
+    [/^(?:Contract|Project|Completion|Delivery)\s+(?:Period|Duration)\s*[|:]?\s+(.+)$/i, 'Contract Period / Duration'],
     [/^Commencement\s*\/\s*Duration\s*[|:]?\s+.+\|\s*(.+)$/i, 'Commencement / Duration'],
-    [/\b(?:construction\s+period|contract\s+duration|contract\s+period)\s+is\s+([0-9]{1,4}\s+calendar\s+days[^.]*)/i, 'Duration Clause'],
+    [/\b(?:construction\s+period|contract\s+duration|contract\s+period|completion\s+period|delivery\s+period)\s+(?:is|of)\s+([0-9]{1,4}\s*(?:\([0-9]{1,4}\)\s*)?calendar\s+days[^.]*)/i, 'Duration Clause'],
   ];
   for (const pl of lines) {
     for (const [rx, sourceLabel] of durationPatterns) {
@@ -682,7 +877,10 @@ export function extractContractDocumentFromPages(
   if (!contractDurationDays) {
     for (const p of pages) {
       const flat = normalizeWhitespace(p.text);
-      const m = /\b(?:construction\s+period|contract\s+duration|contract\s+period)\s+is\s+([0-9]{1,4})\s+calendar\s+days(\s+inclusive[^.]*)?/i.exec(flat);
+      const m =
+        /\b(?:(?:construction\s+period|contract\s+duration|contract\s+period|completion\s+period|within(?:\s+a\s+period\s+of)?)\s+(?:is\s+|of\s+)?(?:[A-Za-z\s-]{0,40}\(\s*)?([0-9]{1,4})\s*\)?\s*calendar\s+days(\s+inclusive[^.]*)?)/i.exec(
+          flat
+        );
       if (m) {
         const days = Number(m[1]);
         if (Number.isFinite(days) && days > 0) {
@@ -753,6 +951,7 @@ export function extractContractDocumentFromPages(
       contractReference,
       noticeOfAwardRef,
       noticeToProceedRef,
+      approvedBudgetAmount,
       awardedAmount,
       currency,
       pricingBasis,
@@ -901,6 +1100,11 @@ export function reconcileProjectContractDocuments(
   const awardDate = pickAndCompareString('Award / Agreement Date', 'COMMENCEMENT_DATE_CONFLICT', (d) => d.fields.awardDate);
   const commencementDate = pickAndCompareString('Commencement Date', 'COMMENCEMENT_DATE_CONFLICT', (d) => d.fields.commencementDate);
   const completionDate = pickAndCompareString('Completion Date', 'COMPLETION_DATE_CONFLICT', (d) => d.fields.completionDate);
+
+  const abcEntries = documents
+    .map((d) => ({ doc: d, field: d.fields.approvedBudgetAmount ?? null }))
+    .filter((e): e is { doc: ExtractedContractDocument; field: ExtractedContractField<number> } => e.field !== null);
+  const consensusApprovedBudget: number | null = abcEntries.length > 0 ? abcEntries[0].field.value : null;
 
   // Compare Awarded Contract Amounts across documents
   const amountEntries = documents
@@ -1053,6 +1257,7 @@ export function reconcileProjectContractDocuments(
       contractReference,
       noticeOfAwardRef,
       noticeToProceedRef,
+      approvedBudgetAmount: consensusApprovedBudget,
       awardedAmount: consensusAmount,
       currency,
       pricingBasis,

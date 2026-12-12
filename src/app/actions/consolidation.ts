@@ -88,6 +88,7 @@ export async function uploadMasterMaterialsList(formData: FormData) {
   }
 
   const groups = new Map<string, any>();
+  let parentHeading = '';
 
   if (headerRowIndex !== -1) {
     const headers = rows[headerRowIndex].map(h => (h || '').toString().toLowerCase().trim());
@@ -123,66 +124,25 @@ export async function uploadMasterMaterialsList(formData: FormData) {
         if (isNaN(quantity)) quantity = 0;
         if (isNaN(unitCost)) unitCost = 0;
         
-        let oldItemCode = itemCode || 'N/A';
-        if (oldItemCode === 'N/A' || oldItemCode.trim() === '') {
-          oldItemCode = itemDesc;
+        if (!quantity && !unitCost && !unit) {
+          parentHeading = itemDesc;
+          continue;
         }
-
-        if (oldItemCode.includes('5.0m pump Lift') || oldItemCode.includes('BDU513A450VE')) {
-          oldItemCode = 'ACU PUMPS';
-        }
-
-        const currentDescClean = itemDesc.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-        let finalDesc = itemDesc.trim();
-        let finalUnit = unit.trim() || 'lot';
-
-        let matchedKey: string | null = null;
-        for (const [existingKey, group] of groups.entries()) {
-          const existDescClean = group.description.toLowerCase().replace(/[^a-z0-9]/g, '');
-          
-          let localIsMatch = false;
-          if (currentDescClean === existDescClean && currentDescClean.length > 0) {
-            localIsMatch = true;
-          } else if (currentDescClean.length > 10 && existDescClean.length > 10 && Math.abs(currentDescClean.length - existDescClean.length) <= 2) {
-            if (currentDescClean.startsWith(existDescClean.substring(0, 10)) || existDescClean.startsWith(currentDescClean.substring(0, 10))) {
-              localIsMatch = true;
-            }
-          }
-
-          if (localIsMatch) {
-            matchedKey = existingKey;
-            break;
-          }
-        }
-
-        let key = matchedKey;
-        if (!key) {
-          key = `${oldItemCode.trim().toLowerCase()}|${finalDesc.toLowerCase()}`;
+        category = category || parentHeading;
+        const finalUnit = unit.trim() || 'lot';
+        const key = JSON.stringify([category,itemDesc,finalUnit,itemCode]);
+        if (!groups.has(key)) {
           groups.set(key, {
-            itemCodePrefix: oldItemCode,
-            category: category,
-            description: finalDesc,
-            unit: finalUnit,
-            quantity: 0,
-            totalCost: 0,
-            unitCost: unitCost || 0,
+            itemCodePrefix:itemCode,
+            category,
+            description:category && category !== itemDesc ? [category,itemDesc].join(' — ') : itemDesc,
+            unit:finalUnit,quantity:0,totalCost:0,unitCost
           });
         }
-
         const group = groups.get(key)!;
-
-        if (finalUnit.toLowerCase().includes('pc') && !group.unit.toLowerCase().includes('pc')) {
-          group.unit = finalUnit;
-        }
-        
-        const itemTotal = quantity * unitCost;
-        group.totalCost += itemTotal;
-        
-        if (group.unit.toLowerCase().includes('lot')) {
-          group.quantity = 1;
-        } else {
-          group.quantity += quantity;
-        }
+        group.totalCost += quantity * unitCost;
+        group.quantity += quantity;
+        if (group.quantity>0) group.unitCost = group.totalCost/group.quantity;
       }
     }
   }

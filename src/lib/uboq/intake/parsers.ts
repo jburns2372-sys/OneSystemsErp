@@ -1003,9 +1003,17 @@ export async function extractUniversalDocumentPackage(
             extractedImageResult = (await pdfParser.getImage({ imageThreshold: 8 })) as unknown as PdfExtractedImagesResult;
           }
           const imgPage = extractedImageResult?.pages?.[pIdx];
-          const firstImg = imgPage?.images?.[0];
-          if (firstImg?.data && firstImg.data.length > 0) {
-            const imgBuf = Buffer.from(firstImg.data);
+          // Choose the largest embedded raster scan on the page (avoids selecting small letterhead logos over the full-page scan)
+          const pageImages = Array.isArray(imgPage?.images)
+            ? imgPage.images.filter((im) => im?.data && im.data.length > 0)
+            : [];
+          const primaryImg = pageImages.sort((a, b) => {
+            const areaA = (a.width ?? 0) * (a.height ?? 0) || (a.data?.length ?? 0);
+            const areaB = (b.width ?? 0) * (b.height ?? 0) || (b.data?.length ?? 0);
+            return areaB - areaA;
+          })[0];
+          if (primaryImg?.data && primaryImg.data.length > 0) {
+            const imgBuf = Buffer.from(primaryImg.data);
             const isEncodedImg =
               imgBuf.subarray(0, 4).toString('hex') === '89504e47' ||
               imgBuf.subarray(0, 3).toString('hex') === 'ffd8ff';
@@ -1014,12 +1022,25 @@ export async function extractUniversalDocumentPackage(
               ? await runRasterImageOcr(imgBuf, pageNum)
               : await runRasterImageOcr(
                   {
-                    rawRgba: firstImg.data,
-                    width: firstImg.width ?? 1000,
-                    height: firstImg.height ?? 1000,
+                    rawRgba: primaryImg.data,
+                    width: primaryImg.width ?? 1000,
+                    height: primaryImg.height ?? 1000,
                   },
                   pageNum
                 );
+
+            const ocrPageText = ocrPage.rows
+              .map((r) => r.cells.map((c) => c.text).join(' '))
+              .join('\n')
+              .trim();
+            if (ocrPageText) {
+              extractedTextPages.push({
+                pageNumber: pageNum,
+                text: ocrPageText,
+                confidence: ocrPage.overallConfidence,
+                extractionMethod: 'OCR_RASTER',
+              });
+            }
 
             const ocrGrid: Array<Array<InternalGridCell>> = ocrPage.rows.map((r) =>
               r.cells.map((c, cIdx) => ({
@@ -1079,7 +1100,7 @@ export async function extractUniversalDocumentPackage(
     const { runRasterImageOcr } = await import('./ocr-engine');
     const ocrPage = await runRasterImageOcr(buffer, 1);
     const ocrPageText = ocrPage.rows
-      .map((r) => r.cells.map((c) => c.text).join(' | '))
+      .map((r) => r.cells.map((c) => c.text).join(' '))
       .join('\n')
       .trim();
     if (ocrPageText) {

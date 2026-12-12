@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import ProjectCoverage, {type VisibleProject} from './ProjectCoverage';
 import styles from './page.module.css';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -64,7 +65,7 @@ const ROLE_BOUNDARIES: Record<string, string> = {
   'FIELD': 'Field operations access for daily logs and site accomplishments.'
 };
 
-export default function RoleDashboardClient({ stats, isSystemAdmin, initialRole = 'PROJECT_DIRECTOR' }: { stats: any, isSystemAdmin?: boolean, initialRole?: string }) {
+export default function RoleDashboardClient({ stats, scopedSummary, coverage, isSystemAdmin, initialRole = 'PROJECT_DIRECTOR' }: { scopedSummary?: React.ReactNode, coverage?: {projects:VisibleProject[];partial:boolean} | null, stats: any, isSystemAdmin?: boolean, initialRole?: string }) {
   const router = useRouter();
   const [simulatedRoleState, setSimulatedRole] = useState(initialRole);
   const simulatedRole = isSystemAdmin ? simulatedRoleState : initialRole;
@@ -151,6 +152,8 @@ export default function RoleDashboardClient({ stats, isSystemAdmin, initialRole 
         </p>
       </div>
 
+      {coverage && simulatedRole === initialRole && <ProjectCoverage {...coverage} />}
+      {simulatedRole === initialRole && scopedSummary}
       {/* Explicit Backend Metrics Unavailable Banner */}
       {statsUnavailable && (
         <div
@@ -168,7 +171,7 @@ export default function RoleDashboardClient({ stats, isSystemAdmin, initialRole 
             <span>⚠️</span> Portfolio Metrics Unavailable ({diagnosticCode})
           </h3>
           <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: '1.5' }}>
-            Live dashboard aggregates could not be retrieved from the backend statistics service. Placeholder indicators (— / Unavailable) are displayed instead of zero values so an unavailable backend is never mistaken for zero business activity.
+            The statistics service could not provide company totals. Unavailable figures are excluded.
           </p>
         </div>
       )}

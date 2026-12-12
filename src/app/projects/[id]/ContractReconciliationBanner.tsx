@@ -3,6 +3,7 @@ import type { CrossDocumentReconciliationReport } from '@/lib/uboq/contract-docu
 import type { DocumentRelevanceAssessment } from '@/lib/uboq/project-relevance';
 
 interface Props {
+  projectClient?: string | null;
   reconciliation: CrossDocumentReconciliationReport | null;
   needsConfirmationDocs?: ReadonlyArray<{
     readonly id: string;
@@ -18,13 +19,16 @@ function fmtPhp(val: number | null | undefined): string {
 
 export default function ContractReconciliationBanner({
   reconciliation,
-  needsConfirmationDocs = [],
+  needsConfirmationDocs = [], projectClient,
 }: Props) {
   const hasContractDocs = Boolean(reconciliation && reconciliation.documentsAnalyzed > 0);
   if (!hasContractDocs && needsConfirmationDocs.length === 0) {
     return null;
   }
 
+  const partial = needsConfirmationDocs.length > 0 || (reconciliation?.documentsAnalyzed ?? 0) < 2;
+  const rawClient = reconciliation?.consensus.clientName?.trim();
+  const client = rawClient && !/^(delivery|supply|installation|testing|commissioning)[.,]?$/i.test(rawClient) ? rawClient : null;
   const isConflict = reconciliation?.status === 'CONFLICT_FOUND';
   const isTestOnly = Boolean(reconciliation?.hasTestOnlyOrUnsignedDocuments);
   const borderColor = isConflict
@@ -71,10 +75,10 @@ export default function ContractReconciliationBanner({
               ? 'Contract Document Conflict'
               : isTestOnly
                 ? 'Unsigned / Test-Only Documents'
-                : 'Contract Documents Checked'}
+                : partial ? 'Document review incomplete' : 'Contract Documents Checked'}
           </span>
           <h3 style={{ margin: 0, color: '#f8fafc', fontSize: '1rem' }}>
-            {reconciliation?.headline ?? 'Documents awaiting project confirmation'}
+            {partial && !isConflict && !isTestOnly ? 'Only recognized evidence is shown. Contract approval remains separate.' : reconciliation?.headline ?? 'Documents awaiting project confirmation'}
           </h3>
         </div>
         {reconciliation && (
@@ -114,17 +118,19 @@ export default function ContractReconciliationBanner({
           <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(30, 41, 59, 0.65)' }}>
             <div style={{ color: '#94a3b8', fontSize: '0.74rem' }}>Client / Contractor</div>
             <div style={{ color: '#f8fafc', fontWeight: 600, marginTop: '3px' }}>
-              {reconciliation.consensus.clientName ?? 'Not stated'}
+              {client || (projectClient ? projectClient + ' (project record)' : 'Needs review')}
             </div>
             <div style={{ color: '#cbd5e1', fontSize: '0.76rem' }}>
-              {reconciliation.consensus.awardedContractor ?? 'Contractor not stated'}
+              {reconciliation.consensus.awardedContractor ?? 'Contractor pending verification'}
             </div>
           </div>
 
           <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(30, 41, 59, 0.65)' }}>
             <div style={{ color: '#94a3b8', fontSize: '0.74rem' }}>Contract &amp; Notice References</div>
             <div style={{ color: '#f8fafc', fontWeight: 600, marginTop: '3px' }}>
-              {reconciliation.consensus.contractReference ?? 'Not stated'}
+              {reconciliation.consensus.contractReference ?? 'Contract reference pending'}
+              {reconciliation.consensus.projectReference && <div>Project {reconciliation.consensus.projectReference}</div>}
+              {reconciliation.consensus.awardDate && <div>Award dated {reconciliation.consensus.awardDate}</div>}
             </div>
             <div style={{ color: '#cbd5e1', fontSize: '0.76rem' }}>
               {[reconciliation.consensus.noticeOfAwardRef, reconciliation.consensus.noticeToProceedRef]
@@ -141,9 +147,15 @@ export default function ContractReconciliationBanner({
               {fmtPhp(reconciliation.consensus.awardedAmount)}
             </div>
             <div style={{ color: '#cbd5e1', fontSize: '0.76rem' }}>
+              {typeof reconciliation.consensus.approvedBudgetAmount === 'number' &&
+              Number.isFinite(reconciliation.consensus.approvedBudgetAmount) &&
+              reconciliation.consensus.approvedBudgetAmount !== reconciliation.consensus.awardedAmount
+                ? `ABC (Budget): ${fmtPhp(reconciliation.consensus.approvedBudgetAmount)} · `
+                : ''}
               {reconciliation.consensus.pricingBasis !== 'UNSPECIFIED'
                 ? reconciliation.consensus.pricingBasis.replace('_', ' ')
                 : 'Price basis not stated'}
+              {!isTestOnly ? ' · Pending authorized confirmation' : ''}
             </div>
           </div>
 

@@ -844,12 +844,14 @@ test('document register query and rendered rows stay project-scoped without vaul
   const db={$transaction:async fn=>fn(db),project:{findUnique:async()=>({id:'synthetic-project',name:'Synthetic',projectCategory:'CORPORATE'})},
     uboqSourceDocument:{findMany:async args=>{query=args;return[{id:'doc',fileName:'evidence.csv',documentRole:'CONTRACT',byteSize:5,createdAt:new Date(),sha256Hash:'hash',snapshots:[]}];}},rolePermission:{findFirst:async()=>null}};
   const Client=()=>{};
+  const contractExtractor = load('src/lib/uboq/contract-document-extractor.ts', {});
   const page=load('src/app/projects/[id]/documents/page.tsx',{'react/jsx-runtime':jsx,'next/link':{default:()=>{}},'next/navigation':{redirect:()=>{throw Error('redirect');}},
     '@/lib/prisma':{prisma:db},'@/lib/dal/auth':{verifyOperationalSession:async()=>actor},'@/lib/uboq/project-ownership':rls,
     '@/lib/uboq/security/stage-rbac':{assertUboqStageAuthorization:async()=>{},isRolePermittedForUboqStage:()=>true},
     '@/lib/uboq/security/document-permissions':{requireProjectDocumentPermission:async()=>{}},'./ProjectDocumentIntakeClient':Client,
     '../ContractReconciliationBanner':{default:()=>null},
-    '@/lib/uboq/contract-document-extractor':load('src/lib/uboq/contract-document-extractor.ts',{})}).default;
+    '@/lib/uboq/contract-document-extractor':contractExtractor,
+    '@/lib/uboq/document-processing-overlay':load('src/lib/uboq/document-processing-overlay.ts',{'./contract-document-extractor':contractExtractor})}).default;
   const tree=await page({params:Promise.resolve({id:'synthetic-project'})});const client=walk(tree,n=>n.type===Client);
   assert.equal(query.where.projectId,'synthetic-project');assert.equal(query.select.storageUri,undefined);
   assert.equal(client.props.files.length,1);assert.equal(client.props.canUploadEvidence,false);assert.ok(!JSON.stringify(client.props).includes('storageUri'));
@@ -892,10 +894,16 @@ function projectListingFixture(realRole, simulatedRole) {
     },
   };
   const jsx = (type, props) => ({ type, props });
+  const projectOwnership = load('src/lib/uboq/project-ownership.ts', {
+    'node:async_hooks': require('node:async_hooks'),
+    'node:crypto': require('node:crypto'),
+  });
+  const projectDiscovery = load('src/lib/uboq/project-discovery.ts', { './project-ownership': projectOwnership });
   const deps = {
     '@/lib/dal/auth': { verifySession: async () => ({ id: 'authenticated-user', role: realRole }) },
     './page.module.css': {},
     '@/lib/prisma': { prisma },
+    '@/lib/uboq/project-discovery': projectDiscovery,
     'next/link': () => null,
     'next/headers': { cookies: async () => {
       cookieReads++;

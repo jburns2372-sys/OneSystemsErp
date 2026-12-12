@@ -1,42 +1,53 @@
 import { verifySession } from '@/lib/dal/auth';
 import React from "react";
 import { prisma } from "@/lib/prisma";
+import { listAuthorizedProjects } from "@/lib/uboq/project-discovery";
 import ProgressBillingsClient from "./ProgressBillingsClient";
-
 import { cookies } from 'next/headers';
 
 export default async function ProgressBillingsDashboard() {
   const cookieStore = await cookies();
+  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
   const __session = await verifySession();
   const userId = __session?.id || '';
-  
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
+  const sessionVersion = __session?.sessionVersion ?? 0;
 
-  // Fetch active projects and their associated accomplishment/billing files
-  const projects = await prisma.project.findMany({
-    where: { 
-      status: { notIn: ["PLANNING", "COMPLETED", "CLOSED"] },
-      ...(isSuperAdmin ? {} : {
-        userAssignments: {
-          some: {
-            userId: userId,
-            assignmentStatus: 'active'
-          }
-        }
-      })
-    },
-    select: { 
-      id: true, 
-      name: true, 
-      contractAmount: true, 
-      status: true,
-      projectAccomplishmentFiles: {
-        where: { status: "BILLING" },
-        orderBy: { createdAt: 'desc' }
-      }
-    },
-  });
+  const billingSelect = {
+    id: true,
+    name: true,
+    contractAmount: true,
+    status: true,
+    projectAccomplishmentFiles: {
+      where: { status: "BILLING" },
+      orderBy: { createdAt: 'desc' as const }
+    }
+  };
 
-  return <ProgressBillingsClient projects={projects} />;
+  const discovered = await listAuthorizedProjects(
+    prisma,
+    { userId, sessionVersion },
+    {
+      fallbackActiveProjectId: activeProjectId,
+      fetchById: async (pid) => {
+        const p = await prisma.project.findUnique({ where: { id: pid }, select: billingSelect });
+        if (!p || ["PLANNING", "COMPLETED", "CLOSED"].includes(p.status)) return null;
+        return p;
+      },
+      fetchAllNonRls: (isGlobal) =>
+        prisma.project.findMany({
+          where: {
+            status: { notIn: ["PLANNING", "COMPLETED", "CLOSED"] },
+            ...(isGlobal ? {} : {
+              OR: [
+                { managerId: userId },
+                { userAssignments: { some: { userId, assignmentStatus: { in: ['active', 'ACTIVE'] } } } }
+              ]
+            })
+          },
+          select: billingSelect,
+        }),
+    }
+  );
+
+  return <ProgressBillingsClient projects={discovered.projects} />;
 }

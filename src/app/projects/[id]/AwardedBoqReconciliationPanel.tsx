@@ -232,7 +232,7 @@ export default function AwardedBoqReconciliationPanel({
           <h3 style={{ margin: 0, color: '#f8fafc', fontSize: '1.05rem' }}>{verification.headline}</h3>
           <div style={{ color: '#94a3b8', fontSize: '0.82rem', marginTop: '4px' }}>
             Source: <strong style={{ color: '#e2e8f0' }}>{sourceDocument.fileName}</strong> &middot;{' '}
-            {verification.counts.payItems} priced pay items &middot; {verification.counts.headingsAndNotes} headings/notes separated (no item-by-item reapproval required)
+            {verification.counts.payItems} priced pay items &middot; {verification.counts.headingsAndNotes} non-payable rows including headings and any excluded column legends
           </div>
         </div>
 
