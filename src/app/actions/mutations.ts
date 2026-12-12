@@ -292,7 +292,9 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
             existingItems.length > 0 &&
             latestAuditData &&
             latestAuditData.sourceSha256Hash === parsed.sha256Hash &&
-            Number(latestAuditData.itemCount) === parsed.items.length
+            Number(latestAuditData.itemCount) === parsed.items.length &&
+            Math.abs(Number(latestAuditData.benchmarkTotal ?? -1) - parsed.totalBenchmarkAmount) < 0.01 &&
+            (latestAuditData.selectedBlockLabel ?? null) === (parsed.selectedBlockLabel ?? null)
           ) {
             throw new Error('BENCHMARK_DUPLICATE_IMPORT');
           }
