@@ -671,3 +671,94 @@ test('PR #33 Hardening: blocks non-approver rejection, duplicate BOQ rows, unaut
   assert.equal(overClaim.success, false);
   assert.match(overClaim.error, /exceed 100% contract quantity/i);
 });
+
+
+// 7. V1.1 Residual Integration Fixes: Executive Overview/Portfolio PARTIALLY_PAID & Active Scoping + Defect 01/02 Edge Cases
+test('V1.1 Residual Integration: executiveActions reconciles PARTIALLY_PAID/ACTIVE/managerId and Defect 01/02 edge cases fail closed', async () => {
+  // 7a. Executive Actions scoping & PARTIALLY_PAID billing inclusion (no SUBMITTED inflation)
+  const execRoutes = {};
+  let capturedOverviewWhere = null;
+  let capturedOverviewBillingWhere = null;
+  const execDb = {
+    user: { findUnique: async () => ({ id: 'u-pm', role: 'PROJECT_MANAGER', status: 'ACTIVE', lockedUntil: null }) },
+    role: {
+      findFirst: async () => ({
+        roleCode: 'PROJECT_MANAGER',
+        roleName: 'PROJECT_MANAGER',
+        isActive: true,
+        rolePermissions: [{ moduleName: 'PROJECT_MANAGEMENT', canView: true }],
+      }),
+    },
+    userRole: { findMany: async () => [] },
+    project: {
+      findMany: async ({ where, select }) => {
+        capturedOverviewWhere = where;
+        capturedOverviewBillingWhere = select?.billings?.where;
+        return [
+          {
+            id: 'proj-plan',
+            contractAmount: 1000000,
+            variationOrders: [],
+            billings: [
+              {
+                currentBillingAmount: 400000,
+                deductions: [{ netAmountDue: 352000 }],
+                payments: [{ amountPaid: 200000 }],
+              },
+            ],
+            expenses: [{ netAmount: 50000 }],
+            payrolls: [{ netPay: 25000 }],
+            subcontractBillings: [],
+            materialRequests: [],
+            _count: { projectValidations: 0 },
+          },
+        ];
+      },
+    },
+  };
+
+  loadTs('apps/aws-backend/src/routes/executiveActions.ts', {
+    express: { Router: () => ({ post: (p, h) => { execRoutes[p] = h; } }) },
+    '../lib/prismaRls': { backendPrisma: execDb },
+  });
+
+  let status = 200;
+  let body = null;
+  await execRoutes['/getCompanyOverview'](
+    { headers: { 'x-user-session': 'u-pm' }, user: { id: 'u-pm', role: 'PROJECT_MANAGER' }, body: {} },
+    { status(c) { status = c; return this; }, json(b) { body = b; return this; } }
+  );
+  assert.equal(status, 200);
+  assert.equal(body.success, true);
+  assert.deepEqual([...capturedOverviewBillingWhere.status.in], ['APPROVED', 'PARTIALLY_PAID', 'PAID']);
+  assert.ok(capturedOverviewWhere.status.in.includes('PLANNING'), 'PLANNING projects must be included');
+  assert.ok(
+    Array.isArray(capturedOverviewWhere.OR) && capturedOverviewWhere.OR.some((c) => c.managerId === 'u-pm'),
+    'Non-admin executive scoping must include managerId and case-insensitive ACTIVE/active assignments'
+  );
+  assert.equal(body.data.totalBilledAmount, 400000);
+  assert.equal(body.data.totalCollectedAmount, 200000);
+  assert.equal(body.data.totalOutstandingReceivables, 152000, 'Receivables must deduct retention/WHT net due minus collected');
+
+  // 7b. Defect 01 edge cases: zero/negative payment, overcollection, and collecting on PAID billing rejected
+  const collDb = {
+    rolePermission: { findFirst: async () => ({ id: 'grant' }) },
+    $transaction: async (fn) => fn(collDb),
+    $queryRaw: async () => [{ id: 'b-paid' }],
+    billing: {
+      findUnique: async ({ where }) =>
+        where.id === 'b-paid'
+          ? { id: 'b-paid', projectId: 'proj-1', status: 'PAID', currentBillingAmount: 100000, deductions: [{ netAmountDue: 100000 }], payments: [{ amountPaid: 100000 }] }
+          : { id: 'b-app', projectId: 'proj-1', status: 'APPROVED', currentBillingAmount: 100000, deductions: [{ netAmountDue: 100000 }], payments: [] },
+    },
+  };
+  const collSvc = loadTs('src/services/collectionService.ts', {
+    '@/lib/prisma': { prisma: collDb },
+    '@/lib/uboq/project-ownership': rlsStub,
+  });
+  const finActor = { userId: 'u-fin', role: 'FINANCE', sessionVersion: 1 };
+  await assert.rejects(() => collSvc.recordCollection('b-app', 0, new Date(), 'R1', null, null, null, null, finActor), /positive number/i);
+  await assert.rejects(() => collSvc.recordCollection('b-app', -50, new Date(), 'R2', null, null, null, null, finActor), /positive number/i);
+  await assert.rejects(() => collSvc.recordCollection('b-paid', 1000, new Date(), 'R3', null, null, null, null, finActor), /INVALID_BILLING_STATUS/);
+  await assert.rejects(() => collSvc.recordCollection('b-app', 150000, new Date(), 'R4', null, null, null, null, finActor), /exceeds the net amount due/i);
+});

@@ -144,6 +144,49 @@ export default function FinanceHub() {
           </div>
         </Link>
 
+        {/* Collections & Receivables Card */}
+        <Link href="/collections" style={{ textDecoration: 'none' }}>
+          <div style={{
+            background: 'var(--bg-secondary)',
+            borderRadius: '16px',
+            padding: '30px',
+            border: '1px solid var(--glass-border)',
+            transition: 'all 0.3s ease',
+            cursor: 'pointer',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-5px)';
+            e.currentTarget.style.borderColor = 'var(--accent-color)';
+            e.currentTarget.style.boxShadow = '0 8px 30px rgba(0, 240, 255, 0.15)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'none';
+            e.currentTarget.style.borderColor = 'var(--glass-border)';
+            e.currentTarget.style.boxShadow = '0 4px 20px rgba(0,0,0,0.2)';
+          }}
+          >
+            <div style={{ fontSize: '3rem', marginBottom: '15px' }}>💳</div>
+            <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Collections &amp; Receivables</h2>
+            <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
+              Post authorized partial and final client payments against approved progress billings and track receivables.
+            </p>
+            <div style={{ 
+              marginTop: '20px', 
+              color: 'var(--accent-color)', 
+              fontWeight: 'bold',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px'
+            }}>
+              Manage Collections <span>→</span>
+            </div>
+          </div>
+        </Link>
+
         {/* Payroll Bank Accounts Card */}
         <Link href="/finance/payroll-accounts" style={{ textDecoration: 'none' }}>
           <div style={{
