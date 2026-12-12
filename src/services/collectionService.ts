@@ -1,80 +1,212 @@
-import { prisma } from "@/lib/prisma";
+import { prisma } from '@/lib/prisma';
+import {
+  applyProjectRlsSessionVars,
+  assertProjectGraphOwnership,
+  isGlobalTenantAdminRole,
+  withUboqRlsContext,
+} from '@/lib/uboq/project-ownership';
 
-export async function fetchOutstandingReceivables() {
+const COLLECTION_POSTING_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'PROJECT_DIRECTOR',
+  'FINANCE',
+  'FINANCE_OFFICER',
+  'ACCOUNTANT',
+  'SITE_ACCOUNTANT',
+]);
+
+export interface CollectionActorContext {
+  readonly userId: string;
+  readonly role: string;
+  readonly sessionVersion?: number;
+}
+
+export async function assertCollectionPostingAuthority(actor: CollectionActorContext): Promise<void> {
+  if (!actor?.userId) {
+    throw new Error('UNAUTHORIZED: Active user session is required.');
+  }
+  const roleUpper = actor.role.toUpperCase();
+  if (COLLECTION_POSTING_ROLES.has(roleUpper)) return;
+  const grant = await prisma.rolePermission.findFirst({
+    where: {
+      moduleName: { in: ['FINANCE', 'COLLECTIONS', 'BILLING'] },
+      OR: [{ canCreate: true }, { canApprove: true }],
+      role: { roleCode: actor.role, isActive: true },
+    },
+    select: { id: true },
+  });
+  if (!grant) {
+    throw new Error('FORBIDDEN: Your role does not have collection posting authority.');
+  }
+}
+
+export async function fetchOutstandingReceivables(actor?: CollectionActorContext | null) {
+  if (!actor?.userId) return [];
+
+  const isGlobal = isGlobalTenantAdminRole(actor.role);
   return await prisma.billing.findMany({
     where: {
-      status: { in: ["APPROVED", "SUBMITTED", "PARTIALLY_PAID"] }, // Assuming these statuses represent billings that need collection
+      status: { in: ['APPROVED', 'PARTIALLY_PAID'] },
+      ...(isGlobal
+        ? {}
+        : {
+            project: {
+              OR: [
+                { managerId: actor.userId },
+                {
+                  userAssignments: {
+                    some: {
+                      userId: actor.userId,
+                      assignmentStatus: { in: ['active', 'ACTIVE'] },
+                    },
+                  },
+                },
+              ],
+            },
+          }),
     },
     include: {
-      project: { select: { name: true } },
+      project: { select: { id: true, name: true } },
       payments: true,
       deductions: true,
     },
-    orderBy: { billingDate: "desc" },
+    orderBy: { billingDate: 'desc' },
   });
 }
 
 export async function recordCollection(
   billingId: string,
   amountPaid: number,
-  paymentDate: Date,
+  paymentDate: Date | string,
   paymentReferenceNumber: string | null,
   bankOrCheckNumber: string | null,
   orNumber: string | null,
   ewtCertificateReference: string | null,
-  remarks: string | null
+  remarks: string | null,
+  actor?: CollectionActorContext
 ) {
-  // 1. Fetch the billing and current payments
-  const billing = await prisma.billing.findUnique({
+  if (!actor?.userId) {
+    throw new Error('UNAUTHORIZED: Active user session is required to record collections.');
+  }
+  if (!Number.isFinite(amountPaid) || amountPaid <= 0) {
+    throw new Error('Payment amount must be a positive number.');
+  }
+  const normalizedPaymentDate =
+    paymentDate instanceof Date
+      ? paymentDate
+      : typeof (paymentDate as unknown as { getTime?: unknown })?.getTime === 'function'
+        ? new Date((paymentDate as unknown as { getTime: () => number }).getTime())
+        : typeof paymentDate === 'string'
+          ? new Date(paymentDate)
+          : new Date(NaN);
+  if (Number.isNaN(normalizedPaymentDate.getTime())) {
+    throw new Error('Valid payment date is required.');
+  }
+
+  await assertCollectionPostingAuthority(actor);
+
+  // Locate billing projectId first to bind RLS and verify project assignment
+  const billingHeader = await prisma.billing.findUnique({
     where: { id: billingId },
-    include: { payments: true, deductions: true },
+    select: { id: true, projectId: true },
   });
+  if (!billingHeader) throw new Error('Billing not found');
 
-  if (!billing) throw new Error("Billing not found");
+  const rlsCtx = {
+    userId: actor.userId,
+    sessionVersion: actor.sessionVersion ?? 0,
+    projectId: billingHeader.projectId,
+  };
 
-  const netAmountDue = billing.deductions[0]?.netAmountDue || billing.currentBillingAmount;
-  const currentTotalPaid = billing.payments.reduce((sum, p) => sum + p.amountPaid, 0);
-
-  // 2. Validate payment amount
-  if (currentTotalPaid + amountPaid > netAmountDue + 0.01) { // 0.01 for floating point safety
-    throw new Error(`Payment exceeds the net amount due. Remaining balance is ${netAmountDue - currentTotalPaid}`);
-  }
-
-  // 3. Create the Payment record
-  const payment = await prisma.payment.create({
-    data: {
-      billingId,
-      billingAmount: billing.currentBillingAmount,
-      approvedAmount: billing.currentBillingAmount, // Assuming approved is same as billed
-      netAmountDue,
-      amountPaid,
-      paymentDate,
-      paymentReferenceNumber,
-      bankOrCheckNumber,
-      orNumber,
-      ewtCertificateReference,
-      paymentStatus: "PAID",
-      remarks,
-    },
-  });
-
-  // 4. Update the Billing status
-  const newTotalPaid = currentTotalPaid + amountPaid;
-  let newStatus = billing.status;
-
-  // Due to JS floating point math, use a small epsilon for exact match
-  if (Math.abs(newTotalPaid - netAmountDue) < 0.01) {
-    newStatus = "PAID";
-  } else if (newTotalPaid > 0) {
-    newStatus = "PARTIALLY_PAID";
-  }
-
-  if (newStatus !== billing.status) {
-    await prisma.billing.update({
-      where: { id: billingId },
-      data: { status: newStatus },
+  return await withUboqRlsContext(rlsCtx, async () => {
+    await assertProjectGraphOwnership(prisma, {
+      userId: actor.userId,
+      userRole: actor.role,
+      projectId: billingHeader.projectId,
     });
-  }
 
-  return payment;
+    const cleanRef = paymentReferenceNumber?.trim() || null;
+    const cleanOr = orNumber?.trim() || null;
+
+    // Atomic locked transaction: serializes concurrent collection postings on the same billing
+    return await prisma.$transaction(async (tx) => {
+      await applyProjectRlsSessionVars(tx, rlsCtx);
+
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM public."Billing" WHERE id = ${billingId} FOR UPDATE`;
+      }
+
+      const billing = await tx.billing.findUnique({
+        where: { id: billingId },
+        include: { payments: true, deductions: true },
+      });
+      if (!billing || billing.projectId !== billingHeader.projectId) {
+        throw new Error('Billing not found for authorized project');
+      }
+
+      if (!['APPROVED', 'PARTIALLY_PAID'].includes(billing.status)) {
+        throw new Error(
+          `INVALID_BILLING_STATUS: Cannot record payment on billing with status ${billing.status}. Billing must be APPROVED or PARTIALLY_PAID.`
+        );
+      }
+
+      // Duplicate-posting / idempotency guard on paymentReferenceNumber & OR Number
+      if (cleanRef) {
+        const dupRef = billing.payments.find(
+          (p) => p.paymentReferenceNumber && p.paymentReferenceNumber.trim().toLowerCase() === cleanRef.toLowerCase()
+        );
+        if (dupRef) {
+          throw new Error(`DUPLICATE_COLLECTION_POSTING: Payment reference "${cleanRef}" has already been recorded for this billing.`);
+        }
+      }
+      if (cleanOr) {
+        const dupOr = billing.payments.find(
+          (p) => p.orNumber && p.orNumber.trim().toLowerCase() === cleanOr.toLowerCase()
+        );
+        if (dupOr) {
+          throw new Error(`DUPLICATE_COLLECTION_POSTING: Official Receipt "${cleanOr}" has already been recorded for this billing.`);
+        }
+      }
+
+      const netAmountDue = billing.deductions[0]?.netAmountDue ?? billing.currentBillingAmount;
+      const currentTotalPaid = billing.payments.reduce((sum, p) => sum + Number(p.amountPaid || 0), 0);
+
+      if (currentTotalPaid + amountPaid > netAmountDue + 0.01) {
+        const remaining = Math.max(0, netAmountDue - currentTotalPaid);
+        throw new Error(`Payment exceeds the net amount due. Remaining balance is ${remaining.toFixed(2)}`);
+      }
+
+      const payment = await tx.payment.create({
+        data: {
+          billingId,
+          billingAmount: billing.currentBillingAmount,
+          approvedAmount: billing.currentBillingAmount,
+          netAmountDue,
+          amountPaid,
+          paymentDate: normalizedPaymentDate,
+          paymentReferenceNumber: cleanRef,
+          bankOrCheckNumber: bankOrCheckNumber?.trim() || null,
+          orNumber: cleanOr,
+          ewtCertificateReference: ewtCertificateReference?.trim() || null,
+          paymentStatus: 'PAID',
+          remarks: remarks?.trim() || null,
+        },
+      });
+
+      const newTotalPaid = currentTotalPaid + amountPaid;
+      const newStatus = Math.abs(newTotalPaid - netAmountDue) < 0.01 || newTotalPaid >= netAmountDue
+        ? 'PAID'
+        : 'PARTIALLY_PAID';
+
+      await tx.billing.update({
+        where: { id: billingId },
+        data: { status: newStatus },
+      });
+
+      return payment;
+    });
+  });
 }

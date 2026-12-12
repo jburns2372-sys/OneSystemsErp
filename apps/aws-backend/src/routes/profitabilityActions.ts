@@ -1,57 +1,58 @@
 // @ts-nocheck
 import { Router, Request, Response } from 'express';
-import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Adjust this import path based on your AWS project structure
+import { backendPrisma } from '../lib/prismaRls';
+import { assertBackendProjectAccess } from '../lib/uboq/backendResourceGuard';
 
+const prisma = backendPrisma;
 const router = Router();
 
 router.post('/getProjectProfitability', async (req: Request, res: Response) => {
   try {
-    const { projectId } = req.body;
+    const userId = String((req as any).user?.id || req.headers['x-user-session'] || '').trim();
+    const userRole = String((req as any).user?.role || '').trim();
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'UNAUTHORIZED: Authenticated actor session is required.' });
+    }
 
+    const { projectId } = req.body || {};
     if (!projectId) {
       return res.status(400).json({ success: false, error: 'projectId is required.' });
     }
 
-    // 1. Get Awarded BOQ items to calculate Contract Revenue
+    await assertBackendProjectAccess(prisma, userId, userRole, projectId);
+
+    // 1. Awarded BOQ items -> Contract Revenue
     const awardedItems = await prisma.awardedBOQItem.findMany({
-      where: { projectId, status: 'APPROVED' }
+      where: { projectId, status: 'APPROVED' },
     });
+    const activeAwardedItems =
+      awardedItems.length > 0 ? awardedItems : await prisma.awardedBOQItem.findMany({ where: { projectId } });
 
-    // Fallback to all if none are specifically marked APPROVED (depends on your workflow)
-    const activeAwardedItems = awardedItems.length > 0
-      ? awardedItems
-      : await prisma.awardedBOQItem.findMany({ where: { projectId } });
+    const contractRevenue = activeAwardedItems.reduce((acc, item) => acc + Number(item.revisedContractAmount || item.totalCost || 0), 0);
 
-    const contractRevenue = activeAwardedItems.reduce((acc, item) => acc + item.totalCost, 0);
-
-    // 2. Get Procurement Benchmark BOQ to calculate Target Execution Cost
+    // 2. Procurement Benchmark BOQ -> Target Execution Cost
     const benchmarkItems = await prisma.consolidatedBOQItem.findMany({
-      where: { projectId }
+      where: { projectId },
     });
+    const targetExecutionCost = benchmarkItems.reduce((acc, item) => acc + Number(item.revisedTotalCost || item.totalCost || 0), 0);
 
-    const targetExecutionCost = benchmarkItems.reduce((acc, item) => acc + item.totalCost, 0);
-
-    // 3. Get Actual Cost from ProjectCostLedger
+    // 3. Actual Cost from ProjectCostLedger (approved entries)
     const costLedger = await prisma.projectCostLedger.findMany({
-      where: { projectId, approvalStatus: 'APPROVED' }
+      where: { projectId, approvalStatus: 'APPROVED' },
     });
+    const actualCostIncurred = costLedger.reduce((acc, entry) => acc + Number(entry.netAmount || 0), 0);
 
-    const actualCostIncurred = costLedger.reduce((acc, entry) => acc + entry.netAmount, 0);
-
-    // 4. Get Committed Cost from CommitmentLedger
+    // 4. Committed Cost from CommitmentLedger
     const commitmentLedger = await prisma.commitmentLedger.findMany({
-      where: { projectId, status: 'ACTIVE' }
+      where: { projectId, status: 'ACTIVE' },
     });
+    const committedCost = commitmentLedger.reduce((acc, entry) => acc + Number(entry.remainingCommitment || 0), 0);
 
-    const committedCost = commitmentLedger.reduce((acc, entry) => acc + entry.remainingCommitment, 0);
-
-    // 5. Calculate Metrics
+    // 5. Metrics
     const targetProfit = contractRevenue - targetExecutionCost;
     const executionVariance = targetExecutionCost - actualCostIncurred;
     const realizedProfit = contractRevenue - actualCostIncurred;
 
-    // Value Engineering Engine
     const totalExecutionCost = actualCostIncurred + committedCost;
     const veSavings = targetExecutionCost - totalExecutionCost;
     const isOverrun = veSavings < 0;
@@ -59,51 +60,53 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
     const targetProfitMargin = contractRevenue > 0 ? (targetProfit / contractRevenue) * 100 : 0;
     const realizedProfitMargin = contractRevenue > 0 ? (realizedProfit / contractRevenue) * 100 : 0;
 
-    // 6. Cash Flow Calculations
+    // 6. Cash Flow Calculations (reconciled statuses: APPROVED + PARTIALLY_PAID + PAID billings; CLEARED + PAID payments!)
     const billings = await prisma.billing.findMany({
-      where: { projectId, status: 'APPROVED' }
+      where: {
+        projectId,
+        status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] },
+      },
+      include: { deductions: true },
     });
-    const totalBilled = billings.reduce((acc, b) => acc + b.currentBillingAmount, 0);
+    const totalBilled = billings.reduce(
+      (acc, b) => acc + Number(b.deductions?.[0]?.netAmountDue ?? b.currentBillingAmount ?? 0),
+      0
+    );
 
     const payments = await prisma.payment.findMany({
       where: {
         billing: { projectId },
-        paymentStatus: 'CLEARED'
-      }
+        paymentStatus: { in: ['CLEARED', 'PAID'] },
+      },
     });
-    const totalCollected = payments.reduce((acc, p) => acc + p.amountPaid, 0);
+    const totalCollected = payments.reduce((acc, p) => acc + Number(p.amountPaid || 0), 0);
 
-    // Outstanding Receivables
-    const uncollectedBilling = totalBilled - totalCollected;
-
-    // Supplier & Subcon Payables
-    const totalPayables = committedCost; // simplify by using committed cost for now
-
-    // Cash Deficit / Surplus
+    const uncollectedBilling = Math.max(0, totalBilled - totalCollected);
+    const totalPayables = committedCost;
     const cashSurplus = totalCollected - actualCostIncurred;
 
     // 7. BOQ-Level Profitability
-    const boqLevelDetails = activeAwardedItems.map(item => {
-      // Find mapped forecast items (if any, although we removed BOQMapping creation, we can approximate or just show actual cost if costLedger has boqItemId)
+    const boqLevelDetails = activeAwardedItems.map((item) => {
       const itemActualCost = costLedger
-        .filter(entry => entry.awardedBoqItemId === item.id)
-        .reduce((sum, entry) => sum + entry.netAmount, 0);
+        .filter((entry) => entry.awardedBoqItemId === item.id)
+        .reduce((sum, entry) => sum + Number(entry.netAmount || 0), 0);
 
       const itemCommittedCost = commitmentLedger
-        .filter(entry => entry.awardedBoqItemId === item.id)
-        .reduce((sum, entry) => sum + entry.remainingCommitment, 0);
+        .filter((entry) => entry.awardedBoqItemId === item.id)
+        .reduce((sum, entry) => sum + Number(entry.remainingCommitment || 0), 0);
 
       const totalItemExecutionCost = itemActualCost + itemCommittedCost;
-      const itemProfit = item.totalCost - totalItemExecutionCost;
+      const awardedAmt = Number(item.revisedContractAmount || item.totalCost || 0);
+      const itemProfit = awardedAmt - totalItemExecutionCost;
 
       return {
         id: item.id,
         itemCode: item.itemCode,
         description: item.description,
-        awardedAmount: item.totalCost,
+        awardedAmount: awardedAmt,
         actualCost: totalItemExecutionCost,
         variance: itemProfit,
-        status: itemProfit >= 0 ? 'PROFITABLE' : 'OVERRUN'
+        status: itemProfit >= 0 ? 'PROFITABLE' : 'OVERRUN',
       };
     });
 
@@ -127,15 +130,16 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
           totalCollected,
           uncollectedBilling,
           totalPayables,
-          cashSurplus
+          cashSurplus,
         },
-        boqLevelDetails
-      }
+        boqLevelDetails,
+      },
     });
-
   } catch (error: any) {
     console.error('Profitability fetch error (AWS):', error);
-    return res.status(500).json({ success: false, error: error.message || 'An unexpected error occurred.' });
+    const msg = error?.message || 'An unexpected error occurred.';
+    const status = /UBOQ_PBAC|FORBIDDEN|DENIED/i.test(msg) ? 403 : /UNAUTHORIZED/i.test(msg) ? 401 : 500;
+    return res.status(status).json({ success: false, error: msg });
   }
 });
 
