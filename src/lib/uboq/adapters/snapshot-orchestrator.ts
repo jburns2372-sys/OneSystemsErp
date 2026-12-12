@@ -28,6 +28,10 @@ import {
 import { resolveUboqVaultStorageProvider } from '../storage/vault-storage';
 import { assertUboqStageAuthorization } from '../security/stage-rbac';
 import { applyProjectRlsSessionVars, uboqRlsStorage } from '../project-ownership';
+import {
+  computeCanonicalDocumentFingerprint,
+  type CanonicalDocumentFingerprint,
+} from '../document-ownership-guard';
 
 export interface ResourceTakeoffSpecInput {
   readonly consolidatedItemCodeOrDesc: string;
@@ -566,6 +570,7 @@ export async function ingestAndStageProjectUboqPackage(
     explicitPhaseLines?: PhaseBoqInputLine[];
     resourceTakeoffs?: ResourceTakeoffSpecInput[];
     allowDuplicateNewRevision?: boolean;
+    documentOwnership?: CanonicalDocumentFingerprint | null;
   }
 ) {
   const prisma = prismaInput as PrismaClient;
@@ -718,6 +723,29 @@ export async function ingestAndStageProjectUboqPackage(
               }
             : null;
 
+          // Requirement 1C: Persist canonical document ownership fingerprint into immutable UboqSourceDocument.metadataJson
+          // at INSERT time (UboqSourceDocument UPDATE is revoked) so subsequent independent upload requests can retrieve it.
+          const computedOwnership = computeCanonicalDocumentFingerprint({
+            boqVerification: extracted.awardedBoqVerification ?? null,
+            contractExtraction: extracted.contractExtraction ?? null,
+            extractedText: Array.isArray(extracted.extractedTextPages)
+              ? extracted.extractedTextPages.map((p) => p.text).join('\n')
+              : null,
+            extractionVerified: true,
+          });
+          const persistedOwnership: CanonicalDocumentFingerprint | null =
+            computedOwnership.boqStructureHash || computedOwnership.contractIdentityHash
+              ? {
+                  ...computedOwnership,
+                  contractRefs: [
+                    ...new Set([
+                      ...computedOwnership.contractRefs,
+                      ...(params.documentOwnership?.contractRefs ?? []),
+                    ]),
+                  ],
+                }
+              : params.documentOwnership ?? computedOwnership;
+
           const createdDoc = await tx.uboqSourceDocument.create({
             data: {
               projectId: params.projectId,
@@ -736,6 +764,7 @@ export async function ingestAndStageProjectUboqPackage(
                 stagedIntakeOptions,
                 ...(compactVerification ? { awardedBoqVerification: compactVerification } : {}),
                 ...(extracted.contractExtraction ? { contractExtraction: extracted.contractExtraction } : {}),
+                ...(persistedOwnership ? { documentOwnership: persistedOwnership } : {}),
               } as unknown as Prisma.InputJsonValue,
             },
           });

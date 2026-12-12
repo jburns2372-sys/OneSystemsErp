@@ -15,6 +15,11 @@ import {
   extractWorkbookIdentitySignals,
   type DocumentRelevanceAssessment,
 } from '@/lib/uboq/project-relevance';
+import {
+  computeCanonicalDocumentFingerprint,
+  scanAndEvaluateCrossProjectDocumentOwnership,
+  type CanonicalDocumentFingerprint,
+} from '@/lib/uboq/document-ownership-guard';
 import { resolveUboqVaultStorageProvider } from '@/lib/uboq/storage/vault-storage';
 import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
 
@@ -73,7 +78,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
             }),
             tx.project.findUnique({
               where: { id: projectId },
-              select: { id: true, name: true, contractNumber: true, client: true, location: true },
+              select: { id: true, name: true, contractNumber: true, client: true, location: true, employerId: true },
             }),
             tx.uboqSourceDocument.findMany({
               where: { projectId },
@@ -96,11 +101,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
           });
         }
 
-        // Extract content metadata & enforce project-relevance filtering BEFORE any vault or DB write.
+        // Extract content metadata & enforce project-relevance + cross-project ownership BEFORE any vault or DB write.
         let contractExtraction: unknown = null;
         let fieldRelevance: unknown = null;
         let projectRelevance: DocumentRelevanceAssessment | null = null;
         let extractionVerified = false;
+        let incomingFingerprint: CanonicalDocumentFingerprint | null = null;
 
         if (projectRecord) {
           const knownRefs: string[] = [];
@@ -133,6 +139,20 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
               projectRelevance = classifyDocumentProjectRelevance(selectedIdentity, wbSignals);
               fieldRelevance = classifyExtractedFieldRelevance({ workbookSignals: wbSignals });
               extractionVerified = true;
+              let boqVerification = null;
+              try {
+                const fullExtracted = await extractUniversalDocumentPackage(file.name, buffer, {
+                  declaredMimeType: file.type,
+                });
+                boqVerification = fullExtracted?.awardedBoqVerification ?? null;
+              } catch {
+                boqVerification = null;
+              }
+              incomingFingerprint = computeCanonicalDocumentFingerprint({
+                boqVerification,
+                workbookSignals: wbSignals,
+                extractionVerified: true,
+              });
             } else if (documentRole === 'CONTRACT' || ['PDF', 'IMAGE', 'DOCX'].includes(scan.detectedFormat)) {
               const extracted = await extractUniversalDocumentPackage(file.name, buffer, {
                 declaredMimeType: file.type,
@@ -149,13 +169,19 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
                   buildSignalsFromContractExtraction(extracted.contractExtraction, documentRole)
                 );
                 extractionVerified = true;
+                incomingFingerprint = computeCanonicalDocumentFingerprint({
+                  boqVerification: extracted.awardedBoqVerification ?? null,
+                  contractExtraction: extracted.contractExtraction,
+                  extractedText: fullText,
+                  extractionVerified: true,
+                });
               } else {
-                // No extractable contract text -> evaluate relevance explicitly (never assume verified!)
                 projectRelevance = classifyDocumentProjectRelevance(selectedIdentity, {
                   fileName: file.name,
                   documentRole,
                 });
                 extractionVerified = false;
+                incomingFingerprint = computeCanonicalDocumentFingerprint({ extractionVerified: false });
               }
             } else {
               projectRelevance = classifyDocumentProjectRelevance(selectedIdentity, {
@@ -163,9 +189,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
                 documentRole,
               });
               extractionVerified = true;
+              incomingFingerprint = computeCanonicalDocumentFingerprint({ extractionVerified: true });
             }
           } catch {
-            // Rule 5: Extraction failures MUST NEVER be treated as verified project information.
             extractionVerified = false;
             projectRelevance = {
               status: 'NEEDS_CONFIRMATION',
@@ -182,6 +208,63 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
                 awardedContractor: null,
               },
             };
+            incomingFingerprint = computeCanonicalDocumentFingerprint({ extractionVerified: false });
+          }
+
+          // Shared Cross-Project Approved-Document Ownership Guard (Req 1A/1D/1E/1F — complete scan, NEVER overridable!)
+          if (scan.sha256Hash && incomingFingerprint) {
+            const { decision: ownershipDecision } = await scanAndEvaluateCrossProjectDocumentOwnership(prisma, {
+              selectedProjectId: projectId,
+              selectedEmployerId: projectRecord.employerId ?? null,
+              actorUserId: actor.userId,
+              actorRole: actor.role,
+              incomingSha256: scan.sha256Hash,
+              incomingRole: documentRole,
+              incomingFingerprint,
+              deriveLegacyFromVault: async (legacyDoc) => {
+                const verified = await vault.getAndVerify({
+                  storageUri: legacyDoc.storageUri,
+                  expectedProjectId: legacyDoc.projectId,
+                  expectedSha256Hash: legacyDoc.sha256Hash,
+                });
+                const legacyExtracted = await extractUniversalDocumentPackage(
+                  legacyDoc.fileName || 'legacy-source',
+                  verified.buffer
+                );
+                return computeCanonicalDocumentFingerprint({
+                  boqVerification: legacyExtracted.awardedBoqVerification ?? null,
+                  contractExtraction: legacyExtracted.contractExtraction ?? null,
+                  extractedText: (legacyExtracted.extractedTextPages ?? []).map((p) => p.text).join('\n') || null,
+                  extractionVerified: true,
+                });
+              },
+            });
+
+            if (
+              ownershipDecision.decision === 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE' ||
+              ownershipDecision.decision === 'HARD_BLOCK_FOREIGN_CONTRACT_IDENTITY'
+            ) {
+              return NextResponse.json(
+                {
+                  error: ownershipDecision.code,
+                  message: ownershipDecision.message,
+                  matchBasis: ownershipDecision.matchBasis,
+                  owningProjectId: ownershipDecision.owningProjectId,
+                  canOpenExistingProject: ownershipDecision.canOpenExistingProject,
+                },
+                { status: 422, headers: { 'Cache-Control': 'private, no-store' } }
+              );
+            }
+            if (ownershipDecision.decision === 'HOLD_UNCERTAIN_OWNERSHIP') {
+              return NextResponse.json(
+                {
+                  error: ownershipDecision.code,
+                  message: ownershipDecision.message,
+                  reason: ownershipDecision.reason,
+                },
+                { status: 409, headers: { 'Cache-Control': 'private, no-store' } }
+              );
+            }
           }
 
           // Rule 1: UNRELATED files are ALWAYS rejected HTTP 422 before ANY vault or DB write,
@@ -234,6 +317,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
                   ...(contractExtraction ? { contractExtraction } : {}),
                   ...(fieldRelevance ? { fieldRelevance } : {}),
                   ...(projectRelevance ? { projectRelevance } : {}),
+                  ...(incomingFingerprint ? { documentOwnership: incomingFingerprint } : {}),
                 } as unknown as Prisma.InputJsonValue,
               },
               select: { id: true },

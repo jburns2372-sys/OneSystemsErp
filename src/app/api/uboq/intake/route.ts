@@ -15,6 +15,11 @@ import {
   extractWorkbookIdentitySignals,
   type DocumentRelevanceAssessment,
 } from '@/lib/uboq/project-relevance';
+import {
+  computeCanonicalDocumentFingerprint,
+  scanAndEvaluateCrossProjectDocumentOwnership,
+  type CanonicalDocumentFingerprint,
+} from '@/lib/uboq/document-ownership-guard';
 import type { ReconcilerWorksheetInput } from '@/lib/uboq/awarded-boq-reconciler';
 import {
   approveOperationalSnapshotAndPrrs,
@@ -27,6 +32,16 @@ import { tryAutoSyncProjectScheduleLinks } from '@/lib/uboq/adapters/schedule-li
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+class OwnershipGuardHttpError extends Error {
+  readonly status: number;
+  readonly payload: Record<string, unknown>;
+  constructor(status: number, payload: Record<string, unknown>) {
+    super(String(payload.error || 'UBOQ_OWNERSHIP_GUARD_REJECTED'));
+    this.status = status;
+    this.payload = payload;
+  }
+}
 
 export async function POST(request: NextRequest) {
   const actor = await verifyOperationalSession();
@@ -65,7 +80,7 @@ export async function POST(request: NextRequest) {
           });
           const project = await prisma.project.findUnique({
             where: { id: projectId },
-            select: { id: true, name: true, projectCategory: true, contractNumber: true, client: true, location: true },
+            select: { id: true, name: true, projectCategory: true, contractNumber: true, client: true, location: true, employerId: true },
           });
           if (!project || project.projectCategory !== sectorType) {
             throw new Error('UBOQ_PROJECT_SECTOR_CONFIRMATION_REQUIRED');
@@ -93,6 +108,7 @@ export async function POST(request: NextRequest) {
                 })
               : null;
 
+          let persistedIncomingFingerprint: CanonicalDocumentFingerprint | null = null;
           if (!existingStored) {
             const priorDocs =
               typeof prisma.uboqSourceDocument?.findMany === 'function'
@@ -123,6 +139,7 @@ export async function POST(request: NextRequest) {
 
             let relevance: DocumentRelevanceAssessment;
             let extractionVerified = false;
+            let incomingFingerprint: CanonicalDocumentFingerprint | null = null;
             try {
               if (scan.detectedFormat === 'XLSX') {
                 const previewSheets: ReconcilerWorksheetInput[] = [];
@@ -134,6 +151,21 @@ export async function POST(request: NextRequest) {
                 const wbSignals = extractWorkbookIdentitySignals(file.name, previewSheets, documentRole);
                 relevance = classifyDocumentProjectRelevance(selectedIdentity, wbSignals);
                 extractionVerified = true;
+                // Full BOQ verification ensures canonical boqStructureHash is computed BEFORE vault/DB writes (Req 1C)
+                let boqVerification = null;
+                try {
+                  const fullExtracted = await extractUniversalDocumentPackage(file.name, buffer, {
+                    declaredMimeType: file.type,
+                  });
+                  boqVerification = fullExtracted?.awardedBoqVerification ?? null;
+                } catch {
+                  boqVerification = null;
+                }
+                incomingFingerprint = computeCanonicalDocumentFingerprint({
+                  boqVerification,
+                  workbookSignals: wbSignals,
+                  extractionVerified: true,
+                });
               } else if (['PDF', 'IMAGE', 'DOCX'].includes(scan.detectedFormat)) {
                 const extracted = await extractUniversalDocumentPackage(file.name, buffer, {
                   declaredMimeType: file.type,
@@ -144,12 +176,22 @@ export async function POST(request: NextRequest) {
                     buildSignalsFromContractExtraction(extracted.contractExtraction, documentRole)
                   );
                   extractionVerified = true;
+                  incomingFingerprint = computeCanonicalDocumentFingerprint({
+                    boqVerification: extracted.awardedBoqVerification ?? null,
+                    contractExtraction: extracted.contractExtraction,
+                    extractedText: (extracted.extractedTextPages ?? []).map((p) => p.text).join('\n'),
+                    extractionVerified: true,
+                  });
                 } else {
                   relevance = classifyDocumentProjectRelevance(selectedIdentity, {
                     fileName: file.name,
                     documentRole,
                   });
                   extractionVerified = false;
+                  incomingFingerprint = computeCanonicalDocumentFingerprint({
+                    boqVerification: extracted.awardedBoqVerification ?? null,
+                    extractionVerified: false,
+                  });
                 }
               } else {
                 // CSV / XLS / JSON lightweight header-text inspection for foreign project refs
@@ -157,7 +199,7 @@ export async function POST(request: NextRequest) {
                 const contractRefMatch = /(?:^|\n)\s*(?:Contract\s*(?:ID|Ref(?:erence)?|No\.?)|Project\s*ID)\s*[,:]\s*([^\r\n,]+)/i.exec(headText);
                 const clientMatch = /(?:^|\n)\s*(?:Client|Project\s*Owner|Implementing\s*Office)\s*[,:]\s*([^\r\n,]+)/i.exec(headText);
                 const projectNameMatch = /(?:^|\n)\s*(?:Project\s*Name|Contract\s*Name)\s*[,:]\s*([^\r\n,]+)/i.exec(headText);
-                relevance = classifyDocumentProjectRelevance(selectedIdentity, {
+                const csvSignals = {
                   fileName: file.name,
                   documentRole,
                   contractReference: contractRefMatch ? contractRefMatch[1].trim() : null,
@@ -165,8 +207,14 @@ export async function POST(request: NextRequest) {
                   clientName: clientMatch ? clientMatch[1].trim() : null,
                   projectName: projectNameMatch ? projectNameMatch[1].trim() : null,
                   rawHeaderText: headText.slice(0, 1000) || null,
-                });
+                };
+                relevance = classifyDocumentProjectRelevance(selectedIdentity, csvSignals);
                 extractionVerified = true;
+                incomingFingerprint = computeCanonicalDocumentFingerprint({
+                  workbookSignals: csvSignals,
+                  extractedText: headText || null,
+                  extractionVerified: true,
+                });
               }
             } catch {
               // Rule 5: Extraction failure MUST NEVER be treated as verified project information.
@@ -186,6 +234,43 @@ export async function POST(request: NextRequest) {
                   awardedContractor: null,
                 },
               };
+              incomingFingerprint = computeCanonicalDocumentFingerprint({ extractionVerified: false });
+            }
+
+            persistedIncomingFingerprint = incomingFingerprint;
+
+            // Global Cross-Project Approved-Document Ownership Guard (Req 1A/1D/1E/1F — complete scan, NEVER overridable!)
+            if (scan.sha256Hash && incomingFingerprint) {
+              const { decision: ownershipDecision } = await scanAndEvaluateCrossProjectDocumentOwnership(prisma, {
+                selectedProjectId: projectId,
+                selectedEmployerId: project.employerId ?? null,
+                actorUserId: actor.userId,
+                actorRole: actor.role,
+                incomingSha256: scan.sha256Hash,
+                incomingRole: documentRole,
+                incomingFingerprint,
+                allowDuplicateNewRevision,
+              });
+
+              if (
+                ownershipDecision.decision === 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE' ||
+                ownershipDecision.decision === 'HARD_BLOCK_FOREIGN_CONTRACT_IDENTITY'
+              ) {
+                throw new OwnershipGuardHttpError(422, {
+                  error: ownershipDecision.code,
+                  message: ownershipDecision.message,
+                  matchBasis: ownershipDecision.matchBasis,
+                  owningProjectId: ownershipDecision.owningProjectId,
+                  canOpenExistingProject: ownershipDecision.canOpenExistingProject,
+                });
+              }
+              if (ownershipDecision.decision === 'HOLD_UNCERTAIN_OWNERSHIP') {
+                throw new OwnershipGuardHttpError(409, {
+                  error: ownershipDecision.code,
+                  message: ownershipDecision.message,
+                  reason: ownershipDecision.reason,
+                });
+              }
             }
 
             // Rule 1: UNRELATED files are ALWAYS rejected HTTP 422 BEFORE any vault or DB write,
@@ -218,6 +303,7 @@ export async function POST(request: NextRequest) {
             sectorType,
             taxProfileCode,
             allowDuplicateNewRevision,
+            documentOwnership: persistedIncomingFingerprint,
           });
         }
       );
@@ -355,12 +441,18 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'UBOQ_UNSUPPORTED_INTAKE_ACTION' }, { status: 400 });
   } catch (err) {
+    if (err instanceof OwnershipGuardHttpError) {
+      return NextResponse.json(err.payload, {
+        status: err.status,
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
     const msg = err instanceof Error ? err.message : 'UBOQ_INTAKE_ERROR';
     const status = /UNAUTHORIZED|FORBIDDEN|SPOOFING|DENIED|RBAC/i.test(msg)
       ? 403
-      : /UBOQ_XLSX_LIMIT_EXCEEDED|UBOQ_XLSX_EMPTY_WORKBOOK|UBOQ_UNRELATED_DOCUMENT_BLOCKED|UBOQ_SUPPORTING_DOCUMENT_USE_EVIDENCE_REGISTER/i.test(msg)
+      : /UBOQ_XLSX_LIMIT_EXCEEDED|UBOQ_XLSX_EMPTY_WORKBOOK|UBOQ_UNRELATED_DOCUMENT_BLOCKED|UBOQ_CROSS_PROJECT_DUPLICATE_BLOCKED|UBOQ_SUPPORTING_DOCUMENT_USE_EVIDENCE_REGISTER/i.test(msg)
         ? 422
-        : /CONFLICT|DUPLICATE|ALREADY|LUMP_SUM|MISMATCH|UBOQ_PROJECT_RELEVANCE_CONFIRMATION_REQUIRED/i.test(msg)
+        : /CONFLICT|DUPLICATE|ALREADY|LUMP_SUM|MISMATCH|UBOQ_PROJECT_RELEVANCE_CONFIRMATION_REQUIRED|UBOQ_OWNERSHIP_VERIFICATION_REQUIRED/i.test(msg)
           ? 409
           : 400;
     return NextResponse.json({ error: msg }, { status });
