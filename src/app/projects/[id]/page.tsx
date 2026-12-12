@@ -144,11 +144,11 @@ export default async function ProjectDetailsPage({
         })
         .catch(() => []),
     ]);
-    const overlays = await loadProjectDocumentProcessingOverlays(
+    const overlays: Record<string, Record<string, unknown>> = await loadProjectDocumentProcessingOverlays(
       prisma,
       id,
       allDocs.map((d) => d.id)
-    ).catch(() => ({}));
+    ).catch(() => ({} as Record<string, Record<string, unknown>>));
     return [proj, user, canPop, allDocs, overlays] as const;
   });
 
