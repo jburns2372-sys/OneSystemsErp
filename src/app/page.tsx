@@ -1,5 +1,6 @@
 import { verifySession } from '@/lib/dal/auth';
 // @ts-nocheck
+import { getPreviewCoverage } from './actions/executiveActions';
 import styles from './page.module.css';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
@@ -53,7 +54,9 @@ export default async function Home() {
     redirect('/executive/home');
   }
 
+  const coverage = isSystemAdmin && stats.statsUnavailable && !simulatedRole
+    ? await getPreviewCoverage('ALL').catch(()=>null) : null;
   return (
-    <RoleDashboardClient stats={stats} isSystemAdmin={isSystemAdmin} initialRole={primaryRole} />
+    <RoleDashboardClient coverage={coverage} stats={stats} isSystemAdmin={isSystemAdmin} initialRole={primaryRole} />
   );
 }

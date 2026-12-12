@@ -31,7 +31,7 @@ export async function getGlobalProjectsAndContext() {
   const discovered = await listAuthorizedProjectsBasic(
     prisma,
     { userId, sessionVersion },
-    { fallbackActiveProjectId: currentProjectId !== 'ALL' ? currentProjectId : null }
+    { previewRecent: true, fallbackActiveProjectId: currentProjectId !== 'ALL' ? currentProjectId : null }
   );
 
   const projects = discovered.projects.map((p) => ({

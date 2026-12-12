@@ -29,7 +29,7 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
       setCurrentProjectId(data.currentProjectId);
     }
     fetchData();
-  }, []);
+  }, [pathname]);
 
   // Sidebar navigation items for the Executive Command Center
   const navItems = [
@@ -104,7 +104,7 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
         </nav>
 
         <div style={{ padding: '20px', borderTop: '1px solid #374151', fontSize: '0.8rem', color: '#9ca3af' }}>
-          <p style={{ margin: 0 }}>AI Validation Active: <span style={{ color: '#10b981', fontWeight: 600 }}>Yes</span></p>
+          <p style={{ margin: 0 }}><Link href="/executive/validation">Check AI validations</Link></p>
           <Link href="/" style={{ color: '#60a5fa', textDecoration: 'none', display: 'block', marginTop: '10px' }}>
             ← Back to Main ERP
           </Link>

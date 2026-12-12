@@ -138,6 +138,19 @@ async function _getAccessDetails() {
   return { user, effectiveRole, isRealSystemAdmin };
 }
 
+export async function getPreviewCoverage(projectId: string) {
+  if (process.env.VERCEL_ENV !== 'preview') return null;
+  const { user, effectiveRole, isRealSystemAdmin } = await _getAccessDetails();
+  if (!isRealSystemAdmin || !['SUPER_ADMIN','SYSTEM_ADMIN'].includes(effectiveRole)) return null;
+  const { listAuthorizedProjectsBasic } = await import('@/lib/uboq/project-discovery');
+  const result = await listAuthorizedProjectsBasic(prisma, {userId:user.id,sessionVersion:user.sessionVersion ?? 0},
+    { previewRecent:true, fallbackActiveProjectId:projectId === 'ALL' ? null : projectId });
+  if (!['DISCOVERY_RPC_UNAVAILABLE','OK'].includes(result.status)) return null;
+  return {partial: result.status !== 'OK', projects: result.projects
+    .filter(p=>projectId === 'ALL' || p.id === projectId)
+    .map(({id,name,status,contractAmount})=>({id,name,status,contractAmount}))};
+}
+
 import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
 
 /**
@@ -210,6 +223,7 @@ export async function getCompanyOverview(projectId?: string) {
       prisma,
       { userId: user.id, sessionVersion: user.sessionVersion ?? 0 },
       {
+        previewRecent: true,
         fallbackActiveProjectId: projectId && projectId !== 'ALL' ? projectId : null,
         fetchById: async (pid) => {
           if (projectId && projectId !== 'ALL' && pid !== projectId) return null;
@@ -224,6 +238,7 @@ export async function getCompanyOverview(projectId?: string) {
           }),
       }
     );
+    if (discovered.status !== 'OK') throw new Error('Incomplete project directory');
     const activeProjects = discovered.projects;
 
     let totalContractAmount = 0;
@@ -344,6 +359,7 @@ export async function getProjectPortfolio() {
       prisma,
       { userId: user.id, sessionVersion: user.sessionVersion ?? 0 },
       {
+        previewRecent: true,
         fetchById: (pid) => prisma.project.findUnique({ where: { id: pid }, select: portfolioSelect }),
         fetchAllNonRls: () =>
           prisma.project.findMany({

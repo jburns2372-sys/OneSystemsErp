@@ -26,6 +26,7 @@ import BOQConsolidationTab from './BOQConsolidationTab';
 import ProjectVariationOrdersTab from './ProjectVariationOrdersTab';
 import ModuleKnowledgeTab from '@/app/knowledge-center/ModuleKnowledgeTab';
 import ProfitabilityTab from './ProfitabilityTab';
+import { compareRegisteredBenchmark } from '@/app/actions/mutations';
 import ProcurementBenchmarkTab from './ProcurementBenchmarkTab';
 import ProjectCostLedgerTab from './ProjectCostLedgerTab';
 import ProjectTeamClient from './ProjectTeamClient';
@@ -208,6 +209,22 @@ export default async function ProjectDetailsPage({
       reprocessOverlays,
       boqVerification?.recalculatedTotal ?? null
     );
+
+  // Source review is evidence only. It must never populate approved fields or release a hold.
+  const sourceReview = process.env.VERCEL_ENV === 'preview' && !accessContext.isSimulating &&
+    (tab === 'summary' || tab === 'awarded-boq') && projectSourceDocs.length
+    ? await withUboqRlsContext(rlsCtx, async () => {
+        const row = await prisma.auditLog.findFirst({
+          where:{moduleName:'UBOQ_SOURCE_REVIEW',transactionId:id},
+          orderBy:{createdAt:'desc'},select:{newValue:true,actionType:true}
+        });
+        if (row?.actionType !== 'REVIEW_PROPOSED') return null;
+        const review = JSON.parse(row.newValue || '{}');
+        const hashes = new Set(projectSourceDocs.map(doc=>doc.sha256Hash));
+        if (review.projectId !== id || !Array.isArray(review.sources) || !review.sources.length ||
+            !review.sources.every((hash:unknown)=>typeof hash === 'string' && hashes.has(hash))) return null;
+        return typeof review.note === 'string' ? review.note.slice(0,1200) : null;
+      }).catch(()=>null) : null;
 
   const isPurchasingOfficer = currentUser?.userRoles.some(ur => ur.role.roleCode === 'PURCHASING_OFFICER');
 
@@ -404,17 +421,17 @@ export default async function ProjectDetailsPage({
             </Link>
           </div>
           <h1>{project.name}</h1>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{project.description?.replace(/BOQ File Uploaded: .*/, '') || 'No description provided.'}</p>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{project.description?.replace(/BOQ File Uploaded: .*/, '') || contractReconciliation?.consensus.projectName || 'No description provided.'}</p>
           
         </div>
         <div style={{ textAlign: 'right', minWidth: 'max-content', marginLeft: '20px' }}>
           <div style={{ fontSize: '1.15rem', color: 'var(--accent-color)', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
-            ₱ {project.contractAmount?.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            {project.contractAmount ? '₱ ' + project.contractAmount.toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2}) : 'Contract pending'}
           </div>
           <ProjectStatusOverride projectId={project.id} currentStatus={project.status} />
           <div style={{ color: 'var(--text-secondary)' }}>Location: {project.location || 'N/A'}</div>
-          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {new Date(project.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} (15 Days post-NTP)</div>}
-          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Target Completion: {new Date(project.originalCompletionDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} (180 Calendar Days)</div>}
+          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {new Date(project.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>}
+          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Target Completion: {new Date(project.originalCompletionDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>}
         </div>
       </header>
 
@@ -443,9 +460,14 @@ export default async function ProjectDetailsPage({
         </div>
       </div>
 
+      {sourceReview && <aside style={{padding:16,marginBottom:16,border:'1px solid #64748b',borderRadius:10}}>
+        <strong>Source review · Awaiting confirmation</strong>
+        <p style={{whiteSpace:'pre-line',lineHeight:1.6}}>{sourceReview}</p>
+        <Link href={'/projects/'+id+'/documents'}>Check original notices</Link>
+      </aside>}
       {tab === 'summary' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          <ContractReconciliationBanner
+          <ContractReconciliationBanner projectClient={project.client}
             reconciliation={contractReconciliation}
             needsConfirmationDocs={needsConfirmationDocs}
           />
@@ -482,7 +504,7 @@ export default async function ProjectDetailsPage({
 
       {tab === 'awarded-boq' && (
         <>
-          <ContractReconciliationBanner
+          <ContractReconciliationBanner projectClient={project.client}
             reconciliation={contractReconciliation}
             needsConfirmationDocs={needsConfirmationDocs}
           />
@@ -510,7 +532,7 @@ export default async function ProjectDetailsPage({
               <h2 style={{ color: 'var(--text-primary)', margin: 0 }}>Contract BOQ (Awarded)</h2>
               <div style={{ display: 'flex', gap: '20px', marginTop: '8px' }}>
                 <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '1rem' }}>
-                  Original Contract: ₱ {project.contractAmount?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00'}
+                  Original Contract: {project.contractAmount ? '₱ ' + project.contractAmount.toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2}) : 'Awaiting confirmation'}
                 </p>
                 {project.variationOrders && project.variationOrders.length > 0 && (
                   <p style={{ margin: 0, color: 'var(--accent-color)', fontWeight: 'bold', fontSize: '1.1rem' }}>
@@ -572,7 +594,8 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'benchmark' && (
-        <ProcurementBenchmarkTab 
+        <ProcurementBenchmarkTab
+          comparison={project.procurementBenchmarkItems.length && !accessContext.isSimulating ? await compareRegisteredBenchmark(project.id) : undefined}
           projectId={project.id} 
           isLocked={project.procurementBenchmarkLocked}
           items={project.procurementBenchmarkItems || []}

@@ -155,6 +155,9 @@ function formatSafeBenchmarkError(err: unknown, diagnosticRef: string): Benchmar
       diagnosticRef,
     };
   }
+  if (raw.includes('BENCHMARK_FOOTER_MISMATCH')) {
+    return {ok:false,code:'BENCHMARK_FOOTER_MISMATCH',message:'Budget lines disagree with the worksheet total. Import stopped before replacing any rows.',diagnosticRef};
+  }
   if (/BENCHMARK_LOCKED_PROTECTED|BENCHMARK_APPROVED_ITEMS_PROTECTED/i.test(raw)) {
     return {
       ok: false,
@@ -218,6 +221,9 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
 
   // Step 1: Parse & validate completely BEFORE opening any write transaction (prevents empty/bad file wipe)
   const parsed = await parseProcurementBenchmarkBuffer(fileName, buffer, declaredMimeType);
+  if (parsed.worksheetTotal != null && Math.round(parsed.worksheetTotal * 100) !== Math.round(parsed.totalBenchmarkAmount * 100)) {
+    throw new Error('BENCHMARK_FOOTER_MISMATCH');
+  }
 
   return withUboqRlsContext(
     { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId },
@@ -1299,4 +1305,70 @@ export async function downloadAwardedBOQTemplate(projectId: string) {
 
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer).toString('base64');
+}
+
+// Read the exact registered source for the last import. Never unlock or replace a baseline.
+export async function compareRegisteredBenchmark(projectId:string) {
+  if (process.env.VERCEL_ENV !== 'preview') return null;
+  try {
+    const actor = await verifyOperationalSession();
+    if (!actor) return null;
+    const latest = await withUboqRlsContext({userId:actor.userId,sessionVersion:actor.sessionVersion,projectId},async () =>
+      prisma.auditLog.findFirst({
+        where:{moduleName:'PROCUREMENT_BENCHMARK',transactionId:projectId,actionType:'BENCHMARK_IMPORTED'},
+        orderBy:{createdAt:'desc'},select:{newValue:true}
+      }));
+    const audit = JSON.parse(latest?.newValue || '{}');
+    if (audit.projectId !== projectId || typeof audit.sourceDocumentId !== 'string') return null;
+    const sourceDocumentId = audit.sourceDocumentId;
+    const storedDoc = await withUboqRlsContext(
+      { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId },
+      async () => {
+        await assertUboqStageAuthorization(prisma, {
+          userId: actor.userId,
+          projectId,
+          capability: 'UBOQ_INTAKE_STAGE',
+        });
+        await assertProjectGraphOwnership(prisma, {
+          userId: actor.userId,
+          userRole: actor.role,
+          projectId,
+        });
+        return prisma.$transaction(async (tx) => {
+          await applyProjectRlsSessionVars(tx, {
+            projectId,
+            userId: actor.userId,
+            sessionVersion: actor.sessionVersion,
+          });
+          return tx.uboqSourceDocument.findFirst({
+            where: { id: sourceDocumentId, projectId },
+            select: {
+              id: true,
+              fileName: true,
+              mimeType: true,
+              sha256Hash: true,
+              storageUri: true,
+            },
+          });
+        });
+      }
+    );
+
+    if (!storedDoc) {
+      throw new Error('BENCHMARK_SOURCE_NOT_FOUND');
+    }
+
+    const vault = resolveUboqVaultStorageProvider();
+    const verified = await vault.getAndVerify({
+      storageUri: storedDoc.storageUri,
+      expectedProjectId: projectId,
+      expectedSha256Hash: storedDoc.sha256Hash,
+    });
+
+
+    if (storedDoc.sha256Hash !== audit.sourceSha256Hash) return null;
+    const parsed = await parseProcurementBenchmarkBuffer(storedDoc.fileName,verified.buffer,storedDoc.mimeType);
+    return {sheet:parsed.selectedSheet,block:parsed.selectedBlockLabel,items:[...parsed.items],
+      amount:parsed.totalBenchmarkAmount,footer:parsed.worksheetTotal ?? null};
+  } catch { return null; }
 }

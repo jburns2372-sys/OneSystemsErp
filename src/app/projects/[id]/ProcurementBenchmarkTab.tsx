@@ -27,6 +27,7 @@ export default function ProcurementBenchmarkTab({
   items,
   totalItems,
   totalAmount,
+  comparison,
   storedDocuments = [],
 }: {
   projectId: string;
@@ -43,9 +44,15 @@ export default function ProcurementBenchmarkTab({
   }>;
   totalItems: number;
   totalAmount: number;
+  comparison?: Awaited<ReturnType<typeof import("@/app/actions/mutations").compareRegisteredBenchmark>>;
   storedDocuments?: StoredBenchmarkDoc[];
 }) {
   const router = useRouter();
+  const [showSource,setShowSource] = useState(true);
+  const money = (n:number) => n.toLocaleString('en-PH',{style:'currency',currency:'PHP'});
+  const differs = comparison && (comparison.items.length !== totalItems ||
+    Math.round(comparison.amount*100) !== Math.round(totalAmount*100));
+  const footerMatches = comparison && comparison.footer !== null && Math.round(comparison.footer*100) === Math.round(comparison.amount*100);
   const [isUploading, setIsUploading] = useState(false);
   const [importingDocId, setImportingDocId] = useState<string | null>(null);
   const [isLocking, setIsLocking] = useState(false);
@@ -282,12 +289,20 @@ export default function ProcurementBenchmarkTab({
     <div>
       {renderFeedbackBanners()}
       {!isLocked && renderStoredDocsPanel()}
+      {comparison === null && <p role="status">Workbook comparison unavailable. Displaying stored amounts only.</p>}
+      {comparison && <section style={{padding:16,border:'1px solid #64748b',borderRadius:12,marginBottom:16}}>
+        <strong>{comparison.sheet} · {comparison.block || 'Selected pricing columns'}</strong>
+        <p>Source lines ({comparison.items.length}) {money(comparison.amount)} · Worksheet total {comparison.footer === null ? 'Not detected' : money(comparison.footer)}</p>
+        <p>Stored minus source {money(totalAmount-comparison.amount)} · {footerMatches ? 'Source sum matches worksheet' : 'Worksheet total unverified'}</p>
+        {differs && <p role="alert" style={{color:'#fbbf24'}}>Review required. The stored benchmark differs from the workbook. Only the stored version feeds other modules.</p>}
+        <button type="button" onClick={()=>setShowSource(!showSource)}>{showSource ? 'View stored rows' : 'Review workbook rows'}</button>
+      </section>}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h3>Procurement Benchmark (Forecast BOQ)</h3>
           <p style={{ color: 'var(--text-secondary)' }}>
-            Total Items: {totalItems} | Total Amount: ₱{totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            Stored items: {totalItems} | Stored amount: ₱{totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </p>
         </div>
 
@@ -373,6 +388,7 @@ export default function ProcurementBenchmarkTab({
         />
         <div className="excel-table-wrapper">
           <table>
+            <caption style={{background:'#172033',color:'white',padding:10}}>{comparison && showSource ? 'Workbook preview · '+money(comparison.amount) : 'Stored benchmark · '+money(totalAmount)}</caption>
             <thead>
               <tr>
                 <th style={{ width: '120px' }}>Item Code</th>
@@ -385,7 +401,7 @@ export default function ProcurementBenchmarkTab({
               </tr>
             </thead>
             <tbody>
-              {items.map((item, index) => (
+              {(comparison && showSource ? comparison.items.map(i=>({...i,id:'source-'+i.sourceRowNumber})) : items).map((item, index) => (
                 <tr key={item.id || index}>
                   <td>{item.itemCode || '-'}</td>
                   <td>

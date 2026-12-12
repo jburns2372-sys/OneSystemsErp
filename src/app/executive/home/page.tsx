@@ -1,5 +1,7 @@
 import React from 'react';
-import { getCompanyOverview } from '@/app/actions/executiveActions';
+import PrintOverview from './PrintOverview';
+import ProjectCoverage from '../../ProjectCoverage';
+import { getPreviewCoverage, getCompanyOverview } from '@/app/actions/executiveActions';
 import Link from 'next/link';
 
 export const metadata = {
@@ -23,6 +25,13 @@ export default async function ExecutiveHomePage() {
   let error: string | null = null;
   
   try {
+    const coverage = await getPreviewCoverage(currentProjectId);
+    if (coverage && (coverage.partial || coverage.projects.length === 0 || coverage.projects.every(p=>!['ACTIVE','ONGOING','STARTED'].includes(p.status)))) {
+      return <div style={{color:'#111827'}}><h1>Executive Home</h1>
+        <ProjectCoverage {...coverage}/>
+        <PrintOverview /> · <Link href="/executive/reports">AI Reports Library</Link> · <Link href="/executive/validation">Review AI validations</Link>
+      </div>;
+    }
     data = await getCompanyOverview(currentProjectId);
   } catch (err: any) {
     const msg = typeof err?.message === 'string' ? err.message : '';
@@ -31,7 +40,7 @@ export default async function ExecutiveHomePage() {
       : 'Failed to load company overview data.';
   }
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
+    return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
   };
 
   const formatPercent = (percent: number) => {
@@ -50,12 +59,8 @@ export default async function ExecutiveHomePage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '12px' }}>
-          <button style={{ padding: '8px 16px', backgroundColor: '#ffffff', border: '1px solid #d1d5db', borderRadius: '6px', fontWeight: 500, color: '#374151', cursor: 'pointer' }}>
-            Export PDF
-          </button>
-          <button style={{ padding: '8px 16px', backgroundColor: '#2563eb', border: 'none', borderRadius: '6px', fontWeight: 500, color: '#ffffff', cursor: 'pointer' }}>
-            Generate AI Summary
-          </button>
+          <PrintOverview />
+          <Link href="/executive/reports">AI Reports Library</Link>
         </div>
       </div>
 
@@ -91,7 +96,7 @@ export default async function ExecutiveHomePage() {
           title="Active Projects" 
           value={data.activeProjectsCount.toString()} 
           icon="🏗️" 
-          trend="+2 this month" 
+ 
           trendPositive={true} 
         />
         <KpiCard 
@@ -124,7 +129,7 @@ export default async function ExecutiveHomePage() {
           value={formatCurrency(data.totalActualCost)} 
           subValue={`Cost to Date: ${formatPercent(data.costToDateRatio)}`}
           icon="💸" 
-          trend={data.costToDateRatio > data.overallProgressPercentage ? 'Warning: Costs exceed progress' : 'Healthy Margin'}
+          trend={data.totalContractAmount > 0 && data.costToDateRatio > data.overallProgressPercentage ? 'Costs exceed billing progress' : undefined}
           trendPositive={data.costToDateRatio <= data.overallProgressPercentage}
         />
       </div>

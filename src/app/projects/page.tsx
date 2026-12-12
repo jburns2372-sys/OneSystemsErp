@@ -163,8 +163,8 @@ export default async function ProjectsPage() {
                   </Link>
                 </td>
                 <td className={styles.amount}>
-                  <div><strong>Awarded:</strong> {project.contractAmount > 0 ? `₱ ${project.contractAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Pending BOQ approval'}</div>
-                  <div style={{ fontSize: '0.85rem', color: '#6b7280', marginTop: '4px' }}><strong>Materials:</strong> ₱ {consolidatedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+                  <div><strong>Awarded:</strong> {project.contractAmount > 0 ? `₱ ${project.contractAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Awaiting contract confirmation'}</div>
+                  <div style={{ fontSize: '0.85rem', color: '#6b7280', marginTop: '4px' }}><strong>Materials:</strong> {project.consolidatedBoqItems?.length ? '₱ ' + consolidatedCost.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'No baseline'}</div>
                 </td>
                 <td style={{ fontSize: '0.85rem', color: '#4b5563', whiteSpace: 'nowrap' }}>
                   <div><strong>Start:</strong> {formatDate(project.startDate)}</div>

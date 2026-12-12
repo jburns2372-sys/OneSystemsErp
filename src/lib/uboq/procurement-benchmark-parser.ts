@@ -19,6 +19,7 @@ export interface BenchmarkParseResult {
   readonly sha256Hash: string;
   readonly detectedFormat: string;
   readonly selectedSheet: string;
+  readonly worksheetTotal?: number | null;
   readonly selectedBlockLabel: string | null;
   readonly inspectedSheets: ReadonlyArray<string>;
   readonly items: ReadonlyArray<ParsedBenchmarkItem>;
@@ -236,6 +237,7 @@ function resolveSuperHeaderForBlock(
 }
 
 function extractItemsFromGrid(grid: RawSheetGrid): {
+  worksheetTotal?: number | null;
   items: ParsedBenchmarkItem[];
   skippedNonPayableRows: number;
   selectedBlockLabel: string | null;
@@ -380,6 +382,7 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
   const items: ParsedBenchmarkItem[] = [];
   let skippedNonPayableRows = 0;
   let currentCategory = '';
+  let worksheetTotal: number | null = null;
 
   for (let i = effectiveIdx + 1; i < grid.rows.length; i++) {
     const r = grid.rows[i];
@@ -405,6 +408,7 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
 
     // Stop cleanly at the project grand total row so post-total P&L / Tax / Net Profit footer rows are never imported.
     if ((GRAND_TOTAL_STOP_RE.test(desc) || GRAND_TOTAL_STOP_RE.test(itemCode)) && items.length > 0) {
+      worksheetTotal = totRaw;
       skippedNonPayableRows++;
       break;
     }
@@ -482,7 +486,8 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
       unit: neutralizeSpreadsheetFormulaForCsv((unit || 'LOT').slice(0, 40)),
       quantity: qty,
       unitCost: round2(unitCost),
-      totalCost: round2(totalCost),
+      // Preserve the source amount at workbook precision. Round the sum once.
+      totalCost,
       sourceSheet: grid.sheetName,
       sourceRowNumber: r.rowNumber,
     });
@@ -491,6 +496,7 @@ function extractItemsFromGrid(grid: RawSheetGrid): {
   return {
     items,
     skippedNonPayableRows,
+    worksheetTotal,
     selectedBlockLabel: selectedBlock.superHeaderLabel,
     score: items.length > 0 ? bestCandidate.score + Math.min(items.length, 500) : 0,
   };
@@ -559,7 +565,8 @@ export async function parseProcurementBenchmarkBuffer(
   let bestResult: {
     sheetName: string;
     selectedBlockLabel: string | null;
-    items: ParsedBenchmarkItem[];
+    worksheetTotal?: number | null;
+  items: ParsedBenchmarkItem[];
     skippedNonPayableRows: number;
     score: number;
   } | null = null;
@@ -576,6 +583,7 @@ export async function parseProcurementBenchmarkBuffer(
     if (!bestResult || totalScore > bestResult.score) {
       bestResult = {
         sheetName: g.sheetName,
+        worksheetTotal: extracted.worksheetTotal,
         selectedBlockLabel: extracted.selectedBlockLabel,
         items: extracted.items,
         skippedNonPayableRows: extracted.skippedNonPayableRows,
@@ -595,6 +603,7 @@ export async function parseProcurementBenchmarkBuffer(
   return {
     sha256Hash: scan.sha256Hash,
     detectedFormat: scan.detectedFormat,
+    worksheetTotal: bestResult.worksheetTotal,
     selectedSheet: bestResult.sheetName,
     selectedBlockLabel: bestResult.selectedBlockLabel,
     inspectedSheets,

@@ -491,6 +491,7 @@ export function extractContractDocumentFromPages(
     ],
     { valueCleaner: cleanEntityText }
   );
+  if (clientName && /^(delivery|supply|installation|testing|commissioning)[.,]?$/i.test(clientName.value.trim())) clientName = null;
   // Fallback: top letterhead line above "PROJECT OWNER" / "CLIENT"
   if (!clientName && lines.length >= 2 && /PROJECT\s+OWNER|CLIENT/i.test(lines[1].line)) {
     const letterhead = cleanEntityText(lines[0].line);
