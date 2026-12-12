@@ -10,9 +10,12 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
     where: { id: projectId },
     include: {
       variationOrders: { where: { currentStatus: 'APPROVED' } },
-      billings: { where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } }, include: { payments: true } },
+      billings: { where: { status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] } }, include: { payments: true } },
       expenses: { where: { status: 'APPROVED' } },
-      subcontractBillings: true,
+      subcontractBillings: {
+        where: { approvalStatus: 'APPROVED' },
+      },
+      payrolls: { where: { paymentStatus: 'PAID' } },
       materialRequests: true,
       workers: { where: { employmentStatus: 'ACTIVE' } }
     }
@@ -36,10 +39,11 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
   }, 0);
   const financialProgress = revisedContract > 0 ? (totalBilled / revisedContract) * 100 : 0;
 
-  // Calculate Costs
+  // Calculate Costs (approved expenses + approved/paid subcontract billings + paid payrolls)
   const totalExpenses = project.expenses.reduce((sum, e) => sum + e.netAmount, 0);
   const totalSubcontract = project.subcontractBillings.reduce((sum, sb) => sum + sb.currentGross, 0);
-  const totalCostToDate = totalExpenses + totalSubcontract;
+  const totalPayroll = project.payrolls.reduce((sum, pr) => sum + Number(pr.netPay || 0), 0);
+  const totalCostToDate = totalExpenses + totalSubcontract + totalPayroll;
   
   // Profitability Projection
   const estimatedProfit = revisedContract - totalCostToDate;

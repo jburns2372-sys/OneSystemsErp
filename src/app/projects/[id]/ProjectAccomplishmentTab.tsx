@@ -1,67 +1,66 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
-import { Target, TrendingUp, CalendarCheck, FileCheck, ArrowRightCircle } from 'lucide-react';
+import { Target, TrendingUp, ArrowRightCircle } from 'lucide-react';
+import ProjectAccomplishmentRowActions from './ProjectAccomplishmentRowActions';
 
 export default async function ProjectAccomplishmentTab({ projectId }: { projectId: string }) {
   const accomplishments = await prisma.accomplishment.findMany({
     where: { projectId },
-    orderBy: { accomplishmentDate: 'desc' }
+    include: {
+      _count: { select: { items: true } },
+      items: {
+        select: {
+          id: true,
+          inspectionStatus: true,
+          inspections: {
+            select: { id: true, approvalStatus: true, actualQuantityVerified: true, dateInspected: true, inspectorName: true },
+          },
+        },
+      },
+    },
+    orderBy: { accomplishmentDate: 'desc' },
   });
 
   const totalLogs = accomplishments.length;
-  const approvedAccomplishments = accomplishments.filter((a: any) => a.status === 'APPROVED').length;
-  const totalValue = accomplishments.reduce((sum: number, a: any) => sum + (a.approvedAmount || 0), 0);
+  const approvedCount = accomplishments.filter((a) => a.status === 'APPROVED' || a.status === 'BILLED').length;
+  const unbilledApprovedCount = accomplishments.filter((a) => a.status === 'APPROVED').length;
+  const totalValue = accomplishments
+    .filter((a) => a.status === 'APPROVED' || a.status === 'BILLED')
+    .reduce((sum, a) => sum + Number(a.approvedAmount || 0), 0);
+
+  const recordHref = `/accomplishments/${projectId}/new`;
+  const generateBillingHref = `/progress-billings/${projectId}/generate`;
 
   if (accomplishments.length === 0) {
     return (
-      <div style={{ 
-        position: 'relative', minHeight: '400px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        overflow: 'hidden', borderRadius: '16px', border: '1px solid rgba(16, 185, 129, 0.2)',
-        background: 'radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0.05) 0%, rgba(0, 0, 0, 0.4) 100%)',
-        boxShadow: 'inset 0 0 50px rgba(16,185,129,0.05), 0 10px 30px rgba(0,0,0,0.5)'
+      <div style={{
+        position: 'relative', minHeight: '360px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        borderRadius: '16px', border: '1px solid rgba(16, 185, 129, 0.25)',
+        background: 'rgba(10, 15, 30, 0.65)', padding: '40px',
       }}>
-        <div style={{
-          position: 'absolute', inset: 0,
-          backgroundImage: 'linear-gradient(rgba(16, 185, 129, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(16, 185, 129, 0.05) 1px, transparent 1px)',
-          backgroundSize: '40px 40px', transform: 'perspective(500px) rotateX(60deg) translateY(-100px) translateZ(-200px)',
-          animation: 'gridMoveEmerald 15s linear infinite', opacity: 0.5, zIndex: 0
-        }} />
-        <style>{`
-          @keyframes gridMoveEmerald { 0% { background-position: 0 0; } 100% { background-position: 0 40px; } }
-          @keyframes float3dEmerald { 0%, 100% { transform: translateY(0) rotateX(10deg) rotateY(-5deg); box-shadow: 0 20px 40px rgba(16,185,129,0.1), inset 0 1px 0 rgba(255,255,255,0.2); } 50% { transform: translateY(-15px) rotateX(15deg) rotateY(0deg); box-shadow: 0 35px 50px rgba(16,185,129,0.2), inset 0 1px 0 rgba(255,255,255,0.3); } }
-          @keyframes pulseGlowEmerald { 0%, 100% { filter: drop-shadow(0 0 10px rgba(16,185,129,0.5)); } 50% { filter: drop-shadow(0 0 25px rgba(16,185,129,0.8)); } }
-          .tech-button-emerald { position: relative; overflow: hidden; transition: all 0.3s ease; }
-          .tech-button-emerald::before { content: ''; position: absolute; top: 0; left: -100%; width: 100%; height: 100%; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent); transition: left 0.5s ease; }
-          .tech-button-emerald:hover::before { left: 100%; }
-          .tech-button-emerald:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 0 20px rgba(16, 185, 129, 0.4); }
-        `}</style>
-        <div style={{
-          position: 'relative', zIndex: 1, padding: '50px 60px', background: 'rgba(10, 15, 30, 0.6)', backdropFilter: 'blur(16px)',
-          borderRadius: '24px', border: '1px solid rgba(16, 185, 129, 0.15)', borderTop: '1px solid rgba(16, 185, 129, 0.4)',
-          borderLeft: '1px solid rgba(16, 185, 129, 0.4)', textAlign: 'center', animation: 'float3dEmerald 6s ease-in-out infinite',
-          transformStyle: 'preserve-3d', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '24px'
-        }}>
+        <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '18px' }}>
           <div style={{
-            width: '100px', height: '100px', borderRadius: '50%', background: 'linear-gradient(135deg, rgba(16,185,129,0.2), rgba(0,0,0,0.8))',
-            border: '2px solid rgba(16,185,129,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: 'inset 0 0 20px rgba(16,185,129,0.5), 0 0 30px rgba(16,185,129,0.2)', animation: 'pulseGlowEmerald 3s infinite', transform: 'translateZ(40px)'
+            width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(16,185,129,0.15)',
+            border: '2px solid rgba(16,185,129,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
-            <Target size={48} color="#10b981" strokeWidth={1.5} />
+            <Target size={40} color="#10b981" strokeWidth={1.5} />
           </div>
-          <div style={{ transform: 'translateZ(30px)' }}>
-            <h2 style={{ margin: '0 0 12px 0', fontSize: '2rem', fontWeight: '800', background: 'linear-gradient(to right, #ffffff, #10b981)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', letterSpacing: '1px' }}>
+          <div>
+            <h2 style={{ margin: '0 0 8px 0', fontSize: '1.75rem', fontWeight: 800, color: '#fff' }}>
               Project Accomplishment
             </h2>
-            <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '1.1rem', maxWidth: '400px', lineHeight: '1.6', margin: 0 }}>
-              No physical accomplishment or earned value logs have been recorded yet.
+            <p style={{ color: 'rgba(255,255,255,0.68)', fontSize: '1rem', maxWidth: '440px', lineHeight: 1.5, margin: 0 }}>
+              No physical accomplishment or earned value logs have been recorded for this project yet.
             </p>
           </div>
-          <Link href="/accomplishments/log" className="tech-button-emerald" style={{
-              marginTop: '10px', backgroundColor: '#10b981', color: '#fff', padding: '14px 32px', borderRadius: '12px', fontWeight: '900',
-              fontSize: '1.1rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '10px', textTransform: 'uppercase',
-              letterSpacing: '1px', transform: 'translateZ(50px)'
-            }}>
-            <TrendingUp size={20} /> Log Accomplishment
+          <Link
+            href={recordHref}
+            style={{
+              backgroundColor: '#10b981', color: '#fff', padding: '12px 28px', borderRadius: '10px',
+              fontWeight: 700, fontSize: '0.95rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '8px',
+            }}
+          >
+            <TrendingUp size={18} /> Log Accomplishment
           </Link>
         </div>
       </div>
@@ -70,27 +69,124 @@ export default async function ProjectAccomplishmentTab({ projectId }: { projectI
 
   return (
     <div style={{ position: 'relative', zIndex: 1 }}>
-      <style>{`
-        .card-emerald { background: rgba(10, 15, 30, 0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.05); border-top: 1px solid rgba(255,255,255,0.15); border-left: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 24px; transition: transform 0.3s ease, box-shadow 0.3s ease; position: relative; overflow: hidden; }
-        .card-emerald:hover { transform: translateY(-5px); box-shadow: 0 15px 30px rgba(0,0,0,0.4), inset 0 0 20px rgba(16, 185, 129, 0.05); }
-        .card-emerald::after { content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(135deg, rgba(255,255,255,0.05) 0%, transparent 100%); pointer-events: none; }
-        .row-hover-emerald { transition: background 0.2s ease, transform 0.2s ease; }
-        .row-hover-emerald:hover { background: rgba(16, 185, 129, 0.05); transform: scale(1.01); box-shadow: 0 4px 15px rgba(0,0,0,0.2); z-index: 10; position: relative; border-radius: 8px; }
-        .header-button-emerald:hover { transform: scale(1.05) !important; }
-      `}</style>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '12px', fontSize: '1.6rem', color: '#fff' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
+        <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '12px', fontSize: '1.5rem', color: '#fff' }}>
           <div style={{ background: 'rgba(16,185,129,0.1)', padding: '10px', borderRadius: '12px', border: '1px solid rgba(16,185,129,0.2)' }}>
-            <Target size={24} color="#10b981" />
+            <Target size={22} color="#10b981" />
           </div>
           Accomplishment & Earned Value
         </h2>
-        <Link href="/accomplishments/log" className="header-button-emerald" style={{
-            background: 'linear-gradient(135deg, #10b981, #34d399)', color: '#fff', padding: '10px 24px', borderRadius: '8px', fontWeight: 'bold',
-            textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 15px rgba(16,185,129,0.3)', transition: 'transform 0.2s'
-          }}>
-          <ArrowRightCircle size={18} /> Record Progress
-        </Link>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          {unbilledApprovedCount > 0 && (
+            <Link
+              href={generateBillingHref}
+              style={{
+                background: 'linear-gradient(135deg, #2563eb, #3b82f6)', color: '#fff', padding: '10px 18px',
+                borderRadius: '8px', fontWeight: 700, textDecoration: 'none', fontSize: '0.9rem',
+              }}
+            >
+              Generate Progress Billing ({unbilledApprovedCount})
+            </Link>
+          )}
+          <Link
+            href={recordHref}
+            style={{
+              background: 'linear-gradient(135deg, #10b981, #34d399)', color: '#fff', padding: '10px 20px',
+              borderRadius: '8px', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem',
+            }}
+          >
+            <ArrowRightCircle size={18} /> Record Progress
+          </Link>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+        <div style={{ background: 'rgba(10,15,30,0.7)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Total Submissions</div>
+          <div style={{ color: '#fff', fontSize: '1.5rem', fontWeight: 800, marginTop: '4px' }}>{totalLogs}</div>
+        </div>
+        <div style={{ background: 'rgba(10,15,30,0.7)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Approved / Billed</div>
+          <div style={{ color: '#34d399', fontSize: '1.5rem', fontWeight: 800, marginTop: '4px' }}>{approvedCount}</div>
+        </div>
+        <div style={{ background: 'rgba(10,15,30,0.7)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Approved Earned Value</div>
+          <div style={{ color: '#fff', fontSize: '1.5rem', fontWeight: 800, marginTop: '4px' }}>
+            {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(totalValue)}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ background: 'rgba(10,15,30,0.7)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px', overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', color: '#94a3b8', textAlign: 'left' }}>
+              <th style={{ padding: '12px 16px' }}>Period</th>
+              <th style={{ padding: '12px 16px' }}>Date</th>
+              <th style={{ padding: '12px 16px' }}>Items</th>
+              <th style={{ padding: '12px 16px' }}>Inspection</th>
+              <th style={{ padding: '12px 16px', textAlign: 'right' }}>Amount</th>
+              <th style={{ padding: '12px 16px' }}>Status</th>
+              <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {accomplishments.map((acc) => {
+              const verifiedItemCount = acc.items.filter((it) =>
+                it.inspections.some(
+                  (ins) =>
+                    ['APPROVED', 'VERIFIED'].includes(String(ins.approvalStatus || '').toUpperCase()) &&
+                    Number(ins.actualQuantityVerified || 0) > 0 &&
+                    Boolean(ins.dateInspected) &&
+                    Boolean(String(ins.inspectorName || '').trim())
+                )
+              ).length;
+              const allItemsInspected = acc.items.length > 0 && verifiedItemCount === acc.items.length;
+              return (
+              <tr key={acc.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', color: '#e2e8f0' }}>
+                <td style={{ padding: '12px 16px', fontWeight: 600 }}>{acc.billingPeriod}</td>
+                <td style={{ padding: '12px 16px', color: '#94a3b8' }}>
+                  {new Date(acc.accomplishmentDate).toLocaleDateString()}
+                </td>
+                <td style={{ padding: '12px 16px' }}>{acc._count.items}</td>
+                <td style={{ padding: '12px 16px', fontSize: '0.8rem' }}>
+                  <span style={{
+                    padding: '3px 8px', borderRadius: '999px', fontWeight: 600,
+                    background: allItemsInspected ? 'rgba(14,165,233,0.18)' : 'rgba(148,163,184,0.15)',
+                    color: allItemsInspected ? '#7dd3fc' : '#cbd5e1',
+                  }}>
+                    {allItemsInspected ? `VERIFIED (${verifiedItemCount}/${acc.items.length})` : `PENDING (${verifiedItemCount}/${acc.items.length})`}
+                  </span>
+                </td>
+                <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600 }}>
+                  {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(acc.approvedAmount || 0)}
+                </td>
+                <td style={{ padding: '12px 16px' }}>
+                  <span style={{
+                    padding: '4px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 700,
+                    background: acc.status === 'APPROVED' || acc.status === 'BILLED' ? 'rgba(16,185,129,0.2)' : acc.status === 'REJECTED' ? 'rgba(239,68,68,0.2)' : 'rgba(245,158,11,0.2)',
+                    color: acc.status === 'APPROVED' || acc.status === 'BILLED' ? '#6ee7b7' : acc.status === 'REJECTED' ? '#fca5a5' : '#fcd34d',
+                  }}>
+                    {acc.status}
+                  </span>
+                </td>
+                <td style={{ padding: '12px 16px', textAlign: 'right' }}>
+                  <ProjectAccomplishmentRowActions
+                    accomplishmentId={acc.id}
+                    status={acc.status}
+                    allItemsInspected={allItemsInspected}
+                  />
+                  {acc.status === 'APPROVED' && (
+                    <Link href={generateBillingHref} style={{ color: '#60a5fa', fontWeight: 600, fontSize: '0.82rem', textDecoration: 'none' }}>
+                      Bill Now &rarr;
+                    </Link>
+                  )}
+                </td>
+              </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );

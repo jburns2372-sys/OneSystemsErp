@@ -1,26 +1,37 @@
-import React from "react";
-import Link from "next/link";
-import { fetchOutstandingReceivables } from "@/services/collectionService";
+import React from 'react';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { fetchOutstandingReceivables } from '@/services/collectionService';
+
+export const dynamic = 'force-dynamic';
 
 export default async function CollectionsDashboard() {
-  const receivables = await fetchOutstandingReceivables();
+  const actor = await verifyOperationalSession();
+  if (!actor) {
+    redirect('/login');
+  }
 
-  // Aggregate stats
+  const receivables = await fetchOutstandingReceivables({
+    userId: actor.userId,
+    role: actor.role,
+    sessionVersion: actor.sessionVersion,
+  });
+
   let totalOutstanding = 0;
-  let totalOverdue = 0; // Simplified for now
-  
-  const formattedReceivables = receivables.map(r => {
-    const netAmountDue = r.deductions[0]?.netAmountDue || r.currentBillingAmount;
+
+  const formattedReceivables = receivables.map((r) => {
+    const netAmountDue = r.deductions[0]?.netAmountDue ?? r.currentBillingAmount;
     const amountPaid = r.payments.reduce((sum, p) => sum + p.amountPaid, 0);
-    const balance = netAmountDue - amountPaid;
-    
+    const balance = Math.max(0, netAmountDue - amountPaid);
+
     totalOutstanding += balance;
 
     return {
       ...r,
       netAmountDue,
       amountPaid,
-      balance
+      balance,
     };
   });
 
@@ -37,7 +48,7 @@ export default async function CollectionsDashboard() {
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
           <p className="text-sm font-medium text-gray-500 mb-1">Total Outstanding</p>
           <p className="text-3xl font-bold text-gray-900">
-            {new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(totalOutstanding)}
+            {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(totalOutstanding)}
           </p>
         </div>
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
@@ -50,10 +61,10 @@ export default async function CollectionsDashboard() {
         <div className="px-6 py-4 border-b border-gray-200 bg-gray-50">
           <h3 className="text-lg font-medium text-gray-900">Outstanding Receivables</h3>
         </div>
-        
+
         {formattedReceivables.length === 0 ? (
           <div className="p-8 text-center text-gray-500">
-            No outstanding receivables found. All Progress Billings have been paid.
+            No outstanding receivables found for your authorized projects.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -83,19 +94,19 @@ export default async function CollectionsDashboard() {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                        rec.status === "PARTIALLY_PAID" ? "bg-yellow-100 text-yellow-800" : "bg-blue-100 text-blue-800"
+                        rec.status === 'PARTIALLY_PAID' ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-100 text-blue-800'
                       }`}>
-                        {rec.status.replace("_", " ")}
+                        {rec.status.replace('_', ' ')}
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right">
-                      {new Intl.NumberFormat("en-PH", { style: "decimal", minimumFractionDigits: 2 }).format(rec.netAmountDue)}
+                      {new Intl.NumberFormat('en-PH', { style: 'decimal', minimumFractionDigits: 2 }).format(rec.netAmountDue)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900 text-right">
-                      {new Intl.NumberFormat("en-PH", { style: "decimal", minimumFractionDigits: 2 }).format(rec.balance)}
+                      {new Intl.NumberFormat('en-PH', { style: 'decimal', minimumFractionDigits: 2 }).format(rec.balance)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                      <Link 
+                      <Link
                         href={`/collections/${rec.id}/receive`}
                         className="text-white bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded-md shadow-sm transition"
                       >

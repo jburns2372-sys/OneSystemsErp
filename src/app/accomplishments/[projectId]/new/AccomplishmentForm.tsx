@@ -1,17 +1,32 @@
-"use client";
+'use client';
 
-import React, { useState } from "react";
-import { toast } from "sonner";
-import { FiSave, FiAlertTriangle } from "react-icons/fi";
+import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { FiSave, FiAlertTriangle } from 'react-icons/fi';
+import { submitProjectAccomplishmentAction } from '@/app/actions/projectAccomplishmentActions';
 
-export default function AccomplishmentForm({ projectId, boqItems }: { projectId: string, boqItems: any[] }) {
-  const [billingPeriod, setBillingPeriod] = useState("");
-  const [accomplishmentDate, setAccomplishmentDate] = useState(new Date().toISOString().split("T")[0]);
+interface BoqFormItem {
+  id: string;
+  itemCode: string;
+  description: string;
+  unit: string;
+  contractQuantity: number;
+  previousQuantity: number;
+  unitCost: number;
+}
+
+export default function AccomplishmentForm({ projectId, boqItems }: { projectId: string; boqItems: BoqFormItem[] }) {
+  const router = useRouter();
+  const [billingPeriod, setBillingPeriod] = useState('');
+  const [accomplishmentDate, setAccomplishmentDate] = useState(new Date().toISOString().split('T')[0]);
+  const [remarks, setRemarks] = useState('');
   const [claims, setClaims] = useState<{ [id: string]: number }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleClaimChange = (id: string, value: string) => {
-    setClaims({ ...claims, [id]: parseFloat(value) || 0 });
+    const parsed = parseFloat(value);
+    setClaims({ ...claims, [id]: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0 });
   };
 
   const calculateTotals = () => {
@@ -24,28 +39,44 @@ export default function AccomplishmentForm({ projectId, boqItems }: { projectId:
   };
 
   const handleSubmit = async () => {
-    if (!billingPeriod) return toast.error("Please enter a billing period");
-    
-    // Check constraints
-    let hasError = false;
-    boqItems.forEach((item) => {
-      const claim = claims[item.id] || 0;
-      const newTotal = item.previousQuantity + claim;
-      if (newTotal > item.contractQuantity) {
-        toast.error(`Cannot exceed 100% completion for ${item.itemCode}`);
-        hasError = true;
-      }
-    });
+    if (!billingPeriod.trim()) return toast.error('Please enter a billing period.');
 
-    if (hasError) return;
+    const claimedLines: Array<{ boqItemId: string; currentQuantityClaimed: number }> = [];
+    for (const item of boqItems) {
+      const claim = claims[item.id] || 0;
+      if (claim <= 0) continue;
+      const newTotal = item.previousQuantity + claim;
+      if (item.contractQuantity > 0 && newTotal > item.contractQuantity + 0.0001) {
+        toast.error(`Cannot exceed 100% completion for ${item.itemCode}`);
+        return;
+      }
+      claimedLines.push({ boqItemId: item.id, currentQuantityClaimed: claim });
+    }
+
+    if (claimedLines.length === 0) {
+      return toast.error('Enter at least one positive accomplished quantity.');
+    }
 
     setIsSubmitting(true);
     try {
-      // Call server action here (we will simulate passing to service for now)
-      toast.success("Accomplishment report submitted to AI Validation!");
-      setTimeout(() => window.location.href = "/accomplishments", 1500);
-    } catch (e: any) {
-      toast.error(e.message || "Failed to submit");
+      const result = await submitProjectAccomplishmentAction({
+        projectId,
+        billingPeriod: billingPeriod.trim(),
+        accomplishmentDate,
+        remarks: remarks.trim() || null,
+        items: claimedLines,
+      });
+
+      if (!result.success) {
+        toast.error(result.error || 'Failed to save accomplishment.');
+        return;
+      }
+
+      toast.success(`Accomplishment saved (${result.itemCount} items, status: ${result.status}).`);
+      router.push(`/projects/${projectId}?tab=accomplishment`);
+      router.refresh();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to submit accomplishment.');
     } finally {
       setIsSubmitting(false);
     }
@@ -54,12 +85,12 @@ export default function AccomplishmentForm({ projectId, boqItems }: { projectId:
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
       <div className="p-6 border-b border-gray-200 flex flex-col md:flex-row gap-4 items-center justify-between">
-        <div className="flex gap-4 w-full md:w-auto">
+        <div className="flex flex-wrap gap-4 w-full md:w-auto">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Billing Period</label>
-            <input 
-              type="text" 
-              placeholder="e.g. Month 1" 
+            <input
+              type="text"
+              placeholder="e.g. Month 1 / Billing #1"
               className="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
               value={billingPeriod}
               onChange={(e) => setBillingPeriod(e.target.value)}
@@ -67,19 +98,29 @@ export default function AccomplishmentForm({ projectId, boqItems }: { projectId:
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">As of Date</label>
-            <input 
-              type="date" 
+            <input
+              type="date"
               className="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
               value={accomplishmentDate}
               onChange={(e) => setAccomplishmentDate(e.target.value)}
             />
           </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Remarks (Optional)</label>
+            <input
+              type="text"
+              placeholder="Inspection / field notes"
+              className="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+            />
+          </div>
         </div>
-        
+
         <div className="text-right">
           <p className="text-sm text-gray-500">Current Accomplishment Value</p>
           <p className="text-2xl font-bold text-gray-900">
-            {new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(calculateTotals())}
+            {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(calculateTotals())}
           </p>
         </div>
       </div>
@@ -101,30 +142,30 @@ export default function AccomplishmentForm({ projectId, boqItems }: { projectId:
             {boqItems.map((item) => {
               const claim = claims[item.id] || 0;
               const newTotal = item.previousQuantity + claim;
-              const newPercentage = ((newTotal / item.contractQuantity) * 100).toFixed(2);
-              const isOver = newTotal > item.contractQuantity;
+              const newPercentage = item.contractQuantity > 0 ? ((newTotal / item.contractQuantity) * 100).toFixed(2) : '0.00';
+              const isOver = item.contractQuantity > 0 && newTotal > item.contractQuantity + 0.0001;
 
               return (
-                <tr key={item.id} className={isOver ? "bg-red-50" : ""}>
+                <tr key={item.id} className={isOver ? 'bg-red-50' : ''}>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{item.itemCode}</td>
                   <td className="px-6 py-4 text-sm text-gray-500 truncate max-w-xs" title={item.description}>{item.description}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">
-                    {new Intl.NumberFormat("en-PH", { style: "decimal" }).format(item.unitCost)}
+                    {new Intl.NumberFormat('en-PH', { style: 'decimal', minimumFractionDigits: 2 }).format(item.unitCost)}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">{item.contractQuantity} {item.unit}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">{item.previousQuantity} {item.unit}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-right">
-                    <input 
+                    <input
                       type="number"
                       min="0"
                       step="0.01"
                       className={`w-24 text-right rounded-md shadow-sm sm:text-sm ${isOver ? 'border-red-300 focus:border-red-500 focus:ring-red-500' : 'border-gray-300 focus:border-blue-500 focus:ring-blue-500'}`}
-                      value={claims[item.id] || ""}
+                      value={claims[item.id] || ''}
                       onChange={(e) => handleClaimChange(item.id, e.target.value)}
                     />
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-right">
-                    <span className={isOver ? "text-red-600" : "text-gray-900"}>
+                    <span className={isOver ? 'text-red-600' : 'text-gray-900'}>
                       {newPercentage}%
                       {isOver && <FiAlertTriangle className="inline ml-2 text-red-500" title="Exceeds 100%" />}
                     </span>
@@ -143,7 +184,7 @@ export default function AccomplishmentForm({ projectId, boqItems }: { projectId:
           className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
         >
           <FiSave className="mr-2 -ml-1 h-5 w-5" aria-hidden="true" />
-          Save & Run AI Validation
+          {isSubmitting ? 'Saving...' : 'Submit Accomplishment'}
         </button>
       </div>
     </div>

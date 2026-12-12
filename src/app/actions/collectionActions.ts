@@ -1,20 +1,27 @@
 'use server';
-import { recordCollection } from "@/services/collectionService";
-import { revalidatePath } from "next/cache";
+import { recordCollection } from '@/services/collectionService';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { revalidatePath } from 'next/cache';
 
 export async function processPaymentAction(formData: FormData) {
   try {
-    const billingId = formData.get("billingId") as string;
-    const amountPaid = parseFloat(formData.get("amountPaid") as string);
-    const paymentDate = new Date(formData.get("paymentDate") as string);
-    const paymentReferenceNumber = (formData.get("paymentReferenceNumber") as string) || null;
-    const bankOrCheckNumber = (formData.get("bankOrCheckNumber") as string) || null;
-    const orNumber = (formData.get("orNumber") as string) || null;
-    const ewtCertificateReference = (formData.get("ewtCertificateReference") as string) || null;
-    const remarks = (formData.get("remarks") as string) || null;
+    const actor = await verifyOperationalSession();
+    if (!actor) {
+      return { success: false, error: 'Unauthorized: Please sign in again.' };
+    }
 
-    if (!billingId || isNaN(amountPaid) || !paymentDate) {
-      throw new Error("Missing required fields: Billing ID, Amount, or Date.");
+    const billingId = String(formData.get('billingId') ?? '').trim();
+    const amountPaid = parseFloat(String(formData.get('amountPaid') ?? ''));
+    const paymentDateRaw = String(formData.get('paymentDate') ?? '').trim();
+    const paymentDate = new Date(paymentDateRaw);
+    const paymentReferenceNumber = String(formData.get('paymentReferenceNumber') ?? '').trim() || null;
+    const bankOrCheckNumber = String(formData.get('bankOrCheckNumber') ?? '').trim() || null;
+    const orNumber = String(formData.get('orNumber') ?? '').trim() || null;
+    const ewtCertificateReference = String(formData.get('ewtCertificateReference') ?? '').trim() || null;
+    const remarks = String(formData.get('remarks') ?? '').trim() || null;
+
+    if (!billingId || Number.isNaN(amountPaid) || amountPaid <= 0 || Number.isNaN(paymentDate.getTime())) {
+      throw new Error('Missing or invalid required fields: Billing ID, positive Amount, and Date.');
     }
 
     const payment = await recordCollection(
@@ -25,15 +32,22 @@ export async function processPaymentAction(formData: FormData) {
       bankOrCheckNumber,
       orNumber,
       ewtCertificateReference,
-      remarks
+      remarks,
+      {
+        userId: actor.userId,
+        role: actor.role,
+        sessionVersion: actor.sessionVersion,
+      }
     );
 
-    revalidatePath("/collections");
+    revalidatePath('/collections');
     revalidatePath(`/collections/${billingId}/receive`);
+    revalidatePath('/progress-billings');
 
     return { success: true, data: payment };
-  } catch (error: any) {
-    console.error("Payment Processing Error:", error);
-    return { success: false, error: error.message || "Failed to process payment." };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to process payment.';
+    console.error('Payment Processing Error:', error);
+    return { success: false, error: message };
   }
 }

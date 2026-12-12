@@ -1,27 +1,56 @@
 // @ts-nocheck
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Adjust path as per your AWS backend project structure
+import { backendPrisma } from '../lib/prismaRls';
+import { assertBackendProjectAccess } from '../lib/uboq/backendResourceGuard';
 import fs from 'fs';
 import path from 'path';
 
+const prisma = backendPrisma;
 const router = Router();
+const GLOBAL_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS']);
 
-// --- Helper for file operations (adjust path for AWS environment) ---
-// In a real AWS setup, this would typically interact with S3 or similar cloud storage.
-// For this migration, we are preserving the original local file system logic.
-const getUploadDirPath = () => {
-  // In an Express app, process.cwd() is typically the root of the Express application.
-  // Ensure 'public/uploads/documents' exists relative to where your Express app runs.
-  return path.join(process.cwd(), 'public', 'uploads', 'documents');
-};
+const getUploadDirPath = () => path.join(process.cwd(), 'public', 'uploads', 'documents');
+
+async function requireAuthenticatedUser(req: any) {
+  const userId = String(req.user?.id || req.headers['x-user-session'] || '').trim();
+  if (!userId) {
+    throw Object.assign(new Error('UNAUTHORIZED: Authenticated actor session is required.'), { statusCode: 401 });
+  }
+  const dbUser = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, status: true },
+  });
+  if (!dbUser || String(dbUser.status || '').toUpperCase() !== 'ACTIVE') {
+    throw Object.assign(new Error('UNAUTHORIZED: Active user session required.'), { statusCode: 401 });
+  }
+  return {
+    userId: dbUser.id,
+    userRole: dbUser.role,
+    isGlobalAdmin: GLOBAL_ADMIN_ROLES.has(String(dbUser.role || '').toUpperCase()),
+  };
+}
 
 router.post('/uploadDocument', async (req, res) => {
   try {
-    const { fileName, fileContentBase64, fileType, fileSize, category, projectId, uploaderId } = req.body;
+    const actor = await requireAuthenticatedUser(req);
 
+    if (process.env.VERCEL) {
+      return res.status(501).json({
+        success: false,
+        error: 'SERVERLESS_LEGACY_UPLOAD_UNSUPPORTED',
+        message:
+          'Legacy base64 JSON document uploads are disabled on Vercel serverless runtime (4.5 MB body limit and ephemeral disk). Use the governed direct-to-Blob document intake endpoint.',
+      });
+    }
+
+    const { fileName, fileContentBase64, fileType, fileSize, category, projectId } = req.body || {};
     if (!fileName || !fileContentBase64) {
       return res.status(400).json({ success: false, error: 'No file content provided.' });
+    }
+    if (projectId) {
+      await assertBackendProjectAccess(prisma, actor.userId, actor.userRole, projectId);
+    } else if (!actor.isGlobalAdmin) {
+      return res.status(403).json({ success: false, error: 'FORBIDDEN: Project scope is required for document upload.' });
     }
 
     const uploadDir = getUploadDirPath();
@@ -46,39 +75,59 @@ router.post('/uploadDocument', async (req, res) => {
         category: category || 'OTHER',
         fileUrl,
         fileType: fileType || 'application/octet-stream',
-        fileSize: fileSize,
+        fileSize,
         projectId: projectId || null,
-        uploaderId: uploaderId || null
-      }
+        uploaderId: actor.userId,
+      },
     });
 
     res.json({ success: true, message: 'Document uploaded successfully!' });
   } catch (error: any) {
     console.error('Error uploading document:', error);
-    res.status(500).json({ success: false, error: error.message });
+    const msg = error?.message || 'Upload failed';
+    const status = error?.statusCode || (/UBOQ_PBAC|FORBIDDEN|DENIED/i.test(msg) ? 403 : 500);
+    res.status(status).json({ success: false, error: msg });
   }
 });
 
 router.post('/getAllDocuments', async (req, res) => {
   try {
+    const actor = await requireAuthenticatedUser(req);
+
+    const whereClause = actor.isGlobalAdmin
+      ? {}
+      : {
+          project: {
+            OR: [
+              { managerId: actor.userId },
+              {
+                userAssignments: {
+                  some: { userId: actor.userId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+                },
+              },
+            ],
+          },
+        };
+
     const docs = await prisma.document.findMany({
+      where: whereClause,
       orderBy: { createdAt: 'desc' },
       include: {
-        uploader: { select: { name: true, email: true } },
-        project: { select: { name: true } }
-      }
+        uploader: { select: { name: true } },
+        project: { select: { id: true, name: true } },
+      },
     });
     res.json(docs);
   } catch (error: any) {
     console.error('Error fetching documents:', error);
-    res.status(500).json({ success: false, error: error.message });
+    res.status(error?.statusCode || 500).json({ success: false, error: error.message });
   }
 });
 
 router.post('/deleteDocument', async (req, res) => {
   try {
-    const { id } = req.body;
-
+    const actor = await requireAuthenticatedUser(req);
+    const { id } = req.body || {};
     if (!id) {
       return res.status(400).json({ success: false, error: 'Document ID is required.' });
     }
@@ -88,7 +137,16 @@ router.post('/deleteDocument', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Document not found' });
     }
 
-    // Try to delete physical file
+    if (doc.projectId) {
+      await assertBackendProjectAccess(prisma, actor.userId, actor.userRole, doc.projectId);
+    }
+    if (!actor.isGlobalAdmin && doc.uploaderId !== actor.userId) {
+      return res.status(403).json({
+        success: false,
+        error: 'FORBIDDEN: Only the original uploader or a system administrator may delete this document.',
+      });
+    }
+
     try {
       if (doc.fileUrl.startsWith('/uploads/documents/')) {
         const filePath = path.join(process.cwd(), 'public', doc.fileUrl);
@@ -98,14 +156,15 @@ router.post('/deleteDocument', async (req, res) => {
       }
     } catch (e) {
       console.error('Failed to delete physical file:', e);
-      // Continue with database deletion even if file deletion fails
     }
 
     await prisma.document.delete({ where: { id } });
     res.json({ success: true });
   } catch (error: any) {
     console.error('Error deleting document:', error);
-    res.status(500).json({ success: false, error: error.message });
+    const msg = error?.message || 'Delete failed';
+    const status = error?.statusCode || (/UBOQ_PBAC|FORBIDDEN|DENIED/i.test(msg) ? 403 : 500);
+    res.status(status).json({ success: false, error: msg });
   }
 });
 
