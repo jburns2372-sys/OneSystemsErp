@@ -268,17 +268,25 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
             throw new Error('BENCHMARK_APPROVED_ITEMS_PROTECTED: Existing approved/locked benchmark rows cannot be overwritten.');
           }
 
-          // Check version history & prevent accidental identical duplicate re-imports
-          const priorAudits = await tx.documentTemplate.findMany({
-            where: { projectId, templateType: 'PROCUREMENT_BENCHMARK_AUDIT' },
+          // Check append-only AuditLog version history & prevent accidental identical duplicate re-imports
+          const priorAudits = await tx.auditLog.findMany({
+            where: {
+              moduleName: 'PROCUREMENT_BENCHMARK',
+              transactionId: projectId,
+              actionType: 'BENCHMARK_IMPORTED',
+            },
             orderBy: { createdAt: 'desc' },
-            take: 10,
-            select: { id: true, parsedData: true },
+            take: 15,
+            select: { id: true, newValue: true },
           });
-          const latestAuditData =
-            priorAudits[0]?.parsedData && typeof priorAudits[0].parsedData === 'object'
-              ? (priorAudits[0].parsedData as Record<string, unknown>)
-              : null;
+          let latestAuditData: Record<string, unknown> | null = null;
+          if (priorAudits[0]?.newValue) {
+            try {
+              latestAuditData = JSON.parse(priorAudits[0].newValue) as Record<string, unknown>;
+            } catch {
+              latestAuditData = null;
+            }
+          }
           if (
             existingItems.length > 0 &&
             latestAuditData &&
@@ -320,18 +328,18 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
 
           const reconciliation = reconcileBenchmarkAgainstAwardedBoq(parsed.items, project.awardedBoqItems);
 
-          // Record versioned audit trail (NEVER alters contractual VAT settings, awarded prices, or contractAmount!)
-          await tx.documentTemplate.create({
+          // Record append-only versioned audit trail (NEVER alters contractual VAT settings, awarded prices, or contractAmount!)
+          await tx.auditLog.create({
             data: {
-              projectId,
-              templateName: `Procurement Benchmark v${nextVersionNumber}`,
-              templateType: 'PROCUREMENT_BENCHMARK_AUDIT',
-              fileUrl: sourceDocumentId ? `uboq-doc://${sourceDocumentId}` : `benchmark-sha256://${parsed.sha256Hash}`,
-              fileName: fileName.slice(0, 200),
-              status: 'ACTIVE',
-              uploadedById: actor.userId,
-              parsedData: {
+              userId: actor.userId,
+              userRole: actor.role,
+              moduleName: 'PROCUREMENT_BENCHMARK',
+              transactionId: projectId,
+              actionType: 'BENCHMARK_IMPORTED',
+              newValue: JSON.stringify({
+                projectId,
                 versionNumber: nextVersionNumber,
+                fileName: fileName.slice(0, 200),
                 sourceDocumentId: sourceDocumentId ?? null,
                 sourceSha256Hash: parsed.sha256Hash,
                 detectedFormat: parsed.detectedFormat,
@@ -340,37 +348,34 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
                 benchmarkTotal: parsed.totalBenchmarkAmount,
                 reconciliation,
                 importedAt: new Date().toISOString(),
-              } as unknown as Prisma.InputJsonValue,
+              }),
+              remarks: `Procurement Benchmark v${nextVersionNumber} (${parsed.items.length} items from "${parsed.selectedSheet}")`,
             },
           });
 
-          // If sourced from an existing Document Register entry, mark its derived status as INTEGRATED
+          // If sourced from an existing Document Register entry, append INTEGRATED status in AuditLog
+          // (UboqSourceDocument itself remains strictly immutable / append-only under runtime DB privileges).
           if (sourceDocumentId) {
-            const srcDoc = await tx.uboqSourceDocument.findFirst({
-              where: { id: sourceDocumentId, projectId },
-              select: { id: true, metadataJson: true },
+            await tx.auditLog.create({
+              data: {
+                userId: actor.userId,
+                userRole: actor.role,
+                moduleName: 'UBOQ_DOCUMENT_PROCESSING',
+                transactionId: sourceDocumentId,
+                actionType: 'DOCUMENT_BENCHMARK_INTEGRATED',
+                newValue: JSON.stringify({
+                  projectId,
+                  processingStatus: 'INTEGRATED',
+                  extractionVerified: true,
+                  benchmarkIntegratedAt: new Date().toISOString(),
+                  benchmarkVersionNumber: nextVersionNumber,
+                  benchmarkItemCount: parsed.items.length,
+                  benchmarkTotal: parsed.totalBenchmarkAmount,
+                  benchmarkSelectedSheet: parsed.selectedSheet,
+                }),
+                remarks: `Integrated stored document into Procurement Benchmark v${nextVersionNumber}`,
+              },
             });
-            if (srcDoc) {
-              const prevMeta =
-                srcDoc.metadataJson && typeof srcDoc.metadataJson === 'object'
-                  ? (srcDoc.metadataJson as Record<string, unknown>)
-                  : {};
-              await tx.uboqSourceDocument.update({
-                where: { id: srcDoc.id },
-                data: {
-                  metadataJson: {
-                    ...prevMeta,
-                    processingStatus: 'INTEGRATED',
-                    extractionVerified: true,
-                    benchmarkIntegratedAt: new Date().toISOString(),
-                    benchmarkVersionNumber: nextVersionNumber,
-                    benchmarkItemCount: parsed.items.length,
-                    benchmarkTotal: parsed.totalBenchmarkAmount,
-                    benchmarkSelectedSheet: parsed.selectedSheet,
-                  } as unknown as Prisma.InputJsonValue,
-                },
-              });
-            }
           }
 
           return { nextVersionNumber, reconciliation };

@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { assertUboqStageAuthorization } from '@/lib/uboq/security/stage-rbac';
@@ -259,16 +258,27 @@ export async function POST(
             : {}),
         };
 
+        // Persist derived extraction overlay in append-only AuditLog so UboqSourceDocument remains
+        // strictly immutable under least-privilege runtime DB custody (SELECT + INSERT only).
         await prisma.$transaction(async (tx) => {
           await applyProjectRlsSessionVars(tx, {
             projectId,
             userId: actor.userId,
             sessionVersion: actor.sessionVersion,
           });
-          await tx.uboqSourceDocument.update({
-            where: { id: doc.id },
+          await tx.auditLog.create({
             data: {
-              metadataJson: nextMeta as unknown as Prisma.InputJsonValue,
+              userId: actor.userId,
+              userRole: actor.role,
+              moduleName: 'UBOQ_DOCUMENT_PROCESSING',
+              transactionId: doc.id,
+              actionType: 'UBOQ_DOCUMENT_REPROCESSED',
+              newValue: JSON.stringify({
+                projectId,
+                sourceSha256Hash: doc.sha256Hash,
+                ...nextMeta,
+              }),
+              remarks: `Idempotent document reprocess (${processingStatus}) for ${doc.fileName}`,
             },
           });
         });
