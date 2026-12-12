@@ -61,7 +61,7 @@ export default async function ProjectDocumentsPage({
           ]);
           const docIds = files.map((f) => f.id);
           const reprocessOverlays: Record<string, Record<string, unknown>> = {};
-          if (docIds.length > 0) {
+          if (docIds.length > 0 && typeof tx.auditLog?.findMany === 'function') {
             const auditRows = await tx.auditLog.findMany({
               where: {
                 moduleName: 'UBOQ_DOCUMENT_PROCESSING',
