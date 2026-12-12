@@ -5,7 +5,16 @@ import {
   type AwardedBoqRowClassification,
   type AwardedBoqVerificationReport,
 } from './awarded-boq-reconciler';
-import { neutralizeSpreadsheetFormulaForCsv } from './intake/security-guard';
+
+function neutralizeSpreadsheetFormulaText(rawText: string): string {
+  const text = String(rawText ?? '');
+  if (!text) return text;
+  // M02: Escape ALL formula-capable untrusted strings starting with =, +, -, @, tab (\t), or CR (\r)
+  if (/^[\t\r=+\-@]/.test(text) || /^\s+[=+\-@]/.test(text)) {
+    return `'${text}`;
+  }
+  return text;
+}
 
 export type MasterReportPurpose =
   | 'BOQ_SUMMARY'
@@ -423,7 +432,7 @@ export const MASTER_REPORT_PRESETS: Readonly<Record<MasterReportPurpose, MasterR
 function safeHeadingText(raw: string | undefined, fallback: string): string {
   const trimmed = String(raw ?? '').trim().slice(0, 120);
   if (!trimmed) return fallback;
-  return neutralizeSpreadsheetFormulaForCsv(trimmed);
+  return neutralizeSpreadsheetFormulaText(trimmed);
 }
 
 function toNumOrNull(val: unknown): number | null {
@@ -955,7 +964,7 @@ export async function exportMasterReportToXlsxBuffer(
 
   // Project Identity & Provenance Header Block
   const addInfoRow = (label: string, value: string, bold = false) => {
-    const row = ws.addRow([neutralizeSpreadsheetFormulaForCsv(label), neutralizeSpreadsheetFormulaForCsv(value)]);
+    const row = ws.addRow([neutralizeSpreadsheetFormulaText(label), neutralizeSpreadsheetFormulaText(value)]);
     row.font = { bold, size: bold ? 12 : 10 };
   };
 
@@ -1034,7 +1043,7 @@ export async function exportMasterReportToXlsxBuffer(
           return { formula: `${cumCol}${excelRowNum}/$${amtCol}$${totalRowPlaceholderNum}`, result: val };
         }
       }
-      if (typeof val === 'string') return neutralizeSpreadsheetFormulaForCsv(val);
+      if (typeof val === 'string') return neutralizeSpreadsheetFormulaText(val);
       return val ?? '';
     });
 

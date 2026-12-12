@@ -8,58 +8,100 @@ import ProjectTimelineEditor from './ProjectTimelineEditor';
 export default async function ProjectSummaryTab({ projectId }: { projectId: string }) {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    include: {
-      variationOrders: { where: { currentStatus: 'APPROVED' } },
-      billings: { where: { status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] } }, include: { payments: true } },
-      expenses: { where: { status: 'APPROVED' } },
-      subcontractBillings: {
-        where: { approvalStatus: 'APPROVED' },
-      },
-      payrolls: { where: { paymentStatus: 'PAID' } },
-      materialRequests: true,
-      workers: { where: { employmentStatus: 'ACTIVE' } }
-    }
   });
 
   if (!project) return null;
+
+  const isPgPermissionDenied = (err: unknown): boolean => {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    return /42501|permission denied/i.test(msg);
+  };
+
+  const restrictedPanels: string[] = [];
+  const safeQuery = async <T,>(label: string, fallback: T, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (isPgPermissionDenied(err)) {
+        restrictedPanels.push(label);
+        return fallback;
+      }
+      throw err;
+    }
+  };
+
+  const [
+    variationOrders,
+    billings,
+    expenses,
+    subcontractBillings,
+    payrolls,
+    materialRequests,
+    activeWorkers,
+    activePOs,
+  ] = await Promise.all([
+    safeQuery('Variation Orders', [], () =>
+      prisma.variationOrder.findMany({ where: { projectId, currentStatus: 'APPROVED' } })
+    ),
+    safeQuery('Billings & Payments', [], () =>
+      prisma.billing.findMany({
+        where: { projectId, status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] } },
+        include: { payments: true },
+      })
+    ),
+    safeQuery('Approved Expenses', [], () =>
+      prisma.expense.findMany({ where: { projectId, status: 'APPROVED' } })
+    ),
+    safeQuery('Subcontract Billings', [], () =>
+      prisma.subcontractBilling.findMany({ where: { projectId, approvalStatus: 'APPROVED' } })
+    ),
+    safeQuery('Paid Payrolls', [], () =>
+      prisma.payroll.findMany({ where: { projectId, paymentStatus: 'PAID' } })
+    ),
+    safeQuery('Material Requests', [], () =>
+      prisma.materialRequest.findMany({ where: { projectId } })
+    ),
+    safeQuery('Active Workers', 0, () =>
+      prisma.worker.count({ where: { projectId, employmentStatus: 'ACTIVE' } })
+    ),
+    safeQuery('Purchase Orders', 0, () =>
+      prisma.purchaseOrder.count({
+        where: {
+          status: { in: ['APPROVED', 'PARTIAL_DELIVERY'] },
+          mr: { projectId },
+        },
+      })
+    ),
+  ]);
 
   // Calculate Financials
   const originalContract = project.contractAmount || 0;
   let approvedAdditive = 0;
   let approvedDeductive = 0;
-  project.variationOrders.forEach(vo => {
+  variationOrders.forEach(vo => {
     approvedAdditive += (vo.additionalAmount || 0);
     approvedDeductive += (vo.deductiveAmount || 0);
   });
   const revisedContract = originalContract + approvedAdditive - approvedDeductive;
 
-  const totalBilled = project.billings.reduce((sum, b) => sum + b.currentBillingAmount, 0);
-  const totalCollected = project.billings.reduce((sum, b) => {
+  const totalBilled = billings.reduce((sum, b) => sum + b.currentBillingAmount, 0);
+  const totalCollected = billings.reduce((sum, b) => {
     return sum + b.payments.reduce((psum, p) => psum + p.amountPaid, 0);
   }, 0);
   const financialProgress = revisedContract > 0 ? (totalBilled / revisedContract) * 100 : 0;
 
   // Calculate Costs (approved expenses + approved/paid subcontract billings + paid payrolls)
-  const totalExpenses = project.expenses.reduce((sum, e) => sum + e.netAmount, 0);
-  const totalSubcontract = project.subcontractBillings.reduce((sum, sb) => sum + sb.currentGross, 0);
-  const totalPayroll = project.payrolls.reduce((sum, pr) => sum + Number(pr.netPay || 0), 0);
+  const totalExpenses = expenses.reduce((sum, e) => sum + e.netAmount, 0);
+  const totalSubcontract = subcontractBillings.reduce((sum, sb) => sum + sb.currentGross, 0);
+  const totalPayroll = payrolls.reduce((sum, pr) => sum + Number(pr.netPay || 0), 0);
   const totalCostToDate = totalExpenses + totalSubcontract + totalPayroll;
   
   // Profitability Projection
   const estimatedProfit = revisedContract - totalCostToDate;
   const margin = revisedContract > 0 ? (estimatedProfit / revisedContract) * 100 : 0;
 
-  // Queries for other stats
-  const activePOs = await prisma.purchaseOrder.count({
-    where: {
-      status: { in: ['APPROVED', 'PARTIAL_DELIVERY'] },
-      mr: { projectId }
-    }
-  });
-
-  const pendingMRs = project.materialRequests.filter(mr => mr.status === 'PENDING').length;
-  const approvedMRs = project.materialRequests.filter(mr => mr.status === 'APPROVED').length;
-  const activeWorkers = project.workers.length;
+  const pendingMRs = materialRequests.filter(mr => mr.status === 'PENDING').length;
+  const approvedMRs = materialRequests.filter(mr => mr.status === 'APPROVED').length;
 
   // Timeline Calculations
   const startDate = project.startDate ? new Date(project.startDate) : null;
@@ -80,6 +122,21 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {restrictedPanels.length > 0 && (
+        <div
+          role="status"
+          style={{
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            color: '#fde68a',
+            fontSize: '0.82rem',
+          }}
+        >
+          Some secondary summary panels are unavailable under the current runtime database role permissions ({restrictedPanels.join(', ')}). Core project financials and BOQ controls remain accessible.
+        </div>
+      )}
       
       {/* Top Overview Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
@@ -256,7 +313,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Total Logged</span>
-              <span style={{ fontWeight: 'bold' }}>{project.materialRequests.length}</span>
+              <span style={{ fontWeight: 'bold' }}>{materialRequests.length}</span>
             </div>
           </div>
         </div>

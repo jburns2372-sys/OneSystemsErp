@@ -420,7 +420,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : '';
-    const forbidden = /UNAUTHORIZED|FORBIDDEN|RBAC|PBAC|DENIED/i.test(msg);
+    const forbidden = /UNAUTHORIZED|FORBIDDEN|RBAC|PBAC|DENIED|CROSS_PROJECT|OWNERSHIP|PROJECT_NOT_FOUND/i.test(msg);
     return NextResponse.json(
       { error: forbidden ? 'ACCESS_DENIED' : 'MASTER_REPORT_LOAD_FAILED' },
       { status: forbidden ? 403 : 500, headers: NO_CACHE }
@@ -1010,7 +1010,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       );
     }
     const msg = err instanceof Error ? err.message : '';
-    const forbidden = /UNAUTHORIZED|FORBIDDEN|RBAC|PBAC|DENIED/i.test(msg);
+    const forbidden = /UNAUTHORIZED|FORBIDDEN|RBAC|PBAC|DENIED|CROSS_PROJECT|OWNERSHIP|PROJECT_NOT_FOUND/i.test(msg);
     return NextResponse.json(
       { error: forbidden ? 'ACCESS_DENIED' : 'MASTER_REPORT_ACTION_FAILED' },
       { status: forbidden ? 403 : 400, headers: NO_CACHE }
