@@ -268,7 +268,7 @@ export async function submitProjectAccomplishmentAction(input: SubmitAccomplishm
         });
 
         return accomplishment;
-      });
+      }, { maxWait: 10000, timeout: 20000 });
     });
 
     revalidatePath('/accomplishments');
@@ -404,7 +404,7 @@ export async function recordAccomplishmentInspectionAction(input: RecordAccompli
         }
 
         return { accomplishmentId, projectId: header.projectId, inspectedCount, inspectorName };
-      });
+      }, { maxWait: 10000, timeout: 20000 });
     });
 
     revalidatePath('/accomplishments');
@@ -591,7 +591,7 @@ export async function approveProjectAccomplishmentAction(accomplishmentId: strin
         });
 
         return { id: accomplishmentId, projectId: header.projectId, approvedAmount: Number(totalApprovedAmount.toFixed(2)) };
-      });
+      }, { maxWait: 10000, timeout: 20000 });
     });
 
     revalidatePath('/accomplishments');
@@ -654,7 +654,7 @@ export async function rejectProjectAccomplishmentAction(accomplishmentId: string
             data: { approvalStatus: 'REJECTED' },
           });
         }
-      });
+      }, { maxWait: 10000, timeout: 20000 });
     });
 
     revalidatePath('/accomplishments');

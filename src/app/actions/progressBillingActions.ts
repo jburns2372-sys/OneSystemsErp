@@ -321,7 +321,7 @@ export async function generateProgressBillingAction(input: GenerateProgressBilli
         });
 
         return billing;
-      });
+      }, { maxWait: 10000, timeout: 20000 });
     });
 
     revalidatePath('/progress-billings');

@@ -207,6 +207,6 @@ export async function recordCollection(
       });
 
       return payment;
-    });
+    }, { maxWait: 10000, timeout: 20000 });
   });
 }
