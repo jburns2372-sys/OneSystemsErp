@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import LogExpenseModal from './LogExpenseModal';
 
 interface Props {
@@ -9,10 +10,13 @@ interface Props {
 }
 
 export default function LogExpenseClient({ projects, users }: Props) {
-  const [showModal, setShowModal] = useState(false);
+  const requestedId = useSearchParams()?.get('logFor');
+  const selected = projects.find(project => project.id === requestedId);
+  const [showModal, setShowModal] = useState(Boolean(selected));
 
   return (
     <>
+      {requestedId && !selected && <p role="alert">The requested project is unavailable. Verify project access before logging an expense.</p>}
       <button 
         onClick={() => setShowModal(true)} 
         style={{
@@ -30,7 +34,7 @@ export default function LogExpenseClient({ projects, users }: Props) {
 
       {showModal && (
         <LogExpenseModal 
-          projects={projects} 
+          projects={selected ? [selected, ...projects.filter(project => project.id !== selected.id)] : projects} 
           users={users} 
           onClose={() => setShowModal(false)} 
         />
