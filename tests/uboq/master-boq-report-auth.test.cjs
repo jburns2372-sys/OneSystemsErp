@@ -1,0 +1,365 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const ts = require('typescript');
+
+function loadRoute(deps) {
+  const file = 'src/app/api/projects/[id]/master-boq-report/route.ts';
+  const exports = {};
+  const compiled = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+  });
+  class MockNextResponse extends Response {
+    static json(body, init = {}) {
+      return new Response(JSON.stringify(body), {
+        status: init.status ?? 200,
+        headers: { 'content-type': 'application/json', ...(init.headers || {}) },
+      });
+    }
+  }
+  vm.runInNewContext(
+    compiled.outputText,
+    {
+      exports,
+      Buffer,
+      Uint8Array,
+      Response,
+      Request,
+      URL,
+      Error,
+      console,
+      process: { env: {} },
+      require: (name) => {
+        if (name === 'node:crypto') return crypto;
+        if (name === 'next/server') return { NextResponse: MockNextResponse };
+        if (Object.hasOwn(deps, name)) return deps[name];
+        throw new Error('Unmocked dependency: ' + name);
+      },
+    },
+    { filename: file }
+  );
+  return exports;
+}
+
+class MockSavedLayoutError extends Error {
+  constructor(code, status = 400) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function createHarness({ initialRows = [], actorCapsByUserId = {}, rolePermDeny = false } = {}) {
+  const rows = [...initialRows];
+  const lockCalls = [];
+  let currentActor = null;
+
+  const db = {
+    project: {
+      findUnique: async ({ where }) =>
+        where.id === 'proj-1'
+          ? { id: 'proj-1', name: 'Test Project', client: 'Client A', location: 'Manila', contractNumber: 'CN-1', contractAmount: 500000 }
+          : null,
+    },
+    uboqSourceDocument: {
+      findFirst: async () => ({
+        id: 'src-1',
+        fileName: 'boq.xlsx',
+        sha256Hash: 'abc123',
+        metadataJson: {},
+        sections: [],
+        candidates: [],
+      }),
+    },
+    systemRole: {
+      findUnique: async ({ where }) => ({ id: 'sr-' + where.name }),
+    },
+    rolePermission: {
+      findFirst: async () => (rolePermDeny ? { canCreate: false, canEditDraft: false } : { canCreate: true, canEditDraft: true }),
+    },
+    uboqTemplateDefinition: {
+      findMany: async ({ where }) =>
+        rows.filter((r) => {
+          if (r.projectId !== where.projectId) return false;
+          if (where.OR) {
+            return where.OR.some(
+              (cond) =>
+                (cond.sharingScope && r.sharingScope === cond.sharingScope) ||
+                (cond.createdById && r.createdById === cond.createdById)
+            );
+          }
+          return true;
+        }),
+      findFirst: async ({ where, orderBy }) => {
+        let matched = rows.filter((r) => {
+          if (where.id && r.id !== where.id) return false;
+          if (where.projectId && r.projectId !== where.projectId) return false;
+          if (where.layoutGroupId && r.layoutGroupId !== where.layoutGroupId) return false;
+          if (where.templateCode && r.templateCode !== where.templateCode) return false;
+          if (where.isSystemPreset !== undefined && r.isSystemPreset !== where.isSystemPreset) return false;
+          if (where.OR) {
+            const ok = where.OR.some(
+              (cond) =>
+                (cond.sharingScope && r.sharingScope === cond.sharingScope) ||
+                (cond.createdById && r.createdById === cond.createdById)
+            );
+            if (!ok) return false;
+          }
+          return true;
+        });
+        if (orderBy?.versionNumber === 'asc') {
+          matched.sort((a, b) => a.versionNumber - b.versionNumber);
+        } else if (orderBy?.versionNumber === 'desc') {
+          matched.sort((a, b) => b.versionNumber - a.versionNumber);
+        }
+        return matched[0] ?? null;
+      },
+      create: async ({ data }) => {
+        const created = {
+          id: 'row-' + (rows.length + 1),
+          createdAt: new Date(),
+          ...data,
+        };
+        rows.push(created);
+        return created;
+      },
+    },
+    $executeRaw: async (strings, ...values) => {
+      lockCalls.push({ sql: strings.join('?'), values });
+      return 1;
+    },
+    $transaction: async (fn) => fn(db),
+  };
+
+  const route = loadRoute({
+    '@/lib/prisma': { prisma: db },
+    '@/lib/dal/auth': { verifyOperationalSession: async () => currentActor },
+    '@/lib/uboq/project-ownership': {
+      assertProjectGraphOwnership: async () => ({ isGlobalAdmin: false }),
+      applyProjectRlsSessionVars: async () => {},
+      withUboqRlsContext: async (_ctx, fn) => fn(),
+    },
+    '@/lib/uboq/security/stage-rbac': {
+      assertUboqStageAuthorization: async () => ({ effectiveRole: currentActor?.role || 'VIEWER', isGlobalAdmin: false }),
+    },
+    '@/lib/uboq/templates/saved-layouts': {
+      SavedLayoutError: MockSavedLayoutError,
+      resolveActorLayoutCapabilities: async (_tx, userId) => {
+        const caps = actorCapsByUserId[userId];
+        if (!caps) throw new MockSavedLayoutError('LAYOUT_ACCESS_DENIED', 403);
+        return caps;
+      },
+    },
+    '@/lib/uboq/master-report-builder': {
+      MASTER_REPORT_PRESETS: {
+        BOQ_SUMMARY: {
+          purpose: 'BOQ_SUMMARY',
+          selectedColumns: ['itemCode', 'description', 'finalLineAmount'],
+          reportTitle: 'BOQ Summary',
+        },
+      },
+      buildMasterBoqDatasetFromSource: () => ({ projectId: 'proj-1', rows: [] }),
+      exportMasterReportToXlsxBuffer: async () => Buffer.from('xlsx'),
+      previewOptionalInputMapping: () => ({}),
+      projectMasterBoqReport: () => ({}),
+    },
+  });
+
+  async function post(actor, body) {
+    currentActor = actor;
+    const req = { json: async () => body };
+    const res = await route.POST(req, { params: Promise.resolve({ id: 'proj-1' }) });
+    return { status: res.status, json: await res.json() };
+  }
+
+  return { post, rows, lockCalls };
+}
+
+test('PR #31: Authorized viewer can save/update own PRIVATE layout, but is blocked 403 from PROJECT_SHARED', async () => {
+  const viewer = { userId: 'u-viewer', role: 'SITE_ENGINEER', sessionVersion: 1 };
+  const h = createHarness({
+    actorCapsByUserId: {
+      'u-viewer': { effectiveRole: 'SITE_ENGINEER', fieldAccessRole: 'SITE_ENGINEER', canWritePrivate: true, canShareProject: false, canReadFormalFinancialAudit: false },
+    },
+  });
+
+  // 1. Viewer saves personal PRIVATE layout -> 201
+  const rPriv = await h.post(viewer, { action: 'SAVE_LAYOUT', layoutName: 'My Personal View', sharingScope: 'PRIVATE', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rPriv.status, 201);
+  assert.equal(rPriv.json.saved.sharingScope, 'PRIVATE');
+  assert.equal(rPriv.json.saved.versionNumber, 1);
+
+  // 2. Viewer updates own PRIVATE layout -> 201 (v2) with advisory lock
+  const rPrivV2 = await h.post(viewer, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'My Personal View v2',
+    sharingScope: 'PRIVATE',
+    layoutGroupId: rPriv.json.saved.layoutGroupId,
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rPrivV2.status, 201);
+  assert.equal(rPrivV2.json.saved.versionNumber, 2);
+  assert.equal(h.lockCalls.length, 1, 'Group update must acquire pg_advisory_xact_lock');
+
+  // 3. Viewer attempts to create PROJECT_SHARED layout -> 403 LAYOUT_SHARING_FORBIDDEN
+  const rShared = await h.post(viewer, { action: 'SAVE_LAYOUT', layoutName: 'Team Shared', sharingScope: 'PROJECT_SHARED', config: { purpose: 'BOQ_SUMMARY' } });
+  assert.equal(rShared.status, 403);
+  assert.equal(rShared.json.error, 'LAYOUT_SHARING_FORBIDDEN');
+
+  // 4. Viewer attempts to promote own PRIVATE layout to PROJECT_SHARED -> 403
+  const rPromote = await h.post(viewer, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Promoted',
+    sharingScope: 'PROJECT_SHARED',
+    layoutGroupId: rPriv.json.saved.layoutGroupId,
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rPromote.status, 403);
+  assert.equal(rPromote.json.error, 'LAYOUT_SHARING_FORBIDDEN');
+  assert.equal(h.rows.length, 2, 'Blocked shared writes must create zero DB rows');
+});
+
+test('PR #31: Cross-actor private group hijack, viewer edit of shared group, privatization, and stale version conflicts are blocked', async () => {
+  const owner = { userId: 'u-owner', role: 'PROJECT_MANAGER', sessionVersion: 1 };
+  const pm2 = { userId: 'u-pm2', role: 'PROJECT_MANAGER', sessionVersion: 1 };
+  const viewer = { userId: 'u-viewer', role: 'VIEWER', sessionVersion: 1 };
+
+  const h = createHarness({
+    initialRows: [
+      {
+        id: 'row-priv-1',
+        projectId: 'proj-1',
+        layoutGroupId: 'mrl_owner_private',
+        templateCode: 'MASTER_BOQ_REPORT',
+        templateName: 'Owner Private',
+        sharingScope: 'PRIVATE',
+        isSystemPreset: false,
+        versionNumber: 1,
+        createdById: 'u-owner',
+        createdAt: new Date(),
+      },
+      {
+        id: 'row-shared-1',
+        projectId: 'proj-1',
+        layoutGroupId: 'mrl_owner_shared',
+        templateCode: 'MASTER_BOQ_REPORT',
+        templateName: 'Owner Shared',
+        sharingScope: 'PROJECT_SHARED',
+        isSystemPreset: false,
+        versionNumber: 1,
+        createdById: 'u-owner',
+        createdAt: new Date(),
+      },
+    ],
+    actorCapsByUserId: {
+      'u-owner': { effectiveRole: 'PROJECT_MANAGER', fieldAccessRole: 'PROJECT_MANAGER', canWritePrivate: true, canShareProject: true, canReadFormalFinancialAudit: true },
+      'u-pm2': { effectiveRole: 'PROJECT_MANAGER', fieldAccessRole: 'PROJECT_MANAGER', canWritePrivate: true, canShareProject: true, canReadFormalFinancialAudit: true },
+      'u-viewer': { effectiveRole: 'VIEWER', fieldAccessRole: 'EXTERNAL_VIEWER', canWritePrivate: false, canShareProject: false, canReadFormalFinancialAudit: false },
+    },
+  });
+
+  // 1. Even another PM cannot append to u-owner's PRIVATE layoutGroupId -> 403
+  const rHijackPriv = await h.post(pm2, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Hijacked',
+    sharingScope: 'PRIVATE',
+    layoutGroupId: 'mrl_owner_private',
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rHijackPriv.status, 403);
+  assert.equal(rHijackPriv.json.error, 'LAYOUT_GROUP_OWNERSHIP_FORBIDDEN');
+
+  // 2. Viewer cannot update PROJECT_SHARED layoutGroupId -> 403
+  const rViewerEditShared = await h.post(viewer, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Unauthorized Edit',
+    sharingScope: 'PRIVATE',
+    layoutGroupId: 'mrl_owner_shared',
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rViewerEditShared.status, 403);
+  assert.equal(rViewerEditShared.json.error, 'LAYOUT_EDIT_FORBIDDEN');
+
+  // 3. Another PM cannot privatize u-owner's PROJECT_SHARED layout -> 403
+  const rPrivatize = await h.post(pm2, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Privatized',
+    sharingScope: 'PRIVATE',
+    layoutGroupId: 'mrl_owner_shared',
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rPrivatize.status, 403);
+  assert.equal(rPrivatize.json.error, 'LAYOUT_PRIVATIZE_FORBIDDEN');
+
+  // 4. Another PM CAN update PROJECT_SHARED layout as PROJECT_SHARED -> 201 (v2)
+  const rCollab = await h.post(pm2, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Shared v2',
+    sharingScope: 'PROJECT_SHARED',
+    layoutGroupId: 'mrl_owner_shared',
+    expectedVersionNumber: 1,
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rCollab.status, 201);
+  assert.equal(rCollab.json.saved.versionNumber, 2);
+
+  // 5. Stale expectedVersionNumber -> 409 LAYOUT_VERSION_CONFLICT
+  const rStale = await h.post(owner, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Stale v2',
+    sharingScope: 'PROJECT_SHARED',
+    layoutGroupId: 'mrl_owner_shared',
+    expectedVersionNumber: 1,
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rStale.status, 409);
+  assert.equal(rStale.json.error, 'LAYOUT_VERSION_CONFLICT');
+
+  // 6. Unknown layoutGroupId -> 404 (no silent group creation)
+  const rUnknown = await h.post(owner, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Ghost',
+    sharingScope: 'PRIVATE',
+    layoutGroupId: 'mrl_does_not_exist',
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rUnknown.status, 404);
+  assert.equal(rUnknown.json.error, 'LAYOUT_GROUP_NOT_FOUND');
+
+  // 7. DUPLICATE_LAYOUT cannot reference another actor's private sourceLayoutId -> 404
+  const rDupPriv = await h.post(pm2, {
+    action: 'DUPLICATE_LAYOUT',
+    layoutName: 'Stole Private',
+    sharingScope: 'PRIVATE',
+    sourceLayoutId: 'row-priv-1',
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rDupPriv.status, 404);
+  assert.equal(rDupPriv.json.error, 'LAYOUT_SOURCE_NOT_FOUND');
+});
+
+test('PR #31: Explicit RolePermission deny override blocks PROJECT_SHARED creation even for PM role', async () => {
+  const pm = { userId: 'u-pm', role: 'PROJECT_MANAGER', sessionVersion: 1 };
+  const h = createHarness({
+    rolePermDeny: true,
+    actorCapsByUserId: {
+      'u-pm': { effectiveRole: 'PROJECT_MANAGER', fieldAccessRole: 'PROJECT_MANAGER', canWritePrivate: true, canShareProject: true, canReadFormalFinancialAudit: true },
+    },
+  });
+
+  const rDenied = await h.post(pm, {
+    action: 'SAVE_LAYOUT',
+    layoutName: 'Blocked By Matrix',
+    sharingScope: 'PROJECT_SHARED',
+    config: { purpose: 'BOQ_SUMMARY' },
+  });
+  assert.equal(rDenied.status, 403);
+  assert.equal(rDenied.json.error, 'LAYOUT_SHARING_FORBIDDEN');
+});
