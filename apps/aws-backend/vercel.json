@@ -5,7 +5,7 @@
     "src/index.ts": {
       "maxDuration": 60,
       "memory": 2048,
-      "includeFiles": "node_modules/{tesseract.js/**,tesseract.js-core/**,wasm-feature-detect/**,bmp-js/**,data-uri-to-buffer/**,fetch-blob/**,formdata-polyfill/**,node-domexception/**,node-fetch/**,web-streams-polyfill/**,whatwg-url/**,tr46/**,punycode/**,lodash.sortby/**,webidl-conversions/**,zlibjs/**,regenerator-runtime/**,is-url/**,idb-keyval/**,@tesseract.js-data/eng/4.0.0_best_int/**}"
+      "includeFiles": "node_modules/{tesseract.js/**,tesseract.js-core/**,wasm-feature-detect/**,bmp-js/**,node-fetch/**,whatwg-url/**,tr46/**,webidl-conversions/**,zlibjs/**,regenerator-runtime/**,is-url/**,idb-keyval/**,@tesseract.js-data/eng/4.0.0_best_int/**}"
     }
   }
 }
