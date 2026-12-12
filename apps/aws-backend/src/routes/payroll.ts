@@ -3,20 +3,25 @@ import companyPayrollRouter from './companyPayroll';
 import { requireH02DeletePermission } from '../lib/h02ProjectMutation';
 import { backendPrisma, backendRlsStorage } from '../lib/prismaRls';
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { requirePermission } from '../lib/permissions';
 import { validateTransactionWithAI } from '../lib/aiValidation';
 import { logAudit } from '../lib/workflow';
+import {
+  assertAuthorizedProjectAccess,
+  handleModuleRouteError,
+  resolveVerifiedBackendActor,
+} from '../lib/erpModuleScope';
 
 const router = Router();
 router.use('/company', companyPayrollRouter);
-const prisma = new PrismaClient();
+const prisma = backendPrisma;
 
 function getPbacContext(req: any) {
   return {
-    userId: req.headers['x-user-session'] as string | undefined,
+    userId: (typeof req.user?.id === 'string' && req.user.id) || (req.headers['x-user-session'] as string | undefined),
     activeProjectId: req.headers['x-active-project-id'] as string | undefined,
-    simulatedRole: req.headers['x-simulated-role'] as string | undefined,
+    // Security hardening (M11): never trust client-supplied x-simulated-role for authorization
+    simulatedRole: undefined as string | undefined,
   };
 }
 
@@ -264,14 +269,15 @@ export async function computePayrollForPeriod(payrollPeriodId: string, clients?:
 
 router.post('/engine/compute', async (req, res) => {
   try {
-    const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'PAYROLL', 'canEdit', simulatedRole);
-    
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'PAYROLL', permissionAction: 'canEdit' });
     const { payrollPeriodId } = req.body;
+    const period = await backendPrisma.payrollPeriod.findUnique({ where: { id: payrollPeriodId }, select: { projectId: true } });
+    if (!period) return res.status(404).json({ error: 'Payroll period not found' });
+    if (period.projectId) assertAuthorizedProjectAccess(actor, period.projectId);
     const result = await computePayrollForPeriod(payrollPeriodId);
     res.json(result);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
@@ -377,9 +383,11 @@ router.delete('/period/:id', async (req, res) => {
 
 router.post('/dtr/save-manual', async (req, res) => {
   try {
-    const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'PAYROLL', 'canEdit', simulatedRole);
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'PAYROLL', permissionAction: 'canEdit' });
     const { data, payrollPeriodId } = req.body;
+    const period = await backendPrisma.payrollPeriod.findUnique({ where: { id: payrollPeriodId }, select: { projectId: true } });
+    if (!period) return res.status(404).json({ error: 'Payroll period not found' });
+    if (period.projectId) assertAuthorizedProjectAccess(actor, period.projectId);
     const { workerId, date, timeIn, timeOut, regularHours, overtimeHours } = data;
 
     const parsedDate = new Date(date);
@@ -416,14 +424,16 @@ router.post('/dtr/save-manual', async (req, res) => {
 
     await computePayrollForPeriod(payrollPeriodId);
     res.json({ success: true });
-  } catch (error: any) { res.status(500).json({ error: error.message }); }
+  } catch (error: any) { return handleModuleRouteError(res, error); }
 });
 
 router.post('/dtr/save-bulk', async (req, res) => {
   try {
-    const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'PAYROLL', 'canEdit', simulatedRole);
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'PAYROLL', permissionAction: 'canEdit' });
     const { workerId, payrollPeriodId, entries } = req.body;
+    const period = await backendPrisma.payrollPeriod.findUnique({ where: { id: payrollPeriodId }, select: { projectId: true } });
+    if (!period) return res.status(404).json({ error: 'Payroll period not found' });
+    if (period.projectId) assertAuthorizedProjectAccess(actor, period.projectId);
 
     for (const entry of entries) {
       const parsedDate = new Date(entry.date);
@@ -458,20 +468,22 @@ router.post('/dtr/save-bulk', async (req, res) => {
 
     await computePayrollForPeriod(payrollPeriodId);
     res.json({ success: true });
-  } catch (error: any) { res.status(500).json({ error: error.message }); }
+  } catch (error: any) { return handleModuleRouteError(res, error); }
 });
 
 // A pure data syncing endpoint for biometrics uploaded on Vercel
 router.post('/dtr/biometrics-sync', async (req, res) => {
   try {
-    const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'PAYROLL', 'canCreate', simulatedRole);
-    
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'PAYROLL', permissionAction: 'canCreate' });
     const { rows, payrollPeriodId, fileUrl } = req.body;
 
     const period = await backendPrisma.payrollPeriod.findUnique({ where: { id: payrollPeriodId } });
-    const workers = await prisma.worker.findMany();
-    if (!period || workers.length === 0) throw new Error('No workers found');
+    if (!period) return res.status(404).json({ error: 'Payroll period not found' });
+    if (period.projectId) assertAuthorizedProjectAccess(actor, period.projectId);
+    const workers = await backendPrisma.worker.findMany({
+      where: period.projectId ? { projectId: period.projectId } : {},
+    });
+    if (workers.length === 0) throw new Error('No workers found');
 
     const workerMap = new Map();
     for (const w of workers) if (w.workerId) workerMap.set(w.workerId, w.id);
@@ -535,7 +547,7 @@ router.post('/dtr/biometrics-sync', async (req, res) => {
 
     await computePayrollForPeriod(payrollPeriodId);
     res.json({ success: true, insertedCount });
-  } catch (error: any) { res.status(500).json({ error: error.message }); }
+  } catch (error: any) { return handleModuleRouteError(res, error); }
 });
 
 export default router;
