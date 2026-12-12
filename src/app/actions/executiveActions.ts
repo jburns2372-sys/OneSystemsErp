@@ -1,8 +1,8 @@
 'use server';
-import type { Prisma } from '@prisma/client';
 import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
 const PUBLIC_EXECUTIVE_AUTH_ERRORS = new Set([

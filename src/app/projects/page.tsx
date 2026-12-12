@@ -54,12 +54,13 @@ export default async function ProjectsPage() {
   const projects = discovery.projects;
 
   const canAssignManager = permissions?.PROJECT_MANAGEMENT?.canUpdate || false;
-  let users: Array<{ id: string; name: string | null; role: string }> = [];
+  let users: Array<{ id: string; name: string; role: string }> = [];
   if (canAssignManager || permissions?.PROJECT_MANAGEMENT?.canCreate) {
-    users = await prisma.user.findMany({ 
+    const rawUsers = await prisma.user.findMany({ 
       select: { id: true, name: true, role: true },
       orderBy: { name: 'asc' }
     });
+    users = rawUsers.map((u) => ({ id: u.id, name: u.name ?? '', role: u.role }));
   }
 
   return (

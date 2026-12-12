@@ -311,8 +311,22 @@ function sanitizeLayoutConfigForPersistence(
   };
 }
 
+interface AuditLogReader {
+  auditLog?: {
+    findMany: (args: {
+      where: {
+        moduleName: string | { in: string[] };
+        transactionId?: string | { in: string[] };
+      };
+      orderBy: { createdAt: 'desc' };
+      take: number;
+      select: { id: true; createdAt: true; newValue: true };
+    }) => Promise<Array<{ id: string; createdAt: Date; newValue: string | null }>>;
+  };
+}
+
 async function readAuditRecords<T>(
-  db: Pick<typeof prisma, 'auditLog'>,
+  db: AuditLogReader,
   where: {
     moduleName: string | { in: string[] };
     transactionId?: string | { in: string[] };
@@ -342,7 +356,7 @@ async function readAuditRecords<T>(
 }
 
 async function loadAllTemplatesAndGovernance(
-  db: Pick<typeof prisma, 'auditLog'>,
+  db: AuditLogReader,
   projectId: string,
   actorUserId: string,
   maskInternalCostColumns: boolean
@@ -512,11 +526,11 @@ function buildDatasetAndProjectionFromSnapshot(snap: StoredIssuedSnapshotPayload
   };
   const projected: ProjectedMasterReport = {
     purpose: snap.config.purpose,
-    reportTitle: snap.config.reportTitle,
-    reportNumber: snap.config.reportNumber,
-    periodEnding: snap.config.periodEnding,
-    showSignatureBlock: snap.config.showSignatureBlock,
-    isWorkingCopyOnly: true,
+    reportTitle: snap.snapshotTitle || snap.config.reportTitle,
+    reportNumber: snap.config.reportNumber ?? '',
+    periodEnding: snap.config.periodEnding ?? '',
+    showSignatureBlock: Boolean(snap.config.showSignatureBlock),
+    isWorkingCopyOnly: false,
     columns: snap.columns,
     rows: snap.rows,
     totals: snap.totals,
