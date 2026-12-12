@@ -1,4 +1,5 @@
 'use server';
+import type { Prisma } from '@prisma/client';
 import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
@@ -190,7 +191,7 @@ export async function getCompanyOverview(projectId?: string) {
           }
         }
       }
-    } as const;
+    } satisfies Prisma.ProjectSelect;
 
     const projectFilter: any = { status: { in: ['ACTIVE', 'ONGOING', 'STARTED'] } };
     if (projectId && projectId !== 'ALL') {
@@ -337,7 +338,7 @@ export async function getProjectPortfolio() {
       consolidatedBoqItems: {
         select: { totalCost: true }
       }
-    } as const;
+    } satisfies Prisma.ProjectSelect;
 
     const discoveredPortfolio = await listAuthorizedProjects(
       prisma,
