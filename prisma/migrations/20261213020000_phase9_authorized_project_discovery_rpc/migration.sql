@@ -61,6 +61,7 @@ BEGIN
         WHERE epa."userId" = v_user.id
           AND epa."employerId" = p."employerId"
           AND epa.enabled = true
+          AND epa."verifiedAt" IS NOT NULL
           AND epa."revokedAt" IS NULL
       )
     )
@@ -89,4 +90,9 @@ ALTER FUNCTION public.phase9_list_authorized_project_ids(text, text, text)
 
 REVOKE ALL ON FUNCTION public.phase9_list_authorized_project_ids(text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.phase9_list_authorized_project_ids(text, text, text) TO oserp_compat_app;
-GRANT EXECUTE ON FUNCTION public.phase9_list_authorized_project_ids(text, text, text) TO oserp_preview_runtime_app;
+DO $preview_grant$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'oserp_preview_runtime_app') THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.phase9_list_authorized_project_ids(text, text, text) TO oserp_preview_runtime_app';
+  END IF;
+END $preview_grant$;

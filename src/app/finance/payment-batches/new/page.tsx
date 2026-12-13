@@ -16,13 +16,13 @@ export default async function NewBatchPage() {
   let accessPendingDba = false;
   try {
     const scope = await import('@/lib/uboq/module-scope').then((m) => m.getActiveProjectScope());
-    accounts = scope
-      ? await scope.run(() => prisma.payrollBankAccount.findMany({ where: { status: 'ACTIVE' } }))
-      : await prisma.payrollBankAccount.findMany({ where: { status: 'ACTIVE' } });
+    if (scope) {
+      accounts = await scope.run(() => prisma.payrollBankAccount.findMany({ where: { status: 'ACTIVE' } }));
+    }
   } catch (err: any) {
     if (String(err?.message || '').includes('permission denied') || err?.code === '42501') {
       accessPendingDba = true;
-    } else {
+    } else if (!String(err?.message || '').includes('UBOQ_PBAC_PROJECT_ACCESS_DENIED')) {
       throw err;
     }
   }

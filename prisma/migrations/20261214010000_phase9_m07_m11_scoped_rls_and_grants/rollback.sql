@@ -1,10 +1,17 @@
 -- Rollback for 20261214010000_phase9_m07_m11_scoped_rls_and_grants
--- Revokes runtime grants first (fail-closed), then drops policies and helper function.
+-- Portable across Preview & Production (revokes oserp_compat_app + optional oserp_preview_runtime_app first).
 
-REVOKE SELECT, INSERT, UPDATE ON public."PettyCashAccount" FROM oserp_compat_app, oserp_preview_runtime_app;
-REVOKE SELECT, INSERT, UPDATE ON public."PaymentBatch" FROM oserp_compat_app, oserp_preview_runtime_app;
-REVOKE SELECT, INSERT, UPDATE ON public."Worker" FROM oserp_compat_app, oserp_preview_runtime_app;
-REVOKE SELECT, INSERT, UPDATE ON public."PayrollBankAccount" FROM oserp_compat_app, oserp_preview_runtime_app;
+REVOKE SELECT, INSERT, UPDATE ON public."PettyCashAccount" FROM oserp_compat_app;
+REVOKE SELECT, INSERT, UPDATE ON public."PaymentBatch" FROM oserp_compat_app;
+REVOKE SELECT, INSERT, UPDATE ON public."Worker" FROM oserp_compat_app;
+REVOKE SELECT, INSERT, UPDATE ON public."PayrollBankAccount" FROM oserp_compat_app;
+
+DO $preview_revokes$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'oserp_preview_runtime_app') THEN
+    EXECUTE 'REVOKE SELECT, INSERT, UPDATE ON public."PettyCashAccount", public."PaymentBatch", public."Worker", public."PayrollBankAccount" FROM oserp_preview_runtime_app';
+  END IF;
+END $preview_revokes$;
 
 DROP POLICY IF EXISTS rls_permissive_petty_cash_app ON public."PettyCashAccount";
 DROP POLICY IF EXISTS rls_restrictive_petty_cash_scope ON public."PettyCashAccount";
@@ -26,4 +33,5 @@ DROP POLICY IF EXISTS rls_restrictive_payroll_bank_scope ON public."PayrollBankA
 ALTER TABLE public."PayrollBankAccount" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE public."PayrollBankAccount" DISABLE ROW LEVEL SECURITY;
 
+DROP FUNCTION IF EXISTS public.uboq_actor_has_finance_payroll_access(text, text);
 DROP FUNCTION IF EXISTS public.uboq_actor_has_finance_payroll_access(text);

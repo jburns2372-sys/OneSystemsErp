@@ -10,29 +10,30 @@ import PCAccountRow from './PCAccountRow';
 export const dynamic = 'force-dynamic';
 
 export default async function PettyCashPage() {
-  const [__session, cookieStore, users] = await Promise.all([
+  const [__session, cookieStore] = await Promise.all([
     verifySession(),
     cookies(),
-    prisma.user.findMany({ select: { id: true, name: true } }),
   ]);
+  if (!__session?.id) {
+    return <div className={styles.container}><p role="alert">Please sign in to view Petty Cash Accounts.</p></div>;
+  }
+  const users = await prisma.user.findMany({ select: { id: true, name: true } });
   const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
   let accounts: any[] = [];
   let accessPendingDba = false;
   try {
     const scope = await import('@/lib/uboq/module-scope').then((m) => m.getActiveProjectScope(activeProjectId));
-    accounts = scope
-      ? await scope.run(() =>
-          prisma.pettyCashAccount.findMany({
-            include: { project: true, custodian: true },
-          })
-        )
-      : await prisma.pettyCashAccount.findMany({
+    if (scope) {
+      accounts = await scope.run(() =>
+        prisma.pettyCashAccount.findMany({
           include: { project: true, custodian: true },
-        });
+        })
+      );
+    }
   } catch (err: any) {
     if (String(err?.message || '').includes('permission denied') || err?.code === '42501') {
       accessPendingDba = true;
-    } else {
+    } else if (!String(err?.message || '').includes('UBOQ_PBAC_PROJECT_ACCESS_DENIED')) {
       throw err;
     }
   }

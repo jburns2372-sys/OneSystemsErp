@@ -10,10 +10,9 @@ async function applyGatewayRls(
   userId: string,
   explicitSessionVersion?: number
 ): Promise<void> {
-  let sv = explicitSessionVersion ?? uboqRlsStorage.getStore()?.sessionVersion;
+  const sv = explicitSessionVersion ?? uboqRlsStorage.getStore()?.sessionVersion;
   if (sv === undefined) {
-    const u = await tx.user.findUnique({ where: { id: userId }, select: { sessionVersion: true } });
-    sv = u?.sessionVersion ?? 0;
+    throw new Error('UNAUTHORIZED: Verified sessionVersion is required for schedule gateway mutations.');
   }
   await applyProjectRlsSessionVars(tx, { projectId, userId, sessionVersion: sv });
 }
@@ -64,7 +63,7 @@ export async function executeStartTechnicalReviewMutation({
   action: ScheduleWorkflowAction;
 }) {
   return prismaBase.$transaction(async (tx) => {
-    await applyGatewayRls(tx, projectId, actorUserId);
+    await applyGatewayRls(tx, projectId, actorUserId, actorSessionVersion);
     // 1. Check Idempotency
     const existing = await tx.scheduleWorkflowTransition.findUnique({
       where: {

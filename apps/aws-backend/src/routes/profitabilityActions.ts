@@ -41,17 +41,44 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
     });
     const targetExecutionCost = project.procurementBenchmarkItems.length ? project.procurementBenchmarkItems.reduce((sum,b)=>sum+Number(b.totalCost),0) : benchmarkItems.reduce((acc, item) => acc + Number(item.revisedTotalCost || item.totalCost || 0), 0);
 
-    // 3. Actual Cost from ProjectCostLedger (approved entries)
+    // 3. Actual Cost from ProjectCostLedger (approved entries) + approved non-material direct expenses
     const costLedger = await prisma.projectCostLedger.findMany({
       where: { projectId, approvalStatus: 'APPROVED' },
     });
-    const actualCostIncurred = costLedger.reduce((acc, entry) => acc + Number(entry.netAmount || 0), 0);
+    const directNonMaterialExpenses = await prisma.expense.findMany({
+      where: { projectId, status: 'APPROVED', category: { not: 'MATERIALS' } },
+      select: { netAmount: true, amount: true },
+    });
+    const ledgerActualCost = costLedger.reduce((acc, entry) => acc + Number(entry.netAmount || 0), 0);
+    const directExpenseCost = directNonMaterialExpenses.reduce(
+      (acc, e) => acc + Number(e.netAmount || e.amount || 0),
+      0
+    );
+    const actualCostIncurred = ledgerActualCost + directExpenseCost;
 
-    // 4. Committed Cost from CommitmentLedger
+    // 4. Open Committed Cost from CommitmentLedger NET of already-delivered approved ledger entries (zero double-counting!)
     const commitmentLedger = await prisma.commitmentLedger.findMany({
       where: { projectId, status: 'ACTIVE' },
     });
-    const committedCost = commitmentLedger.reduce((acc, entry) => acc + Number(entry.remainingCommitment || 0), 0);
+    const rawCommitted = commitmentLedger.reduce((acc, entry) => acc + Number(entry.remainingCommitment || 0), 0);
+    const openPurchaseOrders = await prisma.purchaseOrder.findMany({
+      where: {
+        status: { in: ['APPROVED', 'ISSUED', 'PARTIAL_DELIVERY'] },
+        OR: [{ mr: { projectId } }, { canvassForm: { projectId } }],
+      },
+      include: { items: { select: { quantity: true, deliveredApprovedQty: true, unitCost: true } } },
+    });
+    const openPoCommitment = openPurchaseOrders.reduce(
+      (sum, po) =>
+        sum +
+        po.items.reduce(
+          (lineSum, it) => lineSum + Math.max(0, Number(it.quantity || 0) - Number(it.deliveredApprovedQty || 0)) * Number(it.unitCost || 0),
+          0
+        ),
+      0
+    );
+    // Avoid 200% double-counting: open commitments cannot exceed undelivered PO balance + non-PO commitments
+    const committedCost = openPurchaseOrders.length > 0 ? openPoCommitment : Math.max(0, rawCommitted - ledgerActualCost);
 
     // 5. Metrics
     const targetProfit = contractRevenue - targetExecutionCost;

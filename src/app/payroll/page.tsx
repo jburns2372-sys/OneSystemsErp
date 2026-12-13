@@ -37,13 +37,13 @@ export default async function PayrollPage() {
   let workerAccessPendingDba = false;
   try {
     const scope = await import('@/lib/uboq/module-scope').then((m) => m.getActiveProjectScope(activeProjectId));
-    workers = scope
-      ? await scope.run(() => prisma.worker.findMany({ orderBy: { lastName: 'asc' } }))
-      : await prisma.worker.findMany({ orderBy: { lastName: 'asc' } });
+    if (scope) {
+      workers = await scope.run(() => prisma.worker.findMany({ orderBy: { lastName: 'asc' } }));
+    }
   } catch (err: any) {
     if (String(err?.message || '').includes('permission denied') || err?.code === '42501') {
       workerAccessPendingDba = true;
-    } else {
+    } else if (!String(err?.message || '').includes('UBOQ_PBAC_PROJECT_ACCESS_DENIED')) {
       throw err;
     }
   }

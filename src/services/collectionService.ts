@@ -146,11 +146,40 @@ export async function recordCollection(
 
   await assertCollectionPostingAuthority(actor);
 
-  // Locate billing projectId first to bind RLS and verify project assignment
-  const billingHeader = await prisma.billing.findUnique({
-    where: { id: billingId },
-    select: { id: true, projectId: true },
-  });
+  // Locate billing projectId under signed RLS context (FORCE RLS blocks unscoped Billing reads)
+  const sessionVersion = actor.sessionVersion ?? 0;
+  let billingHeader: { id: string; projectId: string } | null = null;
+  const candidateProjects: string[] = [];
+  if (actor.activeProjectId && actor.activeProjectId !== 'ALL') {
+    candidateProjects.push(actor.activeProjectId);
+  } else {
+    const discovered = await listAuthorizedProjectsBasic(
+      prisma,
+      { userId: actor.userId, sessionVersion },
+      { previewRecent: true }
+    );
+    candidateProjects.push(...discovered.projects.map((p) => p.id));
+  }
+  for (const pid of candidateProjects) {
+    try {
+      const found = await withUboqRlsContext(
+        { userId: actor.userId, sessionVersion, projectId: pid },
+        () => prisma.billing.findUnique({ where: { id: billingId }, select: { id: true, projectId: true } })
+      );
+      if (found) {
+        billingHeader = found;
+        break;
+      }
+    } catch {
+      /* continue */
+    }
+  }
+  if (!billingHeader) {
+    billingHeader = await prisma.billing.findUnique({
+      where: { id: billingId },
+      select: { id: true, projectId: true },
+    });
+  }
   if (!billingHeader) throw new Error('Billing not found');
 
   const rlsCtx = {
