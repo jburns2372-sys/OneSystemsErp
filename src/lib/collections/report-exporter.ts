@@ -56,11 +56,15 @@ export function buildCollectionReportTable(
 
   switch (reportKey) {
     case 'BILLING_COLLECTION_STATEMENT': {
-      const totGross = filteredBillings.reduce((s, b) => s + b.grossApprovedBilling, 0);
-      const totDed = filteredBillings.reduce((s, b) => s + b.totalDeductions, 0);
-      const totNet = filteredBillings.reduce((s, b) => s + b.netCollectibleAmount, 0);
-      const totCash = filteredBillings.reduce((s, b) => s + b.actualCashCollected, 0);
-      const totBal = filteredBillings.reduce((s, b) => s + b.outstandingRegularBalance, 0);
+      // Only include approved/settled non-cancelled billings in authoritative statement totals
+      const approvedRows = filteredBillings.filter((b) =>
+        ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'].includes(b.billingStatus)
+      );
+      const totGross = approvedRows.reduce((s, b) => s + b.grossApprovedBilling, 0);
+      const totDed = approvedRows.reduce((s, b) => s + b.totalDeductions, 0);
+      const totNet = approvedRows.reduce((s, b) => s + b.netCollectibleAmount, 0);
+      const totCash = approvedRows.reduce((s, b) => s + b.actualCashCollected, 0);
+      const totBal = approvedRows.reduce((s, b) => s + b.outstandingRegularBalance, 0);
       return {
         key: reportKey,
         title: 'Project Billing and Collection Statement',
@@ -77,7 +81,7 @@ export function buildCollectionReportTable(
           { label: 'Balance', align: 'right' },
           { label: 'Status' },
         ],
-        rows: filteredBillings.map((b) => [
+        rows: approvedRows.map((b) => [
           b.projectName,
           b.billingNumber,
           b.billingType,
@@ -91,7 +95,7 @@ export function buildCollectionReportTable(
         ]),
         totalsRow: [
           'TOTAL',
-          `${filteredBillings.length} billing(s)`,
+          `${approvedRows.length} billing(s)`,
           '',
           '',
           fmtPhp(totGross),
@@ -140,7 +144,15 @@ export function buildCollectionReportTable(
     }
 
     case 'AR_AGING': {
-      const openRows = filteredBillings.filter((b) => b.outstandingRegularBalance > 0.009);
+      // Exclude RETENTION_RELEASE so AR Aging reconciles 100% with overview.outstandingRegularReceivable; compute filtered totals dynamically
+      const openRows = filteredBillings.filter(
+        (b) => b.billingType !== 'RETENTION_RELEASE' && b.outstandingRegularBalance > 0.009
+      );
+      const fCur = openRows.filter((b) => b.agingBucket === 'CURRENT').reduce((s, b) => s + b.outstandingRegularBalance, 0);
+      const f1 = openRows.filter((b) => b.agingBucket === '1_30').reduce((s, b) => s + b.outstandingRegularBalance, 0);
+      const f31 = openRows.filter((b) => b.agingBucket === '31_60').reduce((s, b) => s + b.outstandingRegularBalance, 0);
+      const f61 = openRows.filter((b) => b.agingBucket === '61_90').reduce((s, b) => s + b.outstandingRegularBalance, 0);
+      const f90 = openRows.filter((b) => b.agingBucket === 'OVER_90').reduce((s, b) => s + b.outstandingRegularBalance, 0);
       return {
         key: reportKey,
         title: 'Accounts Receivable Aging Report',
@@ -172,11 +184,11 @@ export function buildCollectionReportTable(
           '',
           `${openRows.length} open`,
           '',
-          fmtPhp(workspace.aging.current),
-          fmtPhp(workspace.aging.days1to30),
-          fmtPhp(workspace.aging.days31to60),
-          fmtPhp(workspace.aging.days61to90),
-          fmtPhp(workspace.aging.over90),
+          fmtPhp(fCur),
+          fmtPhp(f1),
+          fmtPhp(f31),
+          fmtPhp(f61),
+          fmtPhp(f90),
         ],
         disclaimer: baseDisclaimer,
       };
@@ -406,12 +418,13 @@ export async function exportCollectionReportToXlsx(spec: CollectionReportTableSp
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
   });
 
+  const safeCell = (val: string) => (/^[=+\-@\t\r]/.test(val) ? `'${val}` : val);
   for (const row of spec.rows) {
-    ws.addRow([...row]);
+    ws.addRow(row.map(safeCell));
   }
 
   if (spec.totalsRow) {
-    const tot = ws.addRow([...spec.totalsRow]);
+    const tot = ws.addRow(spec.totalsRow.map(safeCell));
     tot.font = { bold: true };
     tot.eachCell((cell) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };

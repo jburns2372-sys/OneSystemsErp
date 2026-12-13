@@ -549,29 +549,28 @@ export function buildCollectionsComputation(params: {
       retentionReleaseApprovedCents += grossCents;
       retentionReleasedCollectedCents += postedCashCents;
     } else {
-      // Regular receivables exclude retention-release billings (tracked separately in retention receivable)
+      // Regular receivables, aging, and regular open counts exclude retention-release billings (tracked separately in retention receivable)
       outstandingRegularReceivableCents += outstandingCents;
-    }
+      if (outstandingCents > 0) {
+        openBillingsCount += 1;
+        const fMonth = expectedDateIso.slice(0, 7);
+        const fc = forecastByMonth.get(fMonth) ?? { expectedCents: 0, collectedCents: 0, count: 0 };
+        fc.expectedCents += outstandingCents;
+        fc.count += 1;
+        forecastByMonth.set(fMonth, fc);
 
-    if (outstandingCents > 0) {
-      openBillingsCount += 1;
-      const fMonth = expectedDateIso.slice(0, 7);
-      const fc = forecastByMonth.get(fMonth) ?? { expectedCents: 0, collectedCents: 0, count: 0 };
-      fc.expectedCents += outstandingCents;
-      fc.count += 1;
-      forecastByMonth.set(fMonth, fc);
+        if (daysPastDue > 0) {
+          overdueCents += outstandingCents;
+        } else {
+          expectedUpcomingCents += outstandingCents;
+        }
 
-      if (daysPastDue > 0) {
-        overdueCents += outstandingCents;
-      } else {
-        expectedUpcomingCents += outstandingCents;
+        if (agingBucket === 'CURRENT') agingCurrentCents += outstandingCents;
+        else if (agingBucket === '1_30') aging1to30Cents += outstandingCents;
+        else if (agingBucket === '31_60') aging31to60Cents += outstandingCents;
+        else if (agingBucket === '61_90') aging61to90Cents += outstandingCents;
+        else if (agingBucket === 'OVER_90') agingOver90Cents += outstandingCents;
       }
-
-      if (agingBucket === 'CURRENT') agingCurrentCents += outstandingCents;
-      else if (agingBucket === '1_30') aging1to30Cents += outstandingCents;
-      else if (agingBucket === '31_60') aging31to60Cents += outstandingCents;
-      else if (agingBucket === '61_90') aging61to90Cents += outstandingCents;
-      else if (agingBucket === 'OVER_90') agingOver90Cents += outstandingCents;
     }
 
     // Deductions are counted ONCE per approved billing — never multiplied by partial payments
@@ -609,14 +608,14 @@ export function buildCollectionsComputation(params: {
     vatWithheldCents += vatCents;
   }
 
-  // Fallback for legacy projects where mobilizationAdvanceAmount was set on Project without an advance billing yet
-  if (contractualAdvancesAuthorizedCents === 0) {
-    for (const p of params.projects) {
-      const legacyMobCents = toCents(p.mobilizationAdvanceAmount);
-      if (legacyMobCents > 0) {
-        contractualAdvancesAuthorizedCents += legacyMobCents;
-        advancesCollectedCents += legacyMobCents;
-      }
+  // Per-project fallback for legacy projects where mobilizationAdvanceAmount was set on Project without an advance billing yet
+  const projectsWithAdvanceBilling = new Set(advanceEntries.map((a) => a.projectId));
+  for (const p of params.projects) {
+    if (projectsWithAdvanceBilling.has(p.id)) continue;
+    const legacyMobCents = toCents(p.mobilizationAdvanceAmount);
+    if (legacyMobCents > 0) {
+      contractualAdvancesAuthorizedCents += legacyMobCents;
+      advancesCollectedCents += legacyMobCents;
     }
   }
 
@@ -679,12 +678,26 @@ export function buildCollectionsComputation(params: {
   const revisedContractCents = origContractCents + approvedVoCents;
   const remainingUnbilledCents = Math.max(0, revisedContractCents - approvedProgressBillingsCents);
 
-  // Update retention entry statuses if retention has been fully released & collected
+  // Update retention entry statuses per-project so multi-project company views never cross-contaminate release state
+  const retDedByProj = new Map<string, number>();
+  const retRelApprByProj = new Map<string, number>();
+  const retRelColByProj = new Map<string, number>();
+  for (const r of receivableRows) {
+    if (!['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'].includes(r.billingStatus)) continue;
+    retDedByProj.set(r.projectId, (retDedByProj.get(r.projectId) ?? 0) + toCents(r.retention));
+    if (isRetentionReleaseType(r.billingType)) {
+      retRelApprByProj.set(r.projectId, (retRelApprByProj.get(r.projectId) ?? 0) + toCents(r.grossApprovedBilling));
+      retRelColByProj.set(r.projectId, (retRelColByProj.get(r.projectId) ?? 0) + toCents(r.actualCashCollected));
+    }
+  }
   const finalRetentionEntries: RetentionRegisterEntry[] = retentionEntries.map((entry) => {
-    if (outstandingRetentionCents === 0 && retentionReleasedCollectedCents > 0) {
+    const pDed = retDedByProj.get(entry.projectId) ?? 0;
+    const pAppr = retRelApprByProj.get(entry.projectId) ?? 0;
+    const pCol = retRelColByProj.get(entry.projectId) ?? 0;
+    if (pDed > 0 && pCol >= pDed) {
       return { ...entry, retentionReleasedCollected: entry.retentionDeducted, status: 'RELEASED_COLLECTED' };
     }
-    if (retentionReleaseApprovedCents > 0 && retentionReleasedCollectedCents < retentionReleaseApprovedCents) {
+    if (pAppr > 0 && pCol < pAppr) {
       return { ...entry, status: 'RELEASE_APPROVED' };
     }
     return entry;

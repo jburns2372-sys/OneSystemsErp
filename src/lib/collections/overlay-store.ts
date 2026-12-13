@@ -49,21 +49,39 @@ export async function loadProjectCollectionsOverlay(
   const taxRulesById = new Map<string, CollectionTaxRuleConfig>();
   const idempotencyKeys = new Set<string>();
 
-  const rows = await db.auditLog.findMany({
-    where: {
-      moduleName: PROJECT_COLLECTIONS_AUDIT_MODULE,
-      transactionId: { startsWith: `${projectId}:` },
-    },
-    orderBy: { createdAt: 'asc' },
-    take: 2000,
-    select: {
-      id: true,
-      actionType: true,
-      transactionId: true,
-      newValue: true,
-      createdAt: true,
-    },
-  });
+  const pageSize = 1000;
+  let cursorId: string | undefined = undefined;
+  const rows: Array<{
+    id: string;
+    actionType: string;
+    transactionId: string | null;
+    newValue: string | null;
+    createdAt: Date;
+  }> = [];
+
+  // Bounded keyset pagination so overlay governance records are never silently truncated
+  for (let page = 0; page < 50; page++) {
+    const batch = await db.auditLog.findMany({
+      where: {
+        moduleName: PROJECT_COLLECTIONS_AUDIT_MODULE,
+        transactionId: { startsWith: `${projectId}:` },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      take: pageSize,
+      select: {
+        id: true,
+        actionType: true,
+        transactionId: true,
+        newValue: true,
+        createdAt: true,
+      },
+    });
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+    cursorId = batch[batch.length - 1]?.id;
+    if (!cursorId) break;
+  }
 
   for (const row of rows) {
     if (!row.newValue) continue;

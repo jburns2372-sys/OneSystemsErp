@@ -63,6 +63,8 @@ BEGIN
     v_role_allowed := v_role IN ('SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'FINANCE_OFFICER', 'ACCOUNTANT', 'TREASURY', 'PAYROLL_OFFICER');
   ELSIF p_scope = 'PETTY_CASH' THEN
     v_role_allowed := v_role IN ('SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS', 'FINANCE_OFFICER', 'ACCOUNTANT', 'SITE_ADMIN', 'SITE_ACCOUNTANT', 'PROJECT_MANAGER');
+  ELSIF p_scope = 'PETTY_CASH_COMPANY' THEN
+    v_role_allowed := v_role IN ('SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'FINANCE_OFFICER', 'FINANCE_MANAGER', 'FINANCE_DIRECTOR', 'ACCOUNTANT', 'TREASURY');
   ELSIF p_scope = 'WORKER_PROJECT' THEN
     v_role_allowed := v_role IN ('SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS', 'FINANCE_OFFICER', 'ACCOUNTANT', 'PAYROLL_OFFICER', 'HR_ADMIN', 'PROJECT_MANAGER', 'SITE_ADMIN', 'SITE_ACCOUNTANT');
   ELSIF p_scope = 'WORKER_COMPANY' THEN
@@ -111,11 +113,11 @@ CREATE POLICY rls_restrictive_petty_cash_scope ON public."PettyCashAccount"
         OR "custodianId" = NULLIF(BTRIM(COALESCE(current_setting('app.current_user_id', true), '')), '')
       )
     )
-    OR ("projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PETTY_CASH'))
+    OR ("projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PETTY_CASH_COMPANY'))
   )
   WITH CHECK (
     ("projectId" IS NOT NULL AND public.uboq_check_tenant_rls("projectId") AND public.uboq_actor_has_finance_payroll_access('PETTY_CASH'))
-    OR ("projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PETTY_CASH'))
+    OR ("projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PETTY_CASH_COMPANY'))
   );
 
 DROP POLICY IF EXISTS rls_permissive_petty_cash_app ON public."PettyCashAccount";
@@ -131,19 +133,37 @@ DROP POLICY IF EXISTS rls_restrictive_payment_batch_scope ON public."PaymentBatc
 CREATE POLICY rls_restrictive_payment_batch_scope ON public."PaymentBatch"
   AS RESTRICTIVE FOR ALL TO PUBLIC
   USING (
-    public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH')
-    AND (
+    (
       "payrollPeriodId" IS NULL
-      OR public.uboq_resolve_payroll_period_project("payrollPeriodId") IS NULL
-      OR public.uboq_check_tenant_rls(public.uboq_resolve_payroll_period_project("payrollPeriodId"))
+      AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH')
+    )
+    OR (
+      "payrollPeriodId" IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM public."PayrollPeriod" pp
+        WHERE pp.id = "payrollPeriodId"
+          AND (
+            (pp."projectId" IS NOT NULL AND public.uboq_check_tenant_rls(pp."projectId") AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pp."employerId"))
+            OR (pp."projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pp."employerId"))
+          )
+      )
     )
   )
   WITH CHECK (
-    public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH')
-    AND (
+    (
       "payrollPeriodId" IS NULL
-      OR public.uboq_resolve_payroll_period_project("payrollPeriodId") IS NULL
-      OR public.uboq_check_tenant_rls(public.uboq_resolve_payroll_period_project("payrollPeriodId"))
+      AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH')
+    )
+    OR (
+      "payrollPeriodId" IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM public."PayrollPeriod" pp
+        WHERE pp.id = "payrollPeriodId"
+          AND (
+            (pp."projectId" IS NOT NULL AND public.uboq_check_tenant_rls(pp."projectId") AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pp."employerId"))
+            OR (pp."projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pp."employerId"))
+          )
+      )
     )
   );
 

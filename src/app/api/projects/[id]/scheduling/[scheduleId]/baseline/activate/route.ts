@@ -27,10 +27,14 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
 
     const actor = await getSessionActor();
 
+    const opActor = await verifyOperationalSession();
+    if (!opActor) {
+      return NextResponse.json({ error: 'Unauthorized: Operational session required.' }, { status: 401 });
+    }
     const opSession = {
-      userId: actor.id,
+      userId: opActor.userId,
       email: actor.email || '',
-      sessionVersion: (await verifyOperationalSession())?.sessionVersion ?? 0,
+      sessionVersion: opActor.sessionVersion,
       accountActive: true,
       accountLocked: false,
       mustChangePassword: false,

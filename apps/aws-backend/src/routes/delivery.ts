@@ -579,20 +579,40 @@ router.post('/:id/reverse', async (req, res) => {
       .filter((x): x is string => Boolean(x));
 
     await withBackendLockedAccountsTx(prisma, govResourceIds, async ({ tx, txId, lockedAccounts }) => {
+      // Lock delivery header FOR UPDATE and re-verify status inside transaction to prevent concurrent double-reversal
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM public."Delivery" WHERE id = ${delivery.id} FOR UPDATE`;
+      }
+      const lockedDelivery = await tx.delivery.findUnique({
+        where: { id: delivery.id },
+        include: { payable: true },
+      });
+      if (!lockedDelivery || lockedDelivery.status !== 'APPROVED') {
+        throw new Error('UBOQ_DELIVERY_ALREADY_REVERSED_OR_NOT_APPROVED');
+      }
+      if (lockedDelivery.payable && Number(lockedDelivery.payable.paidAmount || 0) > 0) {
+        throw new Error('UBOQ_DELIVERY_PAYMENT_EXISTS');
+      }
+
       for (const item of delivery.items) {
         if (!item.canonicalResourceId) {
-          // Non-governed material line reversal: decrement deliveredApprovedQty & restore inventory balance
+          // Non-governed material line reversal: decrement deliveredApprovedQty & ConsolidatedBOQItem deliveredQty/actualCost
+          const unitCost = Number(item.poItem?.unitCost ?? item.consolidatedBoqItem?.unitCost ?? 0);
+          const actualLineCost = Number((item.quantity * unitCost).toFixed(2));
           if (item.poItemId) {
             await tx.purchaseOrderItem.update({
               where: { id: item.poItemId },
               data: { deliveredApprovedQty: { decrement: item.quantity } },
             });
           }
-          if (item.inventoryItemId) {
-            await tx.inventoryItem.update({
-              where: { id: item.inventoryItemId },
-              data: { currentStock: { decrement: item.quantity } },
-            }).catch(() => {});
+          if (item.consolidatedBoqItemId) {
+            await tx.consolidatedBOQItem.update({
+              where: { id: item.consolidatedBoqItemId },
+              data: {
+                deliveredQty: { decrement: item.quantity },
+                actualCost: { decrement: actualLineCost },
+              },
+            });
           }
           continue;
         }
@@ -630,7 +650,7 @@ router.post('/:id/reverse', async (req, res) => {
       }
 
       await tx.delivery.update({
-        where: { id: delivery.id },
+        where: { id: delivery.id, status: 'APPROVED' },
         data: { status: 'REVERSED' },
       });
 
@@ -652,22 +672,38 @@ router.post('/:id/reverse', async (req, res) => {
         });
       }
 
-      // Void/offset ProjectCostLedger entries linked to this reversed delivery so profitability reports stay reconciled
+      // Offset ProjectCostLedger entries linked to this reversed delivery using exact schema fields
       const existingLedgerRows = await tx.projectCostLedger.findMany({
-        where: { sourceModule: 'DELIVERY', referenceId: delivery.id },
+        where: {
+          referenceDocumentType: 'DELIVERY_RECEIPT',
+          referenceDocumentNo: delivery.receiptNumber,
+          ...(delivery.po?.mr?.projectId ? { projectId: delivery.po.mr.projectId } : {}),
+        },
       });
       for (const lrow of existingLedgerRows) {
-        if (Number(lrow.amount || 0) > 0) {
+        if (Number(lrow.netAmount || 0) > 0) {
           await tx.projectCostLedger.create({
             data: {
               projectId: lrow.projectId,
+              consolidatedBoqItemId: lrow.consolidatedBoqItemId,
+              awardedBoqItemId: lrow.awardedBoqItemId,
+              poItemId: lrow.poItemId,
+              canonicalResourceId: lrow.canonicalResourceId,
+              resourceUnit: lrow.resourceUnit,
+              costDate: new Date(),
               costCategory: lrow.costCategory,
-              sourceModule: 'DELIVERY_REVERSAL',
-              referenceId: delivery.id,
-              description: `Reversal of ${lrow.description || delivery.receiptNumber}`,
-              amount: -Math.abs(Number(lrow.amount)),
-              transactionDate: new Date(),
-              boqItemId: lrow.boqItemId,
+              costType: lrow.costType,
+              directIndirect: lrow.directIndirect,
+              supplierName: lrow.supplierName,
+              referenceDocumentType: 'DELIVERY_REVERSAL',
+              referenceDocumentNo: delivery.receiptNumber,
+              quantity: -Math.abs(Number(lrow.quantity || 0)),
+              unitCost: lrow.unitCost,
+              grossAmount: -Math.abs(Number(lrow.grossAmount || 0)),
+              netAmount: -Math.abs(Number(lrow.netAmount || 0)),
+              paymentStatus: 'REVERSED',
+              approvalStatus: 'APPROVED',
+              approvedById: user.id,
             },
           });
         }

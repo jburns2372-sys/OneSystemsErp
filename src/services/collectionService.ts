@@ -192,7 +192,44 @@ async function resolveAuthorizedProjectIds(
   };
 }
 
+const COLLECTION_VIEW_ROLES = new Set([
+  ...COLLECTION_POSTING_ROLES,
+  ...COLLECTION_VERIFIER_ROLES,
+  ...BILLING_MANAGEMENT_ROLES,
+  'EXECUTIVE',
+  'DIRECTORS',
+  'ADMINISTRATOR',
+  'ADMIN',
+  'QS_ENGINEER',
+  'QUANTITY_SURVEYOR',
+  'COST_ENGINEER',
+  'PROJECT_ENGINEER',
+]);
+
+async function assertCollectionViewAuthority(actor: CollectionActorContext): Promise<void> {
+  if (!actor?.userId) {
+    throw new Error('UNAUTHORIZED: Active user session is required.');
+  }
+  const roleUpper = actor.role.toUpperCase();
+  if (COLLECTION_VIEW_ROLES.has(roleUpper)) return;
+  if (typeof prisma.rolePermission?.findFirst === 'function') {
+    const grant = await prisma.rolePermission.findFirst({
+      where: {
+        moduleName: { in: ['FINANCE', 'COLLECTIONS', 'BILLING', 'REPORTS'] },
+        canView: true,
+        role: { roleCode: actor.role, isActive: true },
+      },
+      select: { id: true },
+    });
+    if (grant) return;
+  }
+  throw new Error('FORBIDDEN: Your role does not have authorization to view or export Project Collections financial records.');
+}
+
 function isPostedPaymentStatus(status: string | null | undefined, meta?: CollectionPaymentMeta): boolean {
+  // Authoritative DB paymentStatus terminal/reversal states ALWAYS take precedence over overlay metadata
+  const u = String(status || '').trim().toUpperCase();
+  if (['REVERSED', 'VOID', 'CANCELLED', 'BOUNCED'].includes(u)) return false;
   if (meta) {
     if (meta.approvalStatus === 'REVERSED' || meta.clearanceStatus === 'BOUNCED' || meta.clearanceStatus === 'CANCELLED') {
       return false;
@@ -200,7 +237,6 @@ function isPostedPaymentStatus(status: string | null | undefined, meta?: Collect
     if (meta.approvalStatus === 'DRAFT' || meta.approvalStatus === 'FOR_VERIFICATION') return false;
     if (meta.approvalStatus === 'POSTED') return true;
   }
-  const u = String(status || '').trim().toUpperCase();
   return u === 'PAID' || u === 'POSTED' || u === 'VERIFIED';
 }
 
@@ -211,9 +247,7 @@ export async function loadCollectionsWorkspace(
     readonly scope?: 'PROJECT' | 'COMPANY';
   }
 ): Promise<CollectionsWorkspacePayload> {
-  if (!actor?.userId) {
-    throw new Error('UNAUTHORIZED: Active user session is required.');
-  }
+  await assertCollectionViewAuthority(actor);
 
   const sessionVersion = actor.sessionVersion ?? 0;
   const { projectIds, resolvedScope, selectedProjectId } = await resolveAuthorizedProjectIds(
@@ -713,11 +747,6 @@ export async function recordMultiBillingCollection(
       projectId,
     });
 
-    const overlayBefore = await loadProjectCollectionsOverlay(prisma, projectId);
-    if (cleanIdempotency && overlayBefore.idempotencyKeys.has(cleanIdempotency.toLowerCase())) {
-      throw new Error(`DUPLICATE_SUBMISSION: Collection with idempotency key "${cleanIdempotency}" was already recorded.`);
-    }
-
     // Compute remaining unrecouped advance BEFORE transaction if any allocation updates deductions
     const needsAdvanceCheck = input.allocations.some((a) => toCents(a.updateDeductionsOnce?.advanceRecoupment) > 0);
     const workspaceBefore = needsAdvanceCheck
@@ -731,12 +760,17 @@ export async function recordMultiBillingCollection(
       async (tx) => {
         await applyProjectRlsSessionVars(tx, rlsCtx);
 
-        // Lock project & all target billings deterministically to prevent concurrent double collection
+        // Lock all target billings deterministically FIRST, then read authoritative overlay + idempotency inside transaction
         const sortedIds = [...uniqueBillingIds].sort();
         for (const bid of sortedIds) {
           if (typeof tx.$queryRaw === 'function') {
             await tx.$queryRaw`SELECT id FROM public."Billing" WHERE id = ${bid} FOR UPDATE`;
           }
+        }
+
+        const overlayBefore = await loadProjectCollectionsOverlay(tx, projectId);
+        if (cleanIdempotency && overlayBefore.idempotencyKeys.has(cleanIdempotency.toLowerCase())) {
+          throw new Error(`DUPLICATE_SUBMISSION: Collection with idempotency key "${cleanIdempotency}" was already recorded.`);
         }
 
         const loadedBillings = await tx.billing.findMany({
@@ -1017,26 +1051,41 @@ export async function verifyAndPostCollection(
       userRole: actor.role,
       projectId,
     });
-    const overlay = await loadProjectCollectionsOverlay(prisma, projectId);
-
     return await prisma.$transaction(async (tx) => {
       await applyProjectRlsSessionVars(tx, rlsCtx);
-      const payment = await tx.payment.findUnique({
+      // Locate billingId first, acquire FOR UPDATE lock BEFORE reading authoritative payment/billing/overlay state (prevents TOCTOU!)
+      const paymentHeader = await tx.payment.findUnique({
         where: { id: paymentId },
-        include: {
-          billing: { include: { deductions: true, payments: true } },
-          uboqReceiptAllocation: { include: { receipt: true } },
-        },
+        select: { id: true, billingId: true, billing: { select: { projectId: true } } },
       });
+      if (!paymentHeader || paymentHeader.billing.projectId !== projectId) {
+        throw new Error('Payment not found for authorized project.');
+      }
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM public."Billing" WHERE id = ${paymentHeader.billingId} FOR UPDATE`;
+      }
+
+      const [payment, overlay] = await Promise.all([
+        tx.payment.findUnique({
+          where: { id: paymentId },
+          include: {
+            billing: { include: { deductions: true, payments: true } },
+            uboqReceiptAllocation: { include: { receipt: true } },
+          },
+        }),
+        loadProjectCollectionsOverlay(tx, projectId),
+      ]);
       if (!payment || payment.billing.projectId !== projectId) {
         throw new Error('Payment not found for authorized project.');
       }
 
-      if (typeof tx.$queryRaw === 'function') {
-        await tx.$queryRaw`SELECT id FROM public."Billing" WHERE id = ${payment.billingId} FOR UPDATE`;
-      }
-
       const prevMeta = overlay.paymentMetaByPaymentId.get(paymentId);
+      // Maker-checker SoD: ordinary preparers cannot self-verify their own FOR_VERIFICATION entry
+      const roleUpper = actor.role.toUpperCase();
+      const canSingleActorOverride = ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'FINANCE_DIRECTOR', 'FINANCE_MANAGER'].includes(roleUpper);
+      if (!canSingleActorOverride && prevMeta?.recordedById && prevMeta.recordedById === actor.userId) {
+        throw new Error('FORBIDDEN_SOD: Maker-checker violation — preparer cannot self-verify their own collection.');
+      }
       if (isPostedPaymentStatus(payment.paymentStatus, prevMeta)) {
         throw new Error('ALREADY_POSTED: This collection has already been verified and posted.');
       }
@@ -1173,26 +1222,41 @@ export async function reverseOrBounceCollection(
       userRole: actor.role,
       projectId,
     });
-    const overlay = await loadProjectCollectionsOverlay(prisma, projectId);
-
     return await prisma.$transaction(async (tx) => {
       await applyProjectRlsSessionVars(tx, rlsCtx);
-      const payment = await tx.payment.findUnique({
+      const paymentHeader = await tx.payment.findUnique({
         where: { id: paymentId },
-        include: {
-          billing: { include: { deductions: true, payments: true } },
-          uboqReceiptAllocation: { include: { receipt: true } },
-        },
+        select: { id: true, billingId: true, billing: { select: { projectId: true } } },
       });
+      if (!paymentHeader || paymentHeader.billing.projectId !== projectId) {
+        throw new Error('Payment not found for authorized project.');
+      }
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM public."Billing" WHERE id = ${paymentHeader.billingId} FOR UPDATE`;
+      }
+
+      const [payment, overlay] = await Promise.all([
+        tx.payment.findUnique({
+          where: { id: paymentId },
+          include: {
+            billing: { include: { deductions: true, payments: true } },
+            uboqReceiptAllocation: { include: { receipt: true } },
+          },
+        }),
+        loadProjectCollectionsOverlay(tx, projectId),
+      ]);
       if (!payment || payment.billing.projectId !== projectId) {
         throw new Error('Payment not found for authorized project.');
       }
 
-      if (typeof tx.$queryRaw === 'function') {
-        await tx.$queryRaw`SELECT id FROM public."Billing" WHERE id = ${payment.billingId} FOR UPDATE`;
+      const prevMeta = overlay.paymentMetaByPaymentId.get(paymentId);
+      if (
+        prevMeta?.approvalStatus === 'REVERSED' ||
+        ['REVERSED', 'BOUNCED', 'VOID', 'CANCELLED'].includes(String(payment.paymentStatus || '').toUpperCase())
+      ) {
+        throw new Error('ALREADY_REVERSED: This payment has already been reversed or marked bounced.');
       }
 
-      const prevMeta = overlay.paymentMetaByPaymentId.get(paymentId);
       const newDbStatus = input.mode === 'BOUNCED' ? 'BOUNCED' : 'REVERSED';
       await tx.payment.update({
         where: { id: paymentId },
@@ -1201,6 +1265,18 @@ export async function reverseOrBounceCollection(
           remarks: `${payment.remarks ? `${payment.remarks} | ` : ''}[${newDbStatus} by ${actor.userId}]: ${reason}`,
         },
       });
+
+      // If linked UboqClientReceipt is still DRAFT, transition it to governed VOID
+      if (
+        payment.uboqReceiptAllocation?.receiptId &&
+        payment.uboqReceiptAllocation.receipt?.status === 'DRAFT' &&
+        DB_RECEIPT_TRIGGER_ROLES.has(actor.role.toUpperCase())
+      ) {
+        await tx.uboqClientReceipt.update({
+          where: { id: payment.uboqReceiptAllocation.receiptId },
+          data: { status: 'VOID', remarks: `Voided on payment ${newDbStatus}: ${reason}` },
+        });
+      }
 
       // Recalculate billing status strictly from remaining posted payments
       const billing = payment.billing;
@@ -1339,115 +1415,134 @@ export async function recordOrUpdateBir2307Certificate(
       projectId,
     });
 
-    // Verify every linked billing belongs to this project
-    const validBillings = await prisma.billing.findMany({
-      where: { id: { in: uniqueBillingIds }, projectId },
-      include: { deductions: true },
-    });
-    if (validBillings.length !== uniqueBillingIds.length) {
-      throw new Error('FORBIDDEN_OR_NOT_FOUND: One or more linked billings do not belong to this project.');
-    }
+    // Atomic advisory-locked transaction for BIR Form 2307 uniqueness & credit reconciliation
+    return await prisma.$transaction(async (tx) => {
+      await applyProjectRlsSessionVars(tx, rlsCtx);
+      if (typeof tx.$executeRaw === 'function') {
+        const lockKey = `bir2307:${projectId}`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+      }
 
-    const overlay = await loadProjectCollectionsOverlay(prisma, projectId);
-    const existing = input.id ? overlay.certificatesById.get(input.id) : undefined;
-
-    // Duplicate certificate reference check (prevents duplicate certificate recording!)
-    for (const c of overlay.certificatesById.values()) {
-      if (existing && c.id === existing.id) continue;
-      if (c.certificateRef.trim().toLowerCase() === certRef.toLowerCase()) {
+      // Verify every linked billing belongs to this project AND is approved/settled (blocks DRAFT/REJECTED/CANCELLED)
+      const validBillings = await tx.billing.findMany({
+        where: { id: { in: uniqueBillingIds }, projectId },
+        include: { deductions: true },
+      });
+      if (validBillings.length !== uniqueBillingIds.length) {
+        throw new Error('FORBIDDEN_OR_NOT_FOUND: One or more linked billings do not belong to this project.');
+      }
+      const unapprovedLinked = validBillings.find(
+        (b) => !['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'].includes(String(b.status || '').toUpperCase())
+      );
+      if (unapprovedLinked) {
         throw new Error(
-          `DUPLICATE_BIR_2307_CERTIFICATE: Certificate reference "${certRef}" is already registered for this project.`
+          `INVALID_BILLING_STATUS: Cannot link BIR Form 2307 to unapproved/cancelled billing ${unapprovedLinked.billingNumber} (${unapprovedLinked.status}).`
         );
       }
-    }
 
-    // Duplicate tax-credit recognition check across linked billings
-    if (['VERIFIED', 'UTILIZED'].includes(input.verificationStatus)) {
-      const totalWithheldAcrossLinkedBillingsCents = validBillings.reduce(
-        (sum, b) => sum + toCents(b.deductions[0]?.withholdingTax ?? 0) + toCents(b.deductions[0]?.vat ?? 0),
-        0
-      );
-      let existingVerifiedCreditOnSameBillingsCents = 0;
+      const overlay = await loadProjectCollectionsOverlay(tx, projectId);
+      const existing = input.id ? overlay.certificatesById.get(input.id) : undefined;
+
+      // Duplicate certificate reference check (serialized under advisory lock!)
       for (const c of overlay.certificatesById.values()) {
         if (existing && c.id === existing.id) continue;
-        if (!['VERIFIED', 'UTILIZED'].includes(c.verificationStatus)) continue;
-        const overlaps = c.billingIds.some((bid) => uniqueBillingIds.includes(bid));
-        if (overlaps) {
-          existingVerifiedCreditOnSameBillingsCents += toCents(c.totalTaxWithheld);
+        if (c.certificateRef.trim().toLowerCase() === certRef.toLowerCase()) {
+          throw new Error(
+            `DUPLICATE_BIR_2307_CERTIFICATE: Certificate reference "${certRef}" is already registered for this project.`
+          );
         }
       }
-      if (
-        totalWithheldAcrossLinkedBillingsCents > 0 &&
-        existingVerifiedCreditOnSameBillingsCents + totalWithheldCents > totalWithheldAcrossLinkedBillingsCents
-      ) {
-        throw new Error(
-          `DUPLICATE_TAX_CREDIT_BLOCKED: Total verified BIR 2307 credits (${fromCents(existingVerifiedCreditOnSameBillingsCents + totalWithheldCents).toFixed(2)}) would exceed total tax withheld on the linked billing(s) (${fromCents(totalWithheldAcrossLinkedBillingsCents).toFixed(2)}).`
+
+      // Duplicate & zero-withholding tax-credit guard across linked billings
+      if (['VERIFIED', 'UTILIZED'].includes(input.verificationStatus)) {
+        const totalWithheldAcrossLinkedBillingsCents = validBillings.reduce(
+          (sum, b) => sum + toCents(b.deductions[0]?.withholdingTax ?? 0) + toCents(b.deductions[0]?.vat ?? 0),
+          0
         );
+        if (totalWithheldAcrossLinkedBillingsCents <= 0) {
+          throw new Error(
+            'INVALID_TAX_CREDIT: Cannot verify BIR Form 2307 tax credits against billing(s) with zero recorded withholding taxes.'
+          );
+        }
+        let existingVerifiedCreditOnSameBillingsCents = 0;
+        for (const c of overlay.certificatesById.values()) {
+          if (existing && c.id === existing.id) continue;
+          if (!['VERIFIED', 'UTILIZED'].includes(c.verificationStatus)) continue;
+          const overlaps = c.billingIds.some((bid) => uniqueBillingIds.includes(bid));
+          if (overlaps) {
+            existingVerifiedCreditOnSameBillingsCents += toCents(c.totalTaxWithheld);
+          }
+        }
+        if (existingVerifiedCreditOnSameBillingsCents + totalWithheldCents > totalWithheldAcrossLinkedBillingsCents) {
+          throw new Error(
+            `DUPLICATE_TAX_CREDIT_BLOCKED: Total verified BIR 2307 credits (${fromCents(existingVerifiedCreditOnSameBillingsCents + totalWithheldCents).toFixed(2)}) would exceed total tax withheld on the linked billing(s) (${fromCents(totalWithheldAcrossLinkedBillingsCents).toFixed(2)}).`
+          );
+        }
       }
-    }
 
-    const nowIso = new Date().toISOString();
-    const amendmentHistory: Bir2307AmendmentEntry[] = existing ? [...existing.amendmentHistory] : [];
-    if (existing) {
-      amendmentHistory.push({
-        amendedAt: nowIso,
-        amendedById: actor.userId,
-        previousStatus: existing.verificationStatus,
-        newStatus: input.verificationStatus,
-        previousTotalTaxWithheld: existing.totalTaxWithheld,
-        newTotalTaxWithheld: fromCents(totalWithheldCents),
-        reason: input.amendmentReason?.trim() || `Status updated to ${input.verificationStatus}`,
+      const nowIso = new Date().toISOString();
+      const amendmentHistory: Bir2307AmendmentEntry[] = existing ? [...existing.amendmentHistory] : [];
+      if (existing) {
+        amendmentHistory.push({
+          amendedAt: nowIso,
+          amendedById: actor.userId,
+          previousStatus: existing.verificationStatus,
+          newStatus: input.verificationStatus,
+          previousTotalTaxWithheld: existing.totalTaxWithheld,
+          newTotalTaxWithheld: fromCents(totalWithheldCents),
+          reason: input.amendmentReason?.trim() || `Status updated to ${input.verificationStatus}`,
+        });
+      }
+
+      const certId = existing?.id || `bir2307-${crypto.randomBytes(6).toString('hex')}`;
+      const record: Bir2307CertificateRecord = {
+        id: certId,
+        projectId,
+        contractRef: input.contractRef?.trim() || existing?.contractRef || null,
+        withholdingAgent: input.withholdingAgent.trim(),
+        payorTin: input.payorTin.trim(),
+        payeeTin: input.payeeTin.trim(),
+        billingIds: uniqueBillingIds,
+        paymentIds: [...new Set((input.paymentIds ?? existing?.paymentIds ?? []).filter(Boolean))],
+        receiptIds: [...new Set((input.receiptIds ?? existing?.receiptIds ?? []).filter(Boolean))],
+        taxableMonthOrQuarter: String(input.taxableMonthOrQuarter || '').trim() || 'Q4',
+        taxableYear: Number(input.taxableYear || new Date().getUTCFullYear()),
+        lines: normalizedLines,
+        ewtAmount: fromCents(ewtCents),
+        vatWithheldAmount: fromCents(vatCents),
+        otherWithheldAmount: fromCents(otherCents),
+        totalTaxWithheld: fromCents(totalWithheldCents),
+        certificateRef: certRef,
+        issueDate: input.issueDate?.trim() || existing?.issueDate || null,
+        receiptDate: input.receiptDate?.trim() || existing?.receiptDate || nowIso.slice(0, 10),
+        uploadedDocumentName: input.uploadedDocumentName?.trim() || existing?.uploadedDocumentName || null,
+        uploadedDocumentRef: input.uploadedDocumentRef?.trim() || existing?.uploadedDocumentRef || null,
+        verificationStatus: input.verificationStatus,
+        utilizedAmount: fromCents(utilizedCents),
+        remainingCredit: fromCents(totalWithheldCents - utilizedCents),
+        remarks: input.remarks?.trim() || null,
+        amendmentHistory,
+        createdById: existing?.createdById ?? actor.userId,
+        createdAt: existing?.createdAt ?? nowIso,
+        verifiedById: ['VERIFIED', 'UTILIZED'].includes(input.verificationStatus)
+          ? actor.userId
+          : (existing?.verifiedById ?? null),
+        verifiedAt: ['VERIFIED', 'UTILIZED'].includes(input.verificationStatus)
+          ? nowIso
+          : (existing?.verifiedAt ?? null),
+      };
+
+      await appendProjectCollectionOverlay(tx, {
+        userId: actor.userId,
+        projectId,
+        action: 'BIR_2307_UPSERT',
+        recordKey: certId,
+        payload: record as unknown as Record<string, unknown>,
+        previousPayload: existing as unknown as Record<string, unknown> | undefined,
       });
-    }
 
-    const certId = existing?.id || `bir2307-${crypto.randomBytes(6).toString('hex')}`;
-    const record: Bir2307CertificateRecord = {
-      id: certId,
-      projectId,
-      contractRef: input.contractRef?.trim() || existing?.contractRef || null,
-      withholdingAgent: input.withholdingAgent.trim(),
-      payorTin: input.payorTin.trim(),
-      payeeTin: input.payeeTin.trim(),
-      billingIds: uniqueBillingIds,
-      paymentIds: [...new Set((input.paymentIds ?? existing?.paymentIds ?? []).filter(Boolean))],
-      receiptIds: [...new Set((input.receiptIds ?? existing?.receiptIds ?? []).filter(Boolean))],
-      taxableMonthOrQuarter: String(input.taxableMonthOrQuarter || '').trim() || 'Q4',
-      taxableYear: Number(input.taxableYear || new Date().getUTCFullYear()),
-      lines: normalizedLines,
-      ewtAmount: fromCents(ewtCents),
-      vatWithheldAmount: fromCents(vatCents),
-      otherWithheldAmount: fromCents(otherCents),
-      totalTaxWithheld: fromCents(totalWithheldCents),
-      certificateRef: certRef,
-      issueDate: input.issueDate?.trim() || existing?.issueDate || null,
-      receiptDate: input.receiptDate?.trim() || existing?.receiptDate || nowIso.slice(0, 10),
-      uploadedDocumentName: input.uploadedDocumentName?.trim() || existing?.uploadedDocumentName || null,
-      uploadedDocumentRef: input.uploadedDocumentRef?.trim() || existing?.uploadedDocumentRef || null,
-      verificationStatus: input.verificationStatus,
-      utilizedAmount: fromCents(utilizedCents),
-      remainingCredit: fromCents(totalWithheldCents - utilizedCents),
-      remarks: input.remarks?.trim() || null,
-      amendmentHistory,
-      createdById: existing?.createdById ?? actor.userId,
-      createdAt: existing?.createdAt ?? nowIso,
-      verifiedById: ['VERIFIED', 'UTILIZED'].includes(input.verificationStatus)
-        ? actor.userId
-        : (existing?.verifiedById ?? null),
-      verifiedAt: ['VERIFIED', 'UTILIZED'].includes(input.verificationStatus)
-        ? nowIso
-        : (existing?.verifiedAt ?? null),
-    };
-
-    await appendProjectCollectionOverlay(prisma, {
-      userId: actor.userId,
-      projectId,
-      action: 'BIR_2307_UPSERT',
-      recordKey: certId,
-      payload: record as unknown as Record<string, unknown>,
-      previousPayload: existing as unknown as Record<string, unknown> | undefined,
+      return record;
     });
-
-    return record;
   });
 }
 

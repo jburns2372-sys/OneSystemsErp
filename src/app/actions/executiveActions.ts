@@ -267,15 +267,15 @@ export async function getCompanyOverview(projectId?: string) {
 
       // Billings & Collections (reconciled with authoritative net collectible & posted cash; excludes advances/retention releases from revenue)
       p.billings.forEach(b => {
-        const bType = String(b.billingType || 'PROGRESS').trim().toUpperCase();
-        const isRevenueBilling = !['DOWNPAYMENT', 'MOBILIZATION_ADVANCE', 'RETENTION_RELEASE'].includes(bType);
+        const bType = String(b.billingType || 'PROGRESS').trim().toUpperCase().replace(/[\s-]+/g, '_');
+        const isRevenueBilling = !['DOWNPAYMENT', 'DOWN_PAYMENT', 'MOBILIZATION_ADVANCE', 'MOBILIZATION', 'ADVANCE_PAYMENT', 'RETENTION_RELEASE', 'RETENTION'].includes(bType);
         if (isRevenueBilling) {
           totalBilledAmount += Number(b.currentBillingAmount || 0);
         }
         const netCollectible = Number(b.deductions?.[0]?.netAmountDue ?? b.currentBillingAmount ?? 0);
         const collected = b.payments.reduce((sum, pmt) => {
           const st = String(pmt.paymentStatus || '').toUpperCase();
-          if (['REVERSED', 'VOID', 'CANCELLED', 'BOUNCED', 'DRAFT', 'FOR_VERIFICATION'].includes(st)) return sum;
+          if (['REVERSED', 'VOID', 'CANCELLED', 'BOUNCED', 'DRAFT', 'FOR_VERIFICATION', 'PENDING'].includes(st)) return sum;
           return sum + Number(pmt.amountPaid || 0);
         }, 0);
         totalCollectedAmount += collected;
@@ -328,9 +328,9 @@ export async function getCompanyOverview(projectId?: string) {
       totalProjectExpensesToDate: totalSubcontractPayables + totalJobOrderPayables + totalSupplierPayables,
       totalCriticalRisks,
       
-      // Derived Metrics
-      overallProgressPercentage: totalContractAmount > 0 ? (totalBilledAmount / totalContractAmount) * 100 : 0,
-      costToDateRatio: totalContractAmount > 0 ? (totalActualCost / totalContractAmount) * 100 : 0
+      // Derived Metrics (uses revisedContractAmount consistently with Project Collections & Portfolio)
+      overallProgressPercentage: (totalContractAmount + totalApprovedVOs) > 0 ? (totalBilledAmount / (totalContractAmount + totalApprovedVOs)) * 100 : 0,
+      costToDateRatio: (totalContractAmount + totalApprovedVOs) > 0 ? (totalActualCost / (totalContractAmount + totalApprovedVOs)) * 100 : 0
     };
 
     return result;
@@ -404,7 +404,13 @@ export async function getProjectPortfolio() {
     const result = projects.map(p => {
       const totalVOs = p.variationOrders.reduce((sum, vo) => sum + (vo.netVariationAmount || 0), 0);
       const revisedAmount = p.contractAmount + totalVOs;
-      const totalBilled = p.billings.reduce((sum, b) => sum + b.currentBillingAmount, 0);
+      const totalBilled = p.billings.reduce((sum, b) => {
+        const bType = String((b as any).billingType || 'PROGRESS').trim().toUpperCase().replace(/[\s-]+/g, '_');
+        if (['DOWNPAYMENT', 'DOWN_PAYMENT', 'MOBILIZATION_ADVANCE', 'MOBILIZATION', 'ADVANCE_PAYMENT', 'RETENTION_RELEASE', 'RETENTION'].includes(bType)) {
+          return sum;
+        }
+        return sum + Number(b.currentBillingAmount || 0);
+      }, 0);
       const progress = revisedAmount > 0 ? (totalBilled / revisedAmount) * 100 : 0;
       const consolidatedCost = p.consolidatedBoqItems.reduce((sum, i) => sum + (i.totalCost || 0), 0);
       
