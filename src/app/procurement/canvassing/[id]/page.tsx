@@ -21,6 +21,7 @@ export default async function CanvassDetailsPage({ params }: { params: Promise<{
       return prisma.canvassForm.findFirst({
     where: { id, projectId, mr:{projectId} },
     include: {
+      purchaseOrders: {where:{mr:{projectId}},select:{id:true,poNumber:true}},
       mr: true,
       project: true,
       items: {
@@ -67,7 +68,10 @@ export default async function CanvassDetailsPage({ params }: { params: Promise<{
         </div>
       </div>
 
-      <CanvassClientTabs canvass={canvass as any} suppliers={suppliers} />
+      {(permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canView) && canvass.purchaseOrders.map(order =>
+        <p key={order.id}><Link href={`/procurement/purchase-orders/${order.id}`}>Open purchase order {order.poNumber} →</Link></p>
+      )}
+      <CanvassClientTabs canvass={{...canvass,purchaseOrders:undefined} as any} suppliers={suppliers} />
     </div>
   );
 }
