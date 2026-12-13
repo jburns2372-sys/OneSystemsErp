@@ -1042,7 +1042,10 @@ async function changeBaselineLock(projectId: string, kind: 'materials'|'benchmar
                     const sources=links.filter(l=>l.consolidatedBoqItemId===g.id).map(l=>byId.get(l.procurementBenchmarkItemId || ''));
                     return !sources.length || sources.some(r=>!r) ||
                       new Set(sources.map(r=>JSON.stringify([r?.category,r?.description,r?.unit,r?.itemCode]))).size>1 ||
-                      Math.round(sources.reduce((sum,r)=>sum+(r?.totalCost || 0),0)*100)!==Math.round(g.totalCost*100);
+                      // Preserve the workbook's fractional cent precision. Addition order can
+                      // shift a half-cent across a rounding boundary. Compare the delta first.
+                      Math.abs(sources.reduce((sum,r)=>sum+(r?.totalCost || 0),0)-g.totalCost)>0.000001 ||
+                      Math.abs(sources.reduce((sum,r)=>sum+(r?.quantity || 0),0)-g.quantity)>0.000001;
                   })) throw new Error('BASELINE_MISMATCH');
             }
             const result = await tx.project.updateMany({
