@@ -900,6 +900,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
             if (!target) {
               throw new MasterReportRouteError('LAYOUT_NOT_FOUND', 404);
             }
+            if (target.sharingScope === 'PRIVATE') {
+              throw new MasterReportRouteError('PRIVATE_TEMPLATE_APPROVAL_NOT_ALLOWED', 400);
+            }
             if (target.sharingScope === 'COMPANY_SHARED' && !shareAuth.canManageCompanyTemplates) {
               throw new MasterReportRouteError('COMPANY_TEMPLATE_APPROVAL_FORBIDDEN', 403);
             }

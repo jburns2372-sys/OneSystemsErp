@@ -2,7 +2,7 @@ import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { activateScheduleBaseline, AuthorizationError } from '@/lib/services/schedule-workflow.service';
 import { getSessionActor } from '@/lib/scheduling/authUtils';
-import { verifyApiSession } from '@/lib/dal/auth';
+import { verifyApiSession, verifyOperationalSession } from '@/lib/dal/auth';
 import { checkUserAccess } from '@/lib/accessControl';
 
 async function _rls_POST(req: Request, { params }: { params: Promise<{ id: string, scheduleId: string }> }) {
@@ -30,7 +30,7 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     const opSession = {
       userId: actor.id,
       email: actor.email || '',
-      sessionVersion: 1, // Future integration with real session version
+      sessionVersion: (await verifyOperationalSession())?.sessionVersion ?? 0,
       accountActive: true,
       accountLocked: false,
       mustChangePassword: false,

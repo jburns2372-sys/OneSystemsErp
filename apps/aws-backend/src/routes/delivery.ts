@@ -580,7 +580,22 @@ router.post('/:id/reverse', async (req, res) => {
 
     await withBackendLockedAccountsTx(prisma, govResourceIds, async ({ tx, txId, lockedAccounts }) => {
       for (const item of delivery.items) {
-        if (!item.canonicalResourceId) continue;
+        if (!item.canonicalResourceId) {
+          // Non-governed material line reversal: decrement deliveredApprovedQty & restore inventory balance
+          if (item.poItemId) {
+            await tx.purchaseOrderItem.update({
+              where: { id: item.poItemId },
+              data: { deliveredApprovedQty: { decrement: item.quantity } },
+            });
+          }
+          if (item.inventoryItemId) {
+            await tx.inventoryItem.update({
+              where: { id: item.inventoryItemId },
+              data: { currentStock: { decrement: item.quantity } },
+            }).catch(() => {});
+          }
+          continue;
+        }
         const acct = lockedAccounts.get(item.canonicalResourceId);
         if (!acct) throw new Error('UBOQ_ACCOUNT_NOT_FOUND');
 
@@ -635,6 +650,27 @@ router.post('/:id/reverse', async (req, res) => {
           where: { id: delivery.payable.id },
           data: { status: 'CREDITED_REVERSED' },
         });
+      }
+
+      // Void/offset ProjectCostLedger entries linked to this reversed delivery so profitability reports stay reconciled
+      const existingLedgerRows = await tx.projectCostLedger.findMany({
+        where: { sourceModule: 'DELIVERY', referenceId: delivery.id },
+      });
+      for (const lrow of existingLedgerRows) {
+        if (Number(lrow.amount || 0) > 0) {
+          await tx.projectCostLedger.create({
+            data: {
+              projectId: lrow.projectId,
+              costCategory: lrow.costCategory,
+              sourceModule: 'DELIVERY_REVERSAL',
+              referenceId: delivery.id,
+              description: `Reversal of ${lrow.description || delivery.receiptNumber}`,
+              amount: -Math.abs(Number(lrow.amount)),
+              transactionDate: new Date(),
+              boqItemId: lrow.boqItemId,
+            },
+          });
+        }
       }
     });
 
