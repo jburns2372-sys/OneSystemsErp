@@ -235,7 +235,7 @@ export default function ConsolidatedBOQViewer({
               ➕ Add Material Manually
             </button>
           )}
-          {isSuperAdmin && (
+          {isSuperAdmin && !isLocked && (
             <button
               onClick={handleDelete}
               disabled={isRegenerating || mixedCount>0}
@@ -318,7 +318,7 @@ export default function ConsolidatedBOQViewer({
           flexWrap: 'wrap'
         }}>
           <div style={{ flex: 1, minWidth: '140px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Original Contract</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Original Materials Budget</div>
             <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px' }}>
@@ -330,7 +330,7 @@ export default function ConsolidatedBOQViewer({
             <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ff5252' }}>₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px', borderLeft: '2px solid rgba(255,255,255,0.15)', paddingLeft: '20px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Revised Contract</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Revised Materials Budget</div>
             <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
         </div>

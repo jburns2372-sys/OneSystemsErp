@@ -7,6 +7,19 @@ import ExcelJS from 'exceljs'; // ExcelJS is used for modifying and creating Exc
 
 const router = Router();
 
+async function guardMaterialWrite(projectId:string, res:any, replacing:boolean) {
+  if (!projectId) return res.status(400).json({success:false,error:'Project required.'});
+  const project=await prisma.project.findUnique({
+    where:{id:projectId},select:{consolidatedBOQLocked:true,uboqGovernanceEnabled:true}
+  });
+  if (!project || project.consolidatedBOQLocked || project.uboqGovernanceEnabled)
+    return res.status(409).json({success:false,error:'Project unavailable or materials protected.'});
+  if (replacing && (await prisma.materialRequest.count({where:{projectId}}) ||
+      await prisma.commitmentLedger.count({where:{projectId}})))
+    return res.status(409).json({success:false,error:'Requests or commitments protect these materials.'});
+  return null;
+}
+
 // Assuming express.json() middleware is already configured in your main Express app
 // If not, you'd need `router.use(express.json());` here or in your main app file.
 
@@ -14,6 +27,7 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
   try {
     const { projectId } = req.params;
     const { force } = req.body;
+    if (force && await guardMaterialWrite(projectId,res,true)) return;
 
     // Full auto-consolidation logic migrated from Next.js Server Actions
     const project = await prisma.project.findUnique({
@@ -138,6 +152,7 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
 router.post('/:projectId/upload', async (req, res) => {
   try {
     const { projectId } = req.params;
+    if (await guardMaterialWrite(projectId,res,true)) return;
     const govProj = await prisma.project.findUnique({
       where: { id: projectId },
       select: { uboqGovernanceEnabled: true },
@@ -216,6 +231,7 @@ router.post('/items', async (req, res) => {
   try {
     const { projectId, itemCode, category, description, unit, quantity, unitCost } = req.body;
 
+    if (await guardMaterialWrite(projectId,res,false)) return;
     const newConsolidatedItem = await prisma.consolidatedBOQItem.create({
       data: {
         projectId,
@@ -239,9 +255,12 @@ router.post('/items', async (req, res) => {
 });
 
 router.delete('/:projectId', async (req, res) => {
+  if (!['SUPER_ADMIN','SYSTEM_ADMIN'].includes(req.user?.role) || req.pbacContext?.simulatedRole)
+    return res.status(403).json({success:false,error:'An administrator outside simulation is required.'});
   try {
     const { projectId } = req.params;
 
+    if (await guardMaterialWrite(projectId,res,true)) return;
     const govProj = await prisma.project.findUnique({
       where: { id: projectId },
       select: { uboqGovernanceEnabled: true },

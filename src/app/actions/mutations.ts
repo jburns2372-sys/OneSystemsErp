@@ -1025,15 +1025,15 @@ async function changeBaselineLock(projectId: string, kind: 'materials'|'benchmar
             const project = await tx.project.findUniqueOrThrow({where:{id:projectId}});
             const master = kind === 'materials';
             if ((!lock && project.uboqGovernanceEnabled) ||
-                (master && lock && !project.procurementBenchmarkLocked) ||
                 (!master && !lock && project.consolidatedBOQLocked))
               throw new Error('BASELINE_ORDER');
             const rows = await tx.procurementBenchmarkItem.findMany({where:{projectId}});
-            if (!rows.length) throw new Error('BENCHMARK_EMPTY_FILE');
-            if (!lock && (rows.some(r=>!['DRAFT','PENDING','CANCELLED','VOID'].includes(r.status)) ||
+            if (!rows.length && (!master || !await tx.consolidatedBOQItem.count({where:{projectId}}))) throw new Error('BENCHMARK_EMPTY_FILE');
+            if(master && lock && rows.length && !project.procurementBenchmarkLocked) throw new Error('BASELINE_ORDER');
+            if (!lock && (rows.some(r=>!['DRAFT','PENDING','CANCELLED','VOID'].includes(String(r.status))) ||
               await tx.materialRequest.count({where:{projectId}}) ||
               await tx.commitmentLedger.count({where:{projectId}}))) throw new Error('BASELINE_IN_USE');
-            if (master && lock) {
+            if (master && lock && rows.length) {
               const groups = await tx.consolidatedBOQItem.findMany({where:{projectId,isVariationItem:false}});
               const links = await tx.bOQMapping.findMany({where:{consolidatedBoqItemId:{in:groups.map(g=>g.id)}}});
               const byId = new Map(rows.map(r=>[r.id,r] as const));
@@ -1070,7 +1070,7 @@ async function changeBaselineLock(projectId: string, kind: 'materials'|'benchmar
       BASELINE_MISMATCH:'Review material groups and source amounts before locking.',
       BASELINE_CHANGED:'The lock state changed. Refresh to see the latest version.'
     };
-    if(err instanceof Error && Object.hasOwn(reasons,err.message)) return {ok:false,code:'BENCHMARK_LOCKED_PROTECTED',message:reasons[err.message],diagnosticRef};
+    if(err instanceof Error && Object.prototype.hasOwnProperty.call(reasons,err.message)) return {ok:false,code:'BENCHMARK_LOCKED_PROTECTED',message:reasons[err.message],diagnosticRef};
     return formatSafeBenchmarkError(err, diagnosticRef);
   }
 }
@@ -1103,22 +1103,9 @@ export async function deleteProject(projectId: string) {
     throw new Error('UBOQ_PROJECT_DELETE_BLOCKED: UBOQ-governed projects with canonical resource accounts or ledger history cannot be deleted');
   }
 
-  // 1. Delete the physical file if it exists in description
-  const match = project.description?.match(/BOQ File Uploaded: (.*)/);
-  if (match && match[1]) {
-    const fileName = match[1].trim();
-    const filePath = path.join(process.cwd(), 'public', 'uploads', 'boq', fileName);
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-  }
-
-  // 2. Delete the entire project (Cascades to AwardedBOQItems, etc.)
-  await prisma.project.delete({
-    where: { id: projectId }
-  });
-
-  revalidatePath('/projects');
+  const { deleteProject: deleteEmptyProject } = await import('./project');
+  const result = await deleteEmptyProject(projectId);
+  if (!result?.success) throw new Error('Only empty projects can be deleted by an administrator.');
 }
 
 export async function getLotBreakdowns(boqItemId: string) {
