@@ -29,7 +29,7 @@ export default async function ExecutiveHomePage() {
     if (coverage && (coverage.partial || coverage.projects.length === 0 || coverage.projects.every(p=>!['ACTIVE','ONGOING','STARTED'].includes(p.status)))) {
       return <div style={{color:'#111827'}}><h1 style={{color:'#111827',textShadow:'none'}}>Executive Home</h1>
         <ProjectCoverage {...coverage}/>
-        <PrintOverview /> · <Link href="/executive/reports">AI Reports Library</Link> · <Link href="/executive/validation">Review AI validations</Link>
+        <PrintOverview /> · <Link href="/collections">Project Collections</Link> · <Link href="/executive/reports">AI Reports Library</Link> · <Link href="/executive/validation">Review AI validations</Link>
       </div>;
     }
     data = await getCompanyOverview(currentProjectId);
@@ -58,7 +58,10 @@ export default async function ExecutiveHomePage() {
             {currentProjectId === 'ALL' ? 'Real-time consolidated view of all active projects.' : 'Real-time financial and risk view for the selected project.'}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '12px' }}>
+        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+          <Link href={currentProjectId === 'ALL' ? '/collections?scope=COMPANY' : `/collections?projectId=${encodeURIComponent(currentProjectId)}`} style={{ padding: '8px 14px', backgroundColor: '#0f172a', color: '#fff', borderRadius: '6px', textDecoration: 'none', fontSize: '0.85rem', fontWeight: 600 }}>
+            Project Collections
+          </Link>
           <PrintOverview />
           <Link href="/executive/reports">AI Reports Library</Link>
         </div>

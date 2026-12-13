@@ -170,9 +170,9 @@ export default function FinanceHub() {
           }}
           >
             <div style={{ fontSize: '3rem', marginBottom: '15px' }}>💳</div>
-            <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Collections &amp; Receivables</h2>
+            <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Project Collections</h2>
             <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-              Post authorized partial and final client payments against approved progress billings and track receivables.
+              Manage client billings, cash collections, advances, retention receivables, and BIR Form 2307 withholding taxes.
             </p>
             <div style={{ 
               marginTop: '20px', 
@@ -182,7 +182,7 @@ export default function FinanceHub() {
               alignItems: 'center',
               gap: '5px'
             }}>
-              Manage Collections <span>→</span>
+              Open Project Collections <span>→</span>
             </div>
           </div>
         </Link>

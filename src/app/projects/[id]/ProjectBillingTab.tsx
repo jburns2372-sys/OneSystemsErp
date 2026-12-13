@@ -52,9 +52,13 @@ export default async function ProjectBillingTab({ projectId }: { projectId: stri
   let totalCollected = 0;
   const rows = billings.map((b) => {
     const netDue = Number(b.deductions[0]?.netAmountDue ?? b.currentBillingAmount ?? 0);
-    const paid = b.payments.reduce((sum, p) => sum + Number(p.amountPaid || 0), 0);
-    const balance = Math.max(0, netDue - paid);
-    if (!['REJECTED', 'CANCELLED'].includes(b.status)) {
+    const paid = b.payments.reduce((sum, p) => {
+      const st = String(p.paymentStatus || '').toUpperCase();
+      if (['REVERSED', 'VOID', 'CANCELLED', 'BOUNCED', 'DRAFT', 'FOR_VERIFICATION'].includes(st)) return sum;
+      return sum + Number(p.amountPaid || 0);
+    }, 0);
+    const balance = Math.max(0, Number((netDue - paid).toFixed(2)));
+    if (['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'].includes(b.status)) {
       totalNetBilled += netDue;
       totalCollected += paid;
     }
@@ -72,13 +76,13 @@ export default async function ProjectBillingTab({ projectId }: { projectId: stri
         </h2>
         <div style={{ display: 'flex', gap: '10px' }}>
           <Link
-            href="/collections"
+            href={`/collections?projectId=${projectId}`}
             style={{
               background: 'rgba(16,185,129,0.15)', border: '1px solid rgba(16,185,129,0.4)', color: '#6ee7b7',
               padding: '10px 18px', borderRadius: '8px', fontWeight: 700, textDecoration: 'none', fontSize: '0.9rem',
             }}
           >
-            Collections Desk
+            Project Collections
           </Link>
           <Link
             href={generateBillingHref}

@@ -172,8 +172,13 @@ export async function getCompanyOverview(projectId?: string) {
         select: { netVariationAmount: true }
       },
       billings: {
-        where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } },
-        select: { currentBillingAmount: true, payments: { select: { amountPaid: true } } }
+        where: { status: { in: ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'] } },
+        select: {
+          billingType: true,
+          currentBillingAmount: true,
+          deductions: { select: { netAmountDue: true, retention: true, withholdingTax: true, vat: true } },
+          payments: { select: { amountPaid: true, paymentStatus: true } }
+        }
       },
       expenses: {
         where: { status: 'APPROVED' },
@@ -260,12 +265,23 @@ export async function getCompanyOverview(projectId?: string) {
       const projectVOs = p.variationOrders.reduce((sum, vo) => sum + (vo.netVariationAmount || 0), 0);
       totalApprovedVOs += projectVOs;
 
-      // Billings & Collections
+      // Billings & Collections (reconciled with authoritative net collectible & posted cash; excludes advances/retention releases from revenue)
       p.billings.forEach(b => {
-        totalBilledAmount += b.currentBillingAmount;
-        const collected = b.payments.reduce((sum, pmt) => sum + pmt.amountPaid, 0);
+        const bType = String(b.billingType || 'PROGRESS').trim().toUpperCase();
+        const isRevenueBilling = !['DOWNPAYMENT', 'MOBILIZATION_ADVANCE', 'RETENTION_RELEASE'].includes(bType);
+        if (isRevenueBilling) {
+          totalBilledAmount += Number(b.currentBillingAmount || 0);
+        }
+        const netCollectible = Number(b.deductions?.[0]?.netAmountDue ?? b.currentBillingAmount ?? 0);
+        const collected = b.payments.reduce((sum, pmt) => {
+          const st = String(pmt.paymentStatus || '').toUpperCase();
+          if (['REVERSED', 'VOID', 'CANCELLED', 'BOUNCED', 'DRAFT', 'FOR_VERIFICATION'].includes(st)) return sum;
+          return sum + Number(pmt.amountPaid || 0);
+        }, 0);
         totalCollectedAmount += collected;
-        totalOutstandingReceivables += (b.currentBillingAmount - collected);
+        if (bType !== 'RETENTION_RELEASE') {
+          totalOutstandingReceivables += Math.max(0, Number((netCollectible - collected).toFixed(2)));
+        }
       });
 
       // Costs
@@ -349,8 +365,13 @@ export async function getProjectPortfolio() {
         select: { netVariationAmount: true }
       },
       billings: {
-        where: { status: { in: ['APPROVED', 'SUBMITTED', 'PAID'] } },
-        select: { currentBillingAmount: true, payments: { select: { amountPaid: true } } }
+        where: { status: { in: ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'] } },
+        select: {
+          billingType: true,
+          currentBillingAmount: true,
+          deductions: { select: { netAmountDue: true, retention: true, withholdingTax: true, vat: true } },
+          payments: { select: { amountPaid: true, paymentStatus: true } }
+        }
       },
       consolidatedBoqItems: {
         select: { totalCost: true }

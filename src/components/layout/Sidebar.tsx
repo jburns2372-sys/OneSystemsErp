@@ -43,6 +43,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     { name: 'Inventory', href: '/inventory', icon: '📦', moduleKey: 'INVENTORY' },
     { name: 'Material Issuance', href: '/material-issuance', icon: '📤', moduleKey: 'MATERIAL_ISSUANCE' },
     { name: 'Finance', href: '/finance', icon: '💰', moduleKey: 'FINANCE' },
+    { name: 'Project Collections', href: '/collections', icon: '🧾', moduleKey: 'FINANCE' },
     { name: 'Subcontracting', href: '/subcontracting', icon: '👷', moduleKey: 'SUBCONTRACTING' },
     { name: 'Accomplishments', href: '/accomplishments', icon: '📈', moduleKey: 'ACCOMPLISHMENTS' },
     { name: 'Project Scheduling', href: '/scheduling', icon: '📅', moduleKey: 'PROJECT_MANAGEMENT' },
