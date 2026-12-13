@@ -56,7 +56,12 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
   const [uploadAIResults, setUploadAIResults] = useState<any[] | null>(null);
   const [isUploadingAI, setIsUploadingAI] = useState(false);
 
+  const [comparisonError,setComparisonError] = useState('');
+  const [comparisonResult,setComparisonResult] = useState('');
   const handleRunAI = async () => {
+    if (isAnalyzing) return;
+    setComparisonError('');
+    setComparisonResult('');
     setIsAnalyzing(true);
     try {
       const res = await fetch('/api/ai/compare-quotations', {
@@ -65,15 +70,17 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
         body: JSON.stringify({ canvassId: canvass.id })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        setComparisonResult(data.summary);
         router.refresh();
       } else {
-        alert(data.error);
+        setComparisonError(data.error || 'Unable to save the comparison. Refresh and retry.');
       }
-    } catch (e) {
-      alert('Error running AI comparison');
+    } catch {
+      setComparisonError('Could not confirm the comparison. Refresh to check the saved result.');
+    } finally {
+      setIsAnalyzing(false);
     }
-    setIsAnalyzing(false);
   };
 
   const handleSubmitQuotation = async () => {
@@ -92,6 +99,8 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
     if (res.success) {
       setShowAddQuote(false);
       setEditQuotationId(null);
+      setComparisonResult('');
+      setComparisonError('');
       setQuoteItems({});
       setSelectedSupplier('');
       router.refresh();
@@ -509,7 +518,7 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
             </p>
             <button 
               onClick={handleRunAI} 
-              disabled={isAnalyzing || canvass.quotations.length === 0}
+              disabled={canvass.status !== 'DRAFT' || isAnalyzing || canvass.quotations.length === 0}
               style={{
                 background: 'linear-gradient(45deg, #a855f7, #ec4899)',
                 color: '#fff',
@@ -525,7 +534,10 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
             </button>
           </div>
 
-          {canvass.aiSummary && (
+          {canvass.status !== 'DRAFT' && <p>Comparison is read-only after endorsement.</p>}
+          {comparisonError && <p role="alert" style={{color:'#fda4af'}}>{comparisonError}</p>}
+          {comparisonResult && <p role="status">Comparison saved.</p>}
+          {(comparisonResult || canvass.aiSummary) && (
             <div style={{ 
               background: 'rgba(168, 85, 247, 0.1)', 
               border: '1px solid rgba(168, 85, 247, 0.3)', 
@@ -535,7 +547,7 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
               lineHeight: '1.6',
               color: '#e9d5ff'
             }}>
-              {canvass.aiSummary}
+              {comparisonResult || canvass.aiSummary}
             </div>
           )}
         </div>
@@ -543,3 +555,4 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
     </div>
   );
 }
+
