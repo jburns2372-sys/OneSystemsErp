@@ -7,7 +7,7 @@ import { revalidatePath } from 'next/cache';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetchAuthenticatedBackend(endpoint, options);
+  const response = await fetchAuthenticatedBackend(endpoint, {...options,signal:AbortSignal.timeout(45000)});
 
   if (!response.ok) {
     const errorText = await response.text();

@@ -1,43 +1,21 @@
-import { verifySession } from '@/lib/dal/auth';
+import {receivingScope} from '@/lib/receivingScope';
+
 import styles from '../projects/page.module.css';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
-import { cookies } from 'next/headers';
+
 import PermissionGuard from '@/components/PermissionGuard';
-import { getUserPermissions } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
 export default async function DeliveriesPage() {
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const sessionId = __session?.id || '';
-  let currentUser = null;
-  let permissions: Record<string, any> = {};
-
-  if (sessionId) {
-    currentUser = await prisma.user.findUnique({ where: { id: sessionId }, select: { id: true, role: true } });
-    if (currentUser) {
-      permissions = await getUserPermissions(currentUser.id);
-    }
-  }
-
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
-
-  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'SYSTEM_ADMIN';
-
-  const deliveriesFilter: any = {};
-  if (!isSuperAdmin || activeProjectId) {
-    deliveriesFilter.po = { mr: { ...(!isSuperAdmin ? { project: { userAssignments: { some: { userId: sessionId, assignmentStatus: 'active' } } } } : {}) } };
-    if (activeProjectId) deliveriesFilter.po.mr.projectId = activeProjectId;
-  }
-
-  const deliveries = await prisma.delivery.findMany({
-    where: deliveriesFilter,
-    orderBy: { date: 'desc' },
-    include: { po: { include: { mr: { include: { project: true } } } } }
-  });
-
+  const scope=await receivingScope('delivery');
+  if (!scope) return <p role="alert">Select an authorized project and check your access to continue.</p>;
+  const {permissions,projectId}=scope;
+  const deliveries=await scope.run(()=>prisma.delivery.findMany({
+    where:{po:{mr:{projectId}}},orderBy:{date:'desc'},
+    include:{po:{include:{mr:{include:{project:true}}}}}
+  }));
   return (
     <div className={styles.container}>
       <header className={styles.header}>

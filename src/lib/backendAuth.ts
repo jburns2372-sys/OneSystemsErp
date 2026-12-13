@@ -128,6 +128,21 @@ export async function buildAuthenticatedBackendRequest(
     await withUboqRlsContext(ctx,()=>assertProjectGraphOwnership(prisma,{...ctx,userRole:actor.role,canvassFormId:formId}));
     formProject = ctx.projectId;
   }
+  const deliveryId = /^\/api\/delivery\/([\w-]+)\/(?:approve|upload-proof|reverse|proof)$/.exec(rawTarget)?.[1];
+  const payload = (rawTarget==='/api/delivery/encode' || rawTarget==='/api/finance/payment/issue') && typeof init.body==='string' ? JSON.parse(init.body) : {};
+  const payableId = /^\/api\/finance\/payment\/([\w-]+)\/clear-accrued$/.exec(rawTarget)?.[1] || payload.payableId;
+  if (payload.poId || deliveryId || payableId) {
+    const {prisma}=await import('./prisma');
+    const {withUboqRlsContext,assertProjectGraphOwnership}=await import('./uboq/project-ownership');
+    const [owner]=payload.poId
+      ? await prisma.$queryRaw<Array<{p:string}>>`SELECT public.uboq_resolve_po_id_project(${payload.poId}::text) AS p`
+      : deliveryId ? await prisma.$queryRaw<Array<{p:string}>>`SELECT public.uboq_resolve_delivery_project(${deliveryId}::text) AS p`
+      : await prisma.$queryRaw<Array<{p:string}>>`SELECT public.uboq_resolve_payable_project(${payableId}::text) AS p`;
+    if (!owner?.p) throw new Error('Record unavailable');
+    const ctx={userId:actor.id,sessionVersion:actor.sessionVersion,projectId:owner.p};
+    await withUboqRlsContext(ctx,()=>assertProjectGraphOwnership(prisma,{...ctx,userRole:actor.role,poId:payload.poId}));
+    formProject=ctx.projectId;
+  }
   const activeProjectId = formProject || deleteTarget || cookieStore.get('activeProjectId')?.value || undefined;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || undefined;
   const allowedSimulatedRole =

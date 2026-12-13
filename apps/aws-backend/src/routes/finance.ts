@@ -54,6 +54,16 @@ router.post('/payment/issue', async (req, res) => {
     }
     await assertBackendProjectAccess(prisma, userId, userRole, resolvedProjectId);
 
+    if (!['PENDING','PARTIALLY_PAID'].includes(payable.status) || payable.delivery.status!=='APPROVED' ||
+        !payable.delivery.hasProof || !payable.delivery.proofFileUrl || payable.delivery.poId!==payable.poId)
+      return res.status(409).json({error:'Check payable status, approved receipt and delivery proof.'});
+    const amount=paymentData?.amount;
+    if (!Number.isFinite(amount) || amount<=0 || Math.abs(amount*100-Math.round(amount*100))>0.000001 ||
+        Math.round(amount*100)>Math.round((payable.amount-payable.paidAmount)*100) ||
+        !paymentData.paymentMethod?.trim() || !paymentData.paymentRef?.trim() ||
+        !Number.isFinite(Date.parse(paymentData.paidAt)) || payable.paymentRef===paymentData.paymentRef.trim())
+      return res.status(409).json({error:'Check amount, date and unique payment reference.'});
+    paymentData.paymentRef=paymentData.paymentRef.trim();
     const isGovernedPayable = payable.delivery.items.some((di) => Boolean(di.canonicalResourceId));
 
     if (isGovernedPayable) {
@@ -93,13 +103,13 @@ router.post('/payment/issue', async (req, res) => {
       }
     }
 
-    const newPaidAmount = payable.paidAmount + paymentData.amount;
+    const newPaidAmount = Number((payable.paidAmount + paymentData.amount).toFixed(2));
     let newStatus = 'PAID';
     let isAccrued = false;
     
     if (newPaidAmount < payable.amount - 0.005) {
       newStatus = 'PARTIALLY_PAID';
-    } else if (new Date(payable.dueDate) > new Date(paymentData.paidAt)) {
+    } else if (/^PDC\b/i.test(paymentData.paymentMethod)) {
       newStatus = 'ACCRUED';
       isAccrued = true;
     }
@@ -107,18 +117,16 @@ router.post('/payment/issue', async (req, res) => {
     let calculatedNetAmount = newPaidAmount;
     let calculatedVatAmount = 0;
     if (payable.po.supplier.isVatable) {
-      calculatedNetAmount = newPaidAmount / 1.12;
-      calculatedVatAmount = newPaidAmount - calculatedNetAmount;
+      calculatedNetAmount = Number((newPaidAmount / 1.12).toFixed(2));
+      calculatedVatAmount = Number((newPaidAmount - calculatedNetAmount).toFixed(2));
     }
 
     await prisma.$transaction(async (tx) => {
       await tx.accountsPayable.update({
-        where: { id: payableId },
+        where: { id: payableId,paidAmount:payable.paidAmount,status:payable.status,updatedAt:payable.updatedAt },
         data: {
           status: newStatus,
           paidAmount: newPaidAmount,
-          netAmount: calculatedNetAmount,
-          vatAmount: calculatedVatAmount,
           paymentMethod: paymentData.paymentMethod,
           paymentRef: paymentData.paymentRef,
           paidAt: new Date(paymentData.paidAt)
@@ -173,12 +181,16 @@ router.post('/payment/issue', async (req, res) => {
                   };
                 }
 
+                const matches=payable.po.items.filter(line=>item.poItemId ? line.id===item.poItemId : line.consolidatedBoqItemId===item.consolidatedBoqItemId);
+                if(matches.length!==1) throw new Error('UBOQ_MISSING_PO_PRICE');
+                const priced=matches[0];
                 return {
+                  poItemId:priced.id,
                   description: `${item.consolidatedBoqItem.itemCode}\n${item.consolidatedBoqItem.category ? item.consolidatedBoqItem.category.trim() + ' ' : ''}${item.consolidatedBoqItem.description}`.trim(),
                   quantity: item.quantity,
                   unit: item.consolidatedBoqItem.unit,
-                  unitCost: item.consolidatedBoqItem.unitCost,
-                  totalCost: item.quantity * item.consolidatedBoqItem.unitCost,
+                  unitCost: priced.unitCost,
+                  totalCost: Number((item.quantity * priced.unitCost).toFixed(2)),
                   supplierName: payable.po.supplier.name,
                   purchaseReferenceNo: payable.po.poNumber,
                   receiptInvoiceNo: paymentData.paymentRef,
@@ -220,7 +232,7 @@ router.put('/payment/:payableId/clear-accrued', async (req, res) => {
 
     if (!payable || payable.status !== 'ACCRUED') throw new Error('Only accrued payables can be cleared');
 
-    await prisma.accountsPayable.update({ where: { id: payableId }, data: { status: 'PAID' } });
+    await prisma.accountsPayable.update({ where: { id: payableId,status:'ACCRUED' }, data: { status: 'PAID' } });
     res.json({ success: true });
   } catch (error: any) { res.status(500).json({ error: error.message }); }
 });

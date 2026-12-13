@@ -1,42 +1,18 @@
-import { verifySession } from '@/lib/dal/auth';
-import { prisma } from '@/lib/prisma';
-import { notFound } from 'next/navigation';
-import { cookies } from 'next/headers';
+import {readDelivery} from '@/lib/receivingScope';
+
+
 import styles from '../../projects/page.module.css';
 import Link from 'next/link';
 import DeliveryWorkflowButtons from './DeliveryWorkflowButtons';
-import { getUserPermissions } from '@/lib/permissions';
+
 import DelayedProofUpload from './DelayedProofUpload';
 
 export const dynamic = 'force-dynamic';
 
 export default async function DeliveryDetailsPage({ params }: { params: Promise<{ id: string }> }) {
-  const resolvedParams = await params;
-  const delivery = await prisma.delivery.findUnique({
-    where: { id: resolvedParams.id },
-    include: {
-      po: { include: { supplier: true, mr: { include: { project: true } } } },
-      items: { include: { consolidatedBoqItem: true } },
-      receivedBy: true,
-      approvedBy: true,
-    }
-  });
-
-  if (!delivery) notFound();
-
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const sessionId = __session?.id || '';
-  let currentUser = null;
-  let permissions: Record<string, any> = {};
-
-  if (sessionId) {
-    currentUser = await prisma.user.findUnique({ where: { id: sessionId }, select: { id: true, name: true, role: true } });
-    if (currentUser) {
-      permissions = await getUserPermissions(currentUser.id);
-    }
-  }
-
+  const data=await readDelivery((await params).id);
+  if (!data) return <p role="alert">Delivery unavailable. Check the record and project access.</p>;
+  const {delivery,permissions}=data;
   return (
     <div className={styles.container} style={{ maxWidth: '1000px', margin: '0 auto' }}>
       <header className={styles.header}>
@@ -88,7 +64,8 @@ export default async function DeliveryDetailsPage({ params }: { params: Promise<
         </div>
       </header>
 
-      {delivery.isMismatch && (
+      {delivery.status==='APPROVED' && <Link href="/supplier-payables">Open supplier payables</Link>}
+      {delivery.mismatchNotes && (
         <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: '12px', padding: '20px', marginBottom: '30px' }}>
           <h2 style={{ color: '#ef4444', margin: '0 0 10px 0', display: 'flex', alignItems: 'center', gap: '10px' }}>
             ⚠️ PARTIAL / MISMATCHED DELIVERY
@@ -128,7 +105,7 @@ export default async function DeliveryDetailsPage({ params }: { params: Promise<
         {delivery.proofFileUrl ? (
           <div style={{ background: 'var(--bg-secondary)', padding: '20px', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
             <p style={{ margin: '0 0 10px 0', color: 'var(--text-secondary)' }}>An official Delivery Receipt was provided and validated by the AI OCR engine.</p>
-            <Link href={delivery.proofFileUrl} target="_blank" style={{ textDecoration: 'none' }}>
+            <Link prefetch={false} href={`/deliveries/${delivery.id}/proof`} target="_blank" style={{ textDecoration: 'none' }}>
               <button style={{ 
                 padding: '10px 20px', 
                 borderRadius: '8px', 

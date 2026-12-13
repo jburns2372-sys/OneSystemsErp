@@ -47,18 +47,24 @@ export default function LogDeliveryForm({ purchaseOrders }: { purchaseOrders: an
     const itemsToDeliver: any[] = [];
     let hasValidationError = false;
 
-    Object.entries(drQuantities).forEach(([id, drQty]) => {
+    Object.entries({...Object.fromEntries(Object.keys(actualQuantities).map(id=>[id,0])),...drQuantities}).forEach(([id, drQty]) => {
       const actualQty = actualQuantities[id] || 0;
       const remark = remarks[id] || '';
 
       if (drQty > 0 || actualQty > 0) {
+        const line=selectedPo.items.find(i=>i.id===id);
+        if (!line || drQty<=0 || actualQty<=0 || actualQty>line.quantity-(line.deliveredApprovedQty||0)-(line.pendingDeliveryQty||0)+0.00001) {
+          setError('Enter positive receipt and actual quantities within the open PO balance.');
+          hasValidationError=true;
+          return;
+        }
         if (drQty !== actualQty && !remark.trim()) {
           setError('Please provide a remark for items where DR Qty does not match Actual Qty.');
           hasValidationError = true;
           return;
         }
         itemsToDeliver.push({
-          consolidatedBoqItemId: id,
+          poItemId:id, consolidatedBoqItemId: line.consolidatedBoqItem.id,
           drQuantity: drQty,
           quantity: actualQty,
           remarks: remark
@@ -208,7 +214,7 @@ export default function LogDeliveryForm({ purchaseOrders }: { purchaseOrders: an
                     <th>Category</th>
                     <th>Item Description</th>
                     <th>Ordered Qty</th>
-                    <th>Remaining</th>
+                    <th>Received</th><th>Pending approval</th><th>Remaining</th>
                     <th>DR Qty</th>
                     <th>Actual Qty</th>
                     <th>Remarks (If lacking)</th>
@@ -217,19 +223,19 @@ export default function LogDeliveryForm({ purchaseOrders }: { purchaseOrders: an
                 <tbody>
                   {selectedPo.items.map((item: any) => {
                     const ordered = item.quantity;
-                    const deliveredSoFar = item.consolidatedBoqItem.deliveredQty || 0;
+                    const deliveredSoFar = (item.deliveredApprovedQty || 0) + (item.pendingDeliveryQty || 0);
                     const remaining = Math.max(0, ordered - deliveredSoFar);
                     const isDone = remaining === 0;
 
-                    const drQty = drQuantities[item.consolidatedBoqItem.id] || 0;
-                    const actualQty = actualQuantities[item.consolidatedBoqItem.id] || 0;
+                    const drQty = drQuantities[item.id] || 0;
+                    const actualQty = actualQuantities[item.id] || 0;
                     const mismatch = drQty !== actualQty;
 
                     return (
-                      <tr key={item.consolidatedBoqItem.id}>
+                      <tr key={item.id}>
                         <td>{item.consolidatedBoqItem.category}</td>
-                        <td>{item.consolidatedBoqItem.description}</td>
-                        <td>{ordered}</td>
+                        <td>{item.consolidatedBoqItem.description} ({item.consolidatedBoqItem.unit})</td>
+                        <td>{ordered}</td><td>{item.deliveredApprovedQty || 0}</td><td>{item.pendingDeliveryQty || 0}</td>
                         <td>
                           {isDone ? <span style={{ color: 'var(--accent-color)' }}>Fully Delivered</span> : remaining}
                         </td>
@@ -239,8 +245,8 @@ export default function LogDeliveryForm({ purchaseOrders }: { purchaseOrders: an
                             min="0"
                             step="any"
                             disabled={isDone}
-                            value={drQuantities[item.consolidatedBoqItem.id] || ''}
-                            onChange={e => handleDrQtyChange(item.consolidatedBoqItem.id, e.target.value)}
+                            value={drQuantities[item.id] || ''}
+                            onChange={e => handleDrQtyChange(item.id, e.target.value)}
                             placeholder="On DR"
                             style={{ width: '80px', padding: '8px', borderRadius: '4px', border: '1px solid var(--glass-border)', background: 'var(--bg-dark)', color: 'white' }}
                           />
@@ -251,8 +257,8 @@ export default function LogDeliveryForm({ purchaseOrders }: { purchaseOrders: an
                             min="0"
                             step="any"
                             disabled={isDone}
-                            value={actualQuantities[item.consolidatedBoqItem.id] || ''}
-                            onChange={e => handleActualQtyChange(item.consolidatedBoqItem.id, e.target.value)}
+                            value={actualQuantities[item.id] || ''}
+                            onChange={e => handleActualQtyChange(item.id, e.target.value)}
                             placeholder="Actual"
                             style={{ width: '80px', padding: '8px', borderRadius: '4px', border: mismatch ? '1px solid #ef4444' : '1px solid var(--glass-border)', background: mismatch ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-dark)', color: 'white' }}
                           />
@@ -261,10 +267,10 @@ export default function LogDeliveryForm({ purchaseOrders }: { purchaseOrders: an
                           <input 
                             type="text"
                             disabled={isDone}
-                            value={remarks[item.consolidatedBoqItem.id] || ''}
-                            onChange={e => handleRemarksChange(item.consolidatedBoqItem.id, e.target.value)}
+                            value={remarks[item.id] || ''}
+                            onChange={e => handleRemarksChange(item.id, e.target.value)}
                             placeholder={mismatch ? "Required: reason for lacking qty" : "Optional remarks"}
-                            style={{ width: '100%', minWidth: '150px', padding: '8px', borderRadius: '4px', border: mismatch && !remarks[item.consolidatedBoqItem.id] ? '1px solid #ef4444' : '1px solid var(--glass-border)', background: 'var(--bg-dark)', color: 'white' }}
+                            style={{ width: '100%', minWidth: '150px', padding: '8px', borderRadius: '4px', border: mismatch && !remarks[item.id] ? '1px solid #ef4444' : '1px solid var(--glass-border)', background: 'var(--bg-dark)', color: 'white' }}
                           />
                         </td>
                       </tr>
