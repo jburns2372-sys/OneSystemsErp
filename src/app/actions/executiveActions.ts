@@ -149,7 +149,8 @@ export async function getPreviewCoverage(projectId: string) {
   if (!['DISCOVERY_RPC_UNAVAILABLE','OK'].includes(result.status)) return null;
   return {partial: result.status !== 'OK', projects: result.projects
     .filter(p=>projectId === 'ALL' || p.id === projectId)
-    .map(({id,name,status,contractAmount})=>({id,name,status,contractAmount}))};
+    .map(({id,name,status,contractAmount,startDate,endDate})=>({id,name,status,contractAmount,
+      start:startDate?.toISOString().slice(0,10),target:endDate?.toISOString().slice(0,10)}))};
 }
 
 import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';

@@ -101,7 +101,11 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
   const totalCostToDate = totalExpenses + totalSubcontract + totalPayroll;
   
   // Profitability Projection
-  const estimatedProfit = revisedContract - totalCostToDate;
+  const budget = await safeQuery('Procurement benchmark', null, ()=>
+    prisma.procurementBenchmarkItem.aggregate({where:{projectId},_sum:{totalCost:true}}));
+  const targetCost=project.procurementBenchmarkLocked ? budget?._sum.totalCost : null;
+  const estimateState=contractState ?? (targetCost==null ? 'Awaiting verified benchmark' : null);
+  const estimatedProfit = revisedContract - (targetCost ?? 0);
   const margin = revisedContract > 0 ? (estimatedProfit / revisedContract) * 100 : 0;
 
   const pendingMRs = materialRequests.filter(mr => mr.status === 'PENDING').length;
@@ -198,13 +202,13 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           
           <div style={{ marginTop: '20px', padding: '12px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Estimated Gross Margin</span>
+              <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Target margin vs benchmark</span>
               <span style={{ fontSize: '1.2rem', fontWeight: 'bold', color: margin > 15 ? '#4ade80' : margin > 5 ? '#fbbf24' : '#ef4444' }}>
-                {costState ?? contractState ?? (revisedContract > 0 ? `${margin.toFixed(1)}%` : 'N/A')}
+                {estimateState ?? (revisedContract > 0 ? `${margin.toFixed(1)}%` : 'N/A')}
               </span>
             </div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              Projected Profit: {costState ?? contractState ?? formatCurrency(estimatedProfit)}
+              Contract less benchmark {estimateState ?? formatCurrency(estimatedProfit)}
             </div>
           </div>
         </div>

@@ -672,6 +672,11 @@ export async function runMRFAIValidation(mrId: string) {
   const actor = await verifySession();
   if (!actor) throw new Error('UBOQ_UNAUTHORIZED: Active authenticated session required');
 
+  const [resolved]=await prisma.$queryRaw<Array<{proj:string|null}>>`SELECT public.uboq_resolve_mr_project(${mrId}::text) AS proj`;
+  const projectId=resolved?.proj;
+  if(!projectId) throw new Error('Request unavailable');
+  return withUboqRlsContext({projectId,userId:actor.id,sessionVersion:actor.sessionVersion},async()=>{
+  await assertUboqStageAuthorization(prisma,{projectId,userId:actor.id,capability:'UBOQ_MRF_CREATE'});
   const mr = await prisma.materialRequest.findUnique({
     where: { id: mrId },
     include: {
@@ -841,6 +846,7 @@ export async function runMRFAIValidation(mrId: string) {
   revalidatePath(`/material-requests/${mrId}`);
   revalidatePath('/material-requests');
   return { riskLevel, findings, validationPassHash: passHash };
+  });
 }
 
 // Update MR status (workflow transitions)

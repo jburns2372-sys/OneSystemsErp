@@ -1,45 +1,47 @@
-import { verifySession } from '@/lib/dal/auth';
+import { verifyOperationalSession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
 import styles from '../../projects/page.module.css';
 import React from 'react';
 import Link from 'next/link';
 import MRWorkflowButtons from './MRWorkflowButtons';
-import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { getUserPermissions } from '@/lib/permissions';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 
 export const dynamic = 'force-dynamic';
 
 export default async function MaterialRequestDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const mr = await prisma.materialRequest.findUnique({
-    where: { id },
-    include: {
-      project: true,
-      requester: true,
-      preparer: true,
-      checker: true,
-      approver: true,
-      purchaseOrders: true,
-      canvassForms: true,
-      items: {
-        include: {
-          consolidatedBoqItem: true
+  const actor=await verifyOperationalSession();
+  if(!actor) redirect('/login');
+  const unavailable=<section role="alert" style={{padding:24}}>
+    <h2>Unable to open this material request</h2>
+    <p>Check project access and open the existing request from the register before creating another draft.</p>
+    <Link href="/material-requests">Return to Material Requests</Link>
+  </section>;
+  const permissions=await getUserPermissions(actor.userId);
+  if(!permissions.IS_ADMIN && !(permissions.PROCUREMENT as {canView?:boolean}|undefined)?.canView) return unavailable;
+
+  // Use the request's own project for deep links, including a new browser session.
+  const mr=await (async()=>{
+    const [resolved]=await prisma.$queryRaw<Array<{proj:string|null}>>`SELECT public.uboq_resolve_mr_project(${id}::text) AS proj`;
+    const projectId=resolved?.proj;
+    if(!projectId) return null;
+    const ctx={projectId,userId:actor.userId,sessionVersion:actor.sessionVersion};
+    return withUboqRlsContext(ctx,async()=>{
+      await assertProjectGraphOwnership(prisma,{projectId,userId:actor.userId,userRole:actor.role,mrId:id});
+      return prisma.materialRequest.findFirst({
+        where:{id,projectId},
+        include:{
+          project:true,requester:{select:{name:true}},checker:{select:{name:true}},approver:{select:{name:true}},
+          purchaseOrders:true,canvassForms:true,items:{include:{consolidatedBoqItem:true}}
         }
-      }
-    }
-  });
-
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const sessionId = __session?.id || '';
-  let currentUser = null;
-  if (sessionId) {
-    currentUser = await prisma.user.findUnique({ where: { id: sessionId }, select: { id: true, name: true, role: true } });
-  }
-
-  if (!mr) {
-    return <div style={{ padding: '20px', color: 'red' }}>Material Request not found.</div>;
-  }
+      });
+    });
+  })().catch(()=>{console.warn('MR_DETAIL_READ_UNAVAILABLE');return null;});
+  if(!mr) return unavailable;
+  const currentUser=await prisma.user.findUnique({where:{id:actor.userId},select:{id:true,name:true,role:true}});
 
   return (
     <div style={{ backgroundColor: '#f0f2f5', minHeight: '100vh', padding: '40px 20px', fontFamily: '"Arial", sans-serif' }}>
@@ -47,9 +49,9 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
       {/* Workflow Controls (Outside the printable area) */}
       <div style={{ maxWidth: '1000px', margin: '0 auto 20px auto', backgroundColor: 'var(--bg-secondary)', padding: '20px', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Link href="/material-requests" style={{ color: 'var(--accent-color)', textDecoration: 'none', fontWeight: 'bold' }}>&larr; Back to MRs</Link>
+          <Link href={'/material-requests?projectId='+encodeURIComponent(mr.projectId)} style={{ color: 'var(--accent-color)', textDecoration: 'none', fontWeight: 'bold' }}>&larr; Back to MRs</Link>
           <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-            <span style={{ color: 'var(--text-secondary)' }}>Status:</span>
+            <span style={{ color: 'var(--text-secondary)' }}>{mr.project.name} · Status</span>
             <span className={`badge-${mr.status}`} style={{ fontWeight: 'bold', padding: '6px 12px', borderRadius: '20px', backgroundColor: 'var(--bg-dark)' }}>{mr.status.replace('_', ' ')}</span>
           </div>
         </div>
@@ -66,14 +68,14 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
         {/* Company Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '3px solid #1e3a8a', paddingBottom: '20px', marginBottom: '30px' }}>
           <div>
-            <h1 style={{ margin: '0 0 5px 0', color: '#1e3a8a', fontSize: '24px', fontWeight: '900', letterSpacing: '1px' }}>JEJORS CONSTRUCTION CORPORATION</h1>
-            <p style={{ margin: 0, fontSize: '14px', color: '#4b5563' }}>Engineering & Construction Services</p>
-            <p style={{ margin: '5px 0 0 0', fontSize: '13px', color: '#6b7280' }}>123 Main Street, Business District, Metro City</p>
+            <h1 style={{ margin: '0 0 5px 0', color: '#1e3a8a', fontSize: '24px', fontWeight: '900', letterSpacing: '1px' }}>{mr.project.contractor || mr.project.name}</h1>
+            <p style={{ margin: 0, fontSize: '14px', color: '#4b5563' }}>{mr.project.name}</p>
+            <p style={{ margin: '5px 0 0 0', fontSize: '13px', color: '#6b7280' }}>{mr.project.location || ''}</p>
           </div>
           <div style={{ textAlign: 'right' }}>
             <h2 style={{ margin: '0 0 10px 0', fontSize: '22px', fontWeight: 'bold', color: '#111827' }}>MATERIAL REQUEST FORM</h2>
             <div style={{ border: '1px solid #d1d5db', padding: '10px', borderRadius: '4px', backgroundColor: '#f9fafb', display: 'inline-block', textAlign: 'left' }}>
-              <div style={{ marginBottom: '5px' }}><strong>MRF No:</strong> {mr.mrNumber.startsWith('DRAFT') ? <span style={{ color: '#ef4444' }}>{mr.mrNumber}</span> : mr.mrNumber}</div>
+              <div style={{ marginBottom: '5px' }}><strong>MRF No.</strong> {mr.mrNumber.startsWith('DRAFT') ? <span style={{ color: '#ef4444' }}>{mr.mrNumber}</span> : mr.mrNumber}</div>
               <div><strong>Date:</strong> {new Date(mr.createdAt).toLocaleDateString()}</div>
             </div>
           </div>
@@ -116,13 +118,14 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
               <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Item Code</th>
               <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Description</th>
               <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'center' }}>Unit</th>
-              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'right' }}>Benchmark Balance</th>
+              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'right' }}>Benchmark less delivered</th>
               <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'right', backgroundColor: '#e5e7eb', fontWeight: 'bold' }}>Requested Qty</th>
             </tr>
           </thead>
           <tbody>
             {mr.items.map((item, index) => {
               const boq = item.consolidatedBoqItem;
+              if(!boq || boq.projectId!==mr.projectId) return <tr key={item.id}><td colSpan={6}>Material reference unavailable. Review before submission.</td></tr>;
               const balance = boq.quantity - boq.deliveredQty;
               return (
                 <React.Fragment key={item.id}>
