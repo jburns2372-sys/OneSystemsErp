@@ -256,7 +256,7 @@ BEGIN
     END IF;
 
     IF NOT (v_meaningful_ref AND v_rec_meaningful AND v_rec_ref <> v_norm_ref) THEN
-      IF v_rec_name <> '' AND (v_rec_name = v_norm_name OR pg_catalog.position(v_norm_name IN v_rec_name) > 0 OR pg_catalog.position(v_rec_name IN v_norm_name) > 0) THEN
+      IF v_rec_name <> '' AND (v_rec_name = v_norm_name OR pg_catalog.strpos(v_rec_name, v_norm_name) > 0 OR pg_catalog.strpos(v_norm_name, v_rec_name) > 0) THEN
         v_similar_count := v_similar_count + 1;
       END IF;
     END IF;
