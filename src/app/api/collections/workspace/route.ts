@@ -23,6 +23,7 @@ function mapErrorStatus(message: string): number {
   if (
     upper.includes('DUPLICATE_') ||
     upper.includes('ALREADY_POSTED') ||
+    upper.includes('ALREADY_REVERSED') ||
     upper.includes('DUPLICATE_TAX_CREDIT') ||
     upper.includes('DUPLICATE_ALLOCATION')
   ) {
