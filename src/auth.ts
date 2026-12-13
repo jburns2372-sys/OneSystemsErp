@@ -128,10 +128,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const isValid = await bcrypt.compare(password, user.passwordHash);
         if (!isValid) {
           const nextAttempts = (user.failedLoginAttempts || 0) + 1;
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { failedLoginAttempts: { increment: 1 } },
-          });
+          // Persist real FAILED_LOGIN SecurityEvent FIRST (never blocked if User counter update is restricted)
           await logFullSecurityEvent({
             userId: user.id,
             userEmail: user.email || undefined,
@@ -143,22 +140,30 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             status: 'BLOCKED',
             threatType: nextAttempts >= 5 ? 'BRUTE_FORCE_SUSPECTED' : 'FAILED_LOGIN',
             threatDetected: nextAttempts >= 5 ? `Repeated failed login attempts (${nextAttempts})` : 'Invalid credentials supplied',
-            systemResponse: 'Authentication rejected and failed-attempt counter incremented',
+            systemResponse: 'Authentication rejected and failed-login security event persisted',
             result: 'BLOCKED',
             severity: nextAttempts >= 5 ? 'HIGH' : 'MEDIUM',
             category: 'AUTHENTICATION',
             message: `Invalid password supplied for account (attempt #${nextAttempts}).`,
             simulated: false,
           }).catch(() => {});
+          await prisma.user
+            .update({
+              where: { id: user.id },
+              data: { failedLoginAttempts: { increment: 1 } },
+            })
+            .catch(() => {});
           return null;
         }
 
-        // On success, reset failed login attempts
+        // On success, reset failed login attempts (non-blocking if runtime role lacks User UPDATE)
         if ((user.failedLoginAttempts || 0) > 0) {
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { failedLoginAttempts: 0 },
-          });
+          await prisma.user
+            .update({
+              where: { id: user.id },
+              data: { failedLoginAttempts: 0 },
+            })
+            .catch(() => {});
         }
 
         // Return minimal safe object
