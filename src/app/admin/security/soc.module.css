@@ -382,6 +382,10 @@
   background: #080b14;
 }
 
+.mapFrame :global(.soc-dark-map-tiles) {
+  filter: invert(100%) hue-rotate(185deg) brightness(84%) contrast(94%) saturate(70%);
+}
+
 .tableWrap {
   width: 100%;
   overflow-x: auto;
