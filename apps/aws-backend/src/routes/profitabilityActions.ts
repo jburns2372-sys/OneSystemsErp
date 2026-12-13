@@ -28,13 +28,18 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
     const activeAwardedItems =
       awardedItems.length > 0 ? awardedItems : await prisma.awardedBOQItem.findMany({ where: { projectId } });
 
-    const contractRevenue = activeAwardedItems.reduce((acc, item) => acc + Number(item.revisedContractAmount || item.totalCost || 0), 0);
+    const project = await prisma.project.findUniqueOrThrow({where:{id:projectId},include:{
+      variationOrders:{where:{currentStatus:'APPROVED'}},
+      procurementBenchmarkItems:{select:{totalCost:true}}
+    }});
+    const contractRevenue = project.contractAmount ? project.variationOrders.reduce((sum,v)=>
+      sum+Number(v.additionalAmount || 0)-Number(v.deductiveAmount || 0),Number(project.contractAmount)) : activeAwardedItems.reduce((acc, item) => acc + Number(item.revisedContractAmount || item.totalCost || 0), 0);
 
     // 2. Procurement Benchmark BOQ -> Target Execution Cost
     const benchmarkItems = await prisma.consolidatedBOQItem.findMany({
       where: { projectId },
     });
-    const targetExecutionCost = benchmarkItems.reduce((acc, item) => acc + Number(item.revisedTotalCost || item.totalCost || 0), 0);
+    const targetExecutionCost = project.procurementBenchmarkItems.length ? project.procurementBenchmarkItems.reduce((sum,b)=>sum+Number(b.totalCost),0) : benchmarkItems.reduce((acc, item) => acc + Number(item.revisedTotalCost || item.totalCost || 0), 0);
 
     // 3. Actual Cost from ProjectCostLedger (approved entries)
     const costLedger = await prisma.projectCostLedger.findMany({

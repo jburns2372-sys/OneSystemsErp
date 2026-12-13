@@ -8,10 +8,13 @@ export default function LockConsolidatedBOQButton({ projectId, isLocked }: { pro
 
   const handleToggle = async () => {
     const actionName = isLocked ? 'UNLOCK' : 'LOCK';
-    if (confirm(`Are you sure you want to ${actionName} this Procurement Benchmark BOQ?`)) {
+    if (confirm(`Are you sure you want to ${actionName} this Master Materials List?`)) {
       setIsLoading(true);
-      await toggleConsolidatedBOQLock(projectId, !isLocked);
-      setIsLoading(false);
+      try {
+        const result=await toggleConsolidatedBOQLock(projectId,!isLocked);
+        if(!result.ok) alert(result.message);
+      } catch { alert('Unable to change the materials lock.'); }
+      finally { setIsLoading(false); }
     }
   };
 
@@ -34,7 +37,7 @@ export default function LockConsolidatedBOQButton({ projectId, isLocked }: { pro
         transition: 'all 0.2s ease',
       }}
     >
-      {isLoading ? '...' : (isLocked ? '🔒 Locked' : '🔓 Unlock')}
+      {isLoading ? '...' : (isLocked ? 'Unlock Materials' : 'Lock Materials')}
     </button>
   );
 }

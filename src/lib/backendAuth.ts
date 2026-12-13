@@ -111,7 +111,10 @@ export async function buildAuthenticatedBackendRequest(
   }
 
   const cookieStore = await cookies();
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || undefined;
+  // Bind a directory deletion to the selected row. The backend verifies the administrator and empty-project constraint.
+  const deleteTarget = init.method === 'DELETE' && ['SUPER_ADMIN','SYSTEM_ADMIN'].includes(actor.role)
+    ? /^\/api\/projects\/([a-zA-Z0-9_-]+)$/.exec(rawTarget)?.[1] : undefined;
+  const activeProjectId = deleteTarget || cookieStore.get('activeProjectId')?.value || undefined;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || undefined;
   const allowedSimulatedRole =
     rawSimulatedRole && PRIVILEGED_SIMULATION_ROLES.has(actor.role)
@@ -196,4 +199,3 @@ export async function fetchAuthenticatedBackend(
   const prepared = await buildAuthenticatedBackendRequest(input, init, options);
   return fetch(prepared.url, prepared.init);
 }
-

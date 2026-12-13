@@ -181,7 +181,9 @@ export default async function ProjectsPage() {
                 <td style={{ display: 'flex', gap: '15px', alignItems: 'center', height: '100%' }}>
                   <Link href={`/projects/${project.id}`} className={styles.actionLink}>View Details</Link>
                   <PermissionGuard permissions={permissions} moduleName="PROJECT_MANAGEMENT" action="canDelete">
-                    <DeleteProjectButton projectId={project.id} />
+                    {project._count.uboqSourceDocuments || project.consolidatedBoqItems.length ?
+                    <span title="Only empty projects can be deleted">Protected · linked records</span> :
+                    <DeleteProjectButton projectId={project.id} />}
                   </PermissionGuard>
                 </td>
               </tr>

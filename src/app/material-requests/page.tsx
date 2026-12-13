@@ -1,3 +1,4 @@
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { verifySession } from '@/lib/dal/auth';
 import styles from '../projects/page.module.css';
 import { prisma } from '@/lib/prisma';
@@ -17,16 +18,6 @@ export default async function MaterialRequestsPage() {
   const userId = __session?.id || '';
   const permissions = await getUserPermissions(userId);
   const simulatedRole = cookieStore.get('simulatedRole')?.value;
-  console.log('--- DEBUG PERMS ---');
-  console.log('UserId:', userId);
-  console.log('IS_ADMIN:', permissions.IS_ADMIN);
-  console.log('PROCUREMENT:', permissions.PROCUREMENT);
-  console.log('-------------------');
-  console.log('UserId:', userId);
-  console.log('IS_ADMIN:', permissions.IS_ADMIN);
-  console.log('PROCUREMENT:', permissions.PROCUREMENT);
-  console.log('-------------------');
-
   const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
@@ -44,7 +35,7 @@ export default async function MaterialRequestsPage() {
     whereClause.projectId = activeProjectId;
   }
 
-  const requests = await prisma.materialRequest.findMany({
+  const loadRequests = () => prisma.materialRequest.findMany({
     where: whereClause,
     orderBy: { createdAt: 'desc' },
     include: { 
@@ -56,10 +47,15 @@ export default async function MaterialRequestsPage() {
     }
   });
 
+  const requests=activeProjectId && __session ? await withUboqRlsContext(
+    {userId,sessionVersion:__session.sessionVersion ?? 0,projectId:activeProjectId}, async()=>loadRequests()
+  ) : await loadRequests();
+
   const discoveredLocked = await listAuthorizedProjects(
     prisma,
     { userId, sessionVersion: __session?.sessionVersion ?? 0 },
     {
+      previewRecent: !simulatedRole,
       fallbackActiveProjectId: activeProjectId,
       fetchById: async (pid) => {
         const p = await prisma.project.findUnique({

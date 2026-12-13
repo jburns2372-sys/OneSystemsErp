@@ -161,8 +161,8 @@ export default function ConsolidatedBOQViewer({
             {totalItems} grouped items &bull; 
             {showRevised && hasAnyVOImpact ? (
               <>
-                {' '}Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                {' '}&bull; Revised: <strong style={{ color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong>
+                {' '}Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {' '}&bull; Revised: <strong style={{ color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </>
             ) : (
               <> Total Value: ₱ {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>
@@ -319,19 +319,19 @@ export default function ConsolidatedBOQViewer({
         }}>
           <div style={{ flex: 1, minWidth: '140px' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Original Contract</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px' }}>
             <div style={{ fontSize: '0.75rem', color: '#00c853', textTransform: 'uppercase', letterSpacing: '0.5px' }}>+ VO Additive</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#00c853' }}>₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#00c853' }}>₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px' }}>
             <div style={{ fontSize: '0.75rem', color: '#ff5252', textTransform: 'uppercase', letterSpacing: '0.5px' }}>- VO Deductive</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ff5252' }}>₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ff5252' }}>₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px', borderLeft: '2px solid rgba(255,255,255,0.15)', paddingLeft: '20px' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Revised Contract</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
         </div>
       )}
@@ -535,9 +535,9 @@ export default function ConsolidatedBOQViewer({
               <th colSpan={showRevised && hasAnyVOImpact ? (isLocked ? 11 : 10) : (isLocked ? 8 : 7)} style={{ textAlign: 'right', fontWeight: 'bold', fontSize: '1.05rem', padding: '15px 10px', backgroundColor: '#e0e0e0', position: 'sticky', bottom: 0, zIndex: 10, borderTop: '2px solid #ccc' }}>
                 {showRevised && hasAnyVOImpact ? (
                   <span>
-                    Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    <span style={{ color: '#2e7d32', margin: '0 12px' }}>+ ₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                    <span style={{ color: '#c62828' }}>- ₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <span style={{ color: '#2e7d32', margin: '0 12px' }}>+ ₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span style={{ color: '#c62828' }}>- ₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     <span style={{ margin: '0 12px' }}>=</span>
                     REVISED TOTAL:
                   </span>

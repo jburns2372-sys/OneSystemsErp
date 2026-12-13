@@ -158,6 +158,7 @@ function formatSafeBenchmarkError(err: unknown, diagnosticRef: string): Benchmar
   if (raw.includes('BENCHMARK_FOOTER_MISMATCH')) {
     return {ok:false,code:'BENCHMARK_FOOTER_MISMATCH',message:'Budget lines disagree with the worksheet total. Import stopped before replacing any rows.',diagnosticRef};
   }
+  if (/MATERIALS_LINKED/.test(raw)) return {ok:false,code:'BENCHMARK_LOCKED_PROTECTED',message:'Linked materials must be reconciled before replacement or deletion.',diagnosticRef};
   if (/BENCHMARK_LOCKED_PROTECTED|BENCHMARK_APPROVED_ITEMS_PROTECTED/i.test(raw)) {
     return {
       ok: false,
@@ -309,6 +310,7 @@ async function replaceProjectProcurementBenchmarkAtomically(params: {
 
           // Atomic replacement: delete only replaceable draft/pending rows + insert all validated rows in SAME tx
           if (existingItems.length > 0) {
+            if (await tx.consolidatedBOQItem.count({where:{projectId}})) throw new Error('MATERIALS_LINKED');
             await tx.procurementBenchmarkItem.deleteMany({
               where: {
                 projectId,
@@ -948,6 +950,7 @@ export async function deleteProcurementBenchmark(projectId: string): Promise<Ben
               throw new Error('BENCHMARK_LOCKED_PROTECTED: Cannot delete a locked Procurement Benchmark.');
             }
 
+            if (await tx.consolidatedBOQItem.count({where:{projectId}})) throw new Error('MATERIALS_LINKED');
             await tx.procurementBenchmarkItem.deleteMany({
               where: { projectId, status: { in: ['DRAFT', 'PENDING', 'CANCELLED', 'VOID'] } },
             });
@@ -974,15 +977,19 @@ export async function lockProjectBOQ(projectId: string) {
   revalidatePath('/projects');
 }
 
-export async function toggleConsolidatedBOQLock(id: string, lockState: boolean) {
-  await prisma.project.update({
-    where: { id },
-    data: { consolidatedBOQLocked: lockState }
-  });
-  revalidatePath(`/projects/${id}`);
+export async function toggleConsolidatedBOQLock(projectId: string, lockState: boolean) {
+  return changeBaselineLock(projectId, 'materials', lockState);
+}
+
+export async function unlockProcurementBenchmark(projectId: string) {
+  return changeBaselineLock(projectId, 'benchmark', false);
 }
 
 export async function lockProcurementBenchmark(projectId: string): Promise<BenchmarkActionResult> {
+  return changeBaselineLock(projectId, 'benchmark', true);
+}
+
+async function changeBaselineLock(projectId: string, kind: 'materials'|'benchmark', lock: boolean): Promise<BenchmarkActionResult> {
   const diagnosticRef = makeBenchmarkDiagnosticRef();
   try {
     const actor = await verifyOperationalSession();
@@ -990,6 +997,10 @@ export async function lockProcurementBenchmark(projectId: string): Promise<Bench
       return { ok: false, code: 'UNAUTHORIZED', message: 'Active authenticated session required.', diagnosticRef };
     }
 
+    if (typeof lock !== 'boolean' || (await cookies()).get('simulatedRole')?.value ||
+        (!lock && !['SUPER_ADMIN','SYSTEM_ADMIN'].includes(actor.role))) {
+      return {ok:false,code:'UNAUTHORIZED',message:'Use an authorized account outside role simulation. Only a system administrator can unlock.',diagnosticRef};
+    }
     await withUboqRlsContext(
       { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId },
       async () => {
@@ -1011,14 +1022,37 @@ export async function lockProcurementBenchmark(projectId: string): Promise<Bench
               userId: actor.userId,
               sessionVersion: actor.sessionVersion,
             });
-            const count = await tx.procurementBenchmarkItem.count({ where: { projectId } });
-            if (count === 0) {
-              throw new Error('BENCHMARK_EMPTY_FILE: Cannot lock an empty Procurement Benchmark.');
+            const project = await tx.project.findUniqueOrThrow({where:{id:projectId}});
+            const master = kind === 'materials';
+            if ((!lock && project.uboqGovernanceEnabled) ||
+                (master && lock && !project.procurementBenchmarkLocked) ||
+                (!master && !lock && project.consolidatedBOQLocked))
+              throw new Error('BASELINE_ORDER');
+            const rows = await tx.procurementBenchmarkItem.findMany({where:{projectId}});
+            if (!rows.length) throw new Error('BENCHMARK_EMPTY_FILE');
+            if (!lock && (rows.some(r=>!['DRAFT','PENDING','CANCELLED','VOID'].includes(r.status)) ||
+              await tx.materialRequest.count({where:{projectId}}) ||
+              await tx.commitmentLedger.count({where:{projectId}}))) throw new Error('BASELINE_IN_USE');
+            if (master && lock) {
+              const groups = await tx.consolidatedBOQItem.findMany({where:{projectId,isVariationItem:false}});
+              const links = await tx.bOQMapping.findMany({where:{consolidatedBoqItemId:{in:groups.map(g=>g.id)}}});
+              const byId = new Map(rows.map(r=>[r.id,r] as const));
+              if (!groups.length || links.length!==rows.length || new Set(links.map(l=>l.procurementBenchmarkItemId)).size!==rows.length ||
+                  groups.some(g=>{
+                    const sources=links.filter(l=>l.consolidatedBoqItemId===g.id).map(l=>byId.get(l.procurementBenchmarkItemId || ''));
+                    return !sources.length || sources.some(r=>!r) ||
+                      new Set(sources.map(r=>JSON.stringify([r?.category,r?.description,r?.unit,r?.itemCode]))).size>1 ||
+                      Math.round(sources.reduce((sum,r)=>sum+(r?.totalCost || 0),0)*100)!==Math.round(g.totalCost*100);
+                  })) throw new Error('BASELINE_MISMATCH');
             }
-            await tx.project.update({
-              where: { id: projectId },
-              data: { procurementBenchmarkLocked: true },
+            const result = await tx.project.updateMany({
+              where:{id:projectId,procurementBenchmarkLocked:master ? project.procurementBenchmarkLocked : !lock,
+                consolidatedBOQLocked:master ? !lock : project.consolidatedBOQLocked},
+              data:master ? {consolidatedBOQLocked:lock} : {procurementBenchmarkLocked:lock}
             });
+            if(result.count!==1) throw new Error('BASELINE_CHANGED');
+            await tx.auditLog.create({data:{userId:actor.userId,userRole:actor.role,moduleName:master?'MASTER_MATERIALS':'PROCUREMENT_BENCHMARK',
+              transactionId:projectId,actionType:lock?'BASELINE_LOCKED':'BASELINE_UNLOCKED',newValue:JSON.stringify({projectId,kind,lock})}});
           },
           { maxWait: 15000, timeout: 30000 }
         );
@@ -1026,8 +1060,17 @@ export async function lockProcurementBenchmark(projectId: string): Promise<Bench
     );
 
     revalidatePath(`/projects/${projectId}`);
-    return { ok: true, message: 'Procurement Benchmark locked and ready for Master Materials List consolidation.' };
+    revalidatePath('/projects');
+    revalidatePath('/material-requests');
+    return {ok:true,message:(kind==='benchmark'?'Benchmark':'Master Materials List')+(lock?' locked.':' unlocked.')};
   } catch (err) {
+    const reasons: Record<string,string> = {
+      BASELINE_ORDER:'Unlock materials first, or lock the benchmark first. Governed baselines require formal revision.',
+      BASELINE_IN_USE:'Approvals, requests or commitments protect this baseline.',
+      BASELINE_MISMATCH:'Review material groups and source amounts before locking.',
+      BASELINE_CHANGED:'The lock state changed. Refresh to see the latest version.'
+    };
+    if(err instanceof Error && Object.hasOwn(reasons,err.message)) return {ok:false,code:'BENCHMARK_LOCKED_PROTECTED',message:reasons[err.message],diagnosticRef};
     return formatSafeBenchmarkError(err, diagnosticRef);
   }
 }

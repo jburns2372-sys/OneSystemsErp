@@ -214,6 +214,12 @@ export default async function ProjectDetailsPage({
   const sourceReview = process.env.VERCEL_ENV === 'preview' && !accessContext.isSimulating &&
     (tab === 'summary' || tab === 'awarded-boq') && projectSourceDocs.length
     ? await withUboqRlsContext(rlsCtx, async () => {
+        if(project.contractAmount && project.startDate){
+          const baseline=await prisma.auditLog.findFirst({where:{transactionId:id,moduleName:'PROCUREMENT_BENCHMARK',actionType:'BASELINE_RECONCILED'},orderBy:{createdAt:'desc'},select:{newValue:true}});
+          const info=JSON.parse(baseline?.newValue || '{}');
+          return info.projectId===id && info.receipt && info.award===project.contractAmount ?
+            'NTP received '+info.receipt+' · Start offset '+info.startOffsetDays+' days · Duration '+info.durationDays+' days' : null;
+        }
         const row = await prisma.auditLog.findFirst({
           where:{moduleName:'UBOQ_SOURCE_REVIEW',transactionId:id},
           orderBy:{createdAt:'desc'},select:{newValue:true,actionType:true}
@@ -461,13 +467,15 @@ export default async function ProjectDetailsPage({
       </div>
 
       {sourceReview && <aside style={{padding:16,marginBottom:16,border:'1px solid #64748b',borderRadius:10}}>
-        <strong>Source review · Awaiting confirmation</strong>
+        <strong>{project.contractAmount && project.startDate ? 'Recorded project baseline' : 'Source review · Awaiting confirmation'}</strong>
         <p style={{whiteSpace:'pre-line',lineHeight:1.6}}>{sourceReview}</p>
         <Link href={'/projects/'+id+'/documents'}>Check original notices</Link>
       </aside>}
       {tab === 'summary' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          <ContractReconciliationBanner projectClient={project.client}
+          <ContractReconciliationBanner projectClient={project.client} projectContractor={project.contractor}
+            recordedAmount={project.contractAmount} start={project.startDate?.toISOString().slice(0,10)}
+            finish={project.originalCompletionDate?.toISOString().slice(0,10)} duration={project.originalContractDuration}
             reconciliation={contractReconciliation}
             needsConfirmationDocs={needsConfirmationDocs}
           />
@@ -504,7 +512,9 @@ export default async function ProjectDetailsPage({
 
       {tab === 'awarded-boq' && (
         <>
-          <ContractReconciliationBanner projectClient={project.client}
+          <ContractReconciliationBanner projectClient={project.client} projectContractor={project.contractor}
+            recordedAmount={project.contractAmount} start={project.startDate?.toISOString().slice(0,10)}
+            finish={project.originalCompletionDate?.toISOString().slice(0,10)} duration={project.originalContractDuration}
             reconciliation={contractReconciliation}
             needsConfirmationDocs={needsConfirmationDocs}
           />
@@ -595,6 +605,7 @@ export default async function ProjectDetailsPage({
 
       {tab === 'benchmark' && (
         <ProcurementBenchmarkTab
+          canUnlock={!accessContext.isSimulating && ['SUPER_ADMIN','SYSTEM_ADMIN'].includes(actor.role)}
           comparison={project.procurementBenchmarkItems.length && !accessContext.isSimulating ? await compareRegisteredBenchmark(project.id) : undefined}
           projectId={project.id} 
           isLocked={project.procurementBenchmarkLocked}
@@ -629,7 +640,8 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'profitability' && (
-        <ProfitabilityTab projectId={project.id} />
+        <ProfitabilityTab key={project.id} projectId={project.id} revenue={project.contractAmount ? revisedContractAmount : undefined}
+          budget={project.procurementBenchmarkItems.length ? project.procurementBenchmarkItems.reduce((sum,r)=>sum+r.totalCost,0) : undefined} />
       )}
 
       {tab === 'knowledge' && (

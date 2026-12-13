@@ -6,7 +6,7 @@ import Link from 'next/link';
 import {
   uploadProcurementBenchmark,
   importProcurementBenchmarkFromStoredDocument,
-  lockProcurementBenchmark,
+  lockProcurementBenchmark, unlockProcurementBenchmark,
   deleteProcurementBenchmark,
   type BenchmarkActionResult,
 } from '@/app/actions/mutations';
@@ -27,7 +27,7 @@ export default function ProcurementBenchmarkTab({
   items,
   totalItems,
   totalAmount,
-  comparison,
+  comparison, canUnlock,
   storedDocuments = [],
 }: {
   projectId: string;
@@ -44,11 +44,12 @@ export default function ProcurementBenchmarkTab({
   }>;
   totalItems: number;
   totalAmount: number;
+  canUnlock?: boolean;
   comparison?: Awaited<ReturnType<typeof import("@/app/actions/mutations").compareRegisteredBenchmark>>;
   storedDocuments?: StoredBenchmarkDoc[];
 }) {
   const router = useRouter();
-  const [showSource,setShowSource] = useState(true);
+
   const money = (n:number) => n.toLocaleString('en-PH',{style:'currency',currency:'PHP'});
   const differs = comparison && (comparison.items.length !== totalItems ||
     Math.round(comparison.amount*100) !== Math.round(totalAmount*100));
@@ -290,19 +291,12 @@ export default function ProcurementBenchmarkTab({
       {renderFeedbackBanners()}
       {!isLocked && renderStoredDocsPanel()}
       {comparison === null && <p role="status">Workbook comparison unavailable. Displaying stored amounts only.</p>}
-      {comparison && <section style={{padding:16,border:'1px solid #64748b',borderRadius:12,marginBottom:16}}>
-        <strong>{comparison.sheet} · {comparison.block || 'Selected pricing columns'}</strong>
-        <p>Source lines ({comparison.items.length}) {money(comparison.amount)} · Worksheet total {comparison.footer === null ? 'Not detected' : money(comparison.footer)}</p>
-        <p>Stored minus source {money(totalAmount-comparison.amount)} · {footerMatches ? 'Source sum matches worksheet' : 'Worksheet total unverified'}</p>
-        {differs && <p role="alert" style={{color:'#fbbf24'}}>Review required. The stored benchmark differs from the workbook. Only the stored version feeds other modules.</p>}
-        <button type="button" onClick={()=>setShowSource(!showSource)}>{showSource ? 'View stored rows' : 'Review workbook rows'}</button>
-      </section>}
-
+      {comparison && (differs || (comparison.footer!==null && !footerMatches)) && <p role="alert">Workbook reconciliation required before locking.</p>}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h3>Procurement Benchmark (Forecast BOQ)</h3>
           <p style={{ color: 'var(--text-secondary)' }}>
-            Stored items: {totalItems} | Stored amount: ₱{totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {totalItems} items · {differs ? 'Reconciliation required' : money(totalAmount)}
           </p>
         </div>
 
@@ -320,7 +314,7 @@ export default function ProcurementBenchmarkTab({
             <button
               type="button"
               onClick={handleLock}
-              disabled={isLocking}
+              disabled={isLocking || !!differs || (!!comparison && comparison.footer!==null && !footerMatches)}
               className="btn-primary"
               style={{ backgroundColor: '#00cc66', borderColor: '#00cc66' }}
             >
@@ -341,8 +335,15 @@ export default function ProcurementBenchmarkTab({
                 border: '1px solid rgba(0, 255, 128, 0.3)',
               }}
             >
-              🔒 Benchmark Locked (Protected)
+              🔒 Benchmark locked
             </span>
+            {canUnlock && <button type="button" disabled={isLocking} onClick={async()=>{
+              if(!confirm('Unlock this benchmark? Linked materials and history remain protected.')) return;
+              setIsLocking(true); setNotice(''); setError('');
+              try { applyActionResult(await unlockProcurementBenchmark(projectId)); }
+              catch { setError('Unable to unlock the benchmark.'); }
+              finally { setIsLocking(false); }
+            }}>Unlock Benchmark</button>}
             <Link
               href={`/projects/${encodeURIComponent(projectId)}?tab=consolidation`}
               style={{ color: '#67e8f9', fontWeight: 700, fontSize: '0.88rem', textDecoration: 'none' }}
@@ -388,7 +389,6 @@ export default function ProcurementBenchmarkTab({
         />
         <div className="excel-table-wrapper">
           <table>
-            <caption style={{background:'#172033',color:'white',padding:10}}>{comparison && showSource ? 'Workbook preview · '+money(comparison.amount) : 'Stored benchmark · '+money(totalAmount)}</caption>
             <thead>
               <tr>
                 <th style={{ width: '120px' }}>Item Code</th>
@@ -401,7 +401,7 @@ export default function ProcurementBenchmarkTab({
               </tr>
             </thead>
             <tbody>
-              {(comparison && showSource ? comparison.items.map(i=>({...i,id:'source-'+i.sourceRowNumber})) : items).map((item, index) => (
+              {items.map((item, index) => (
                 <tr key={item.id || index}>
                   <td>{item.itemCode || '-'}</td>
                   <td>

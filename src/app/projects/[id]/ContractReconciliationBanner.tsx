@@ -3,6 +3,11 @@ import type { CrossDocumentReconciliationReport } from '@/lib/uboq/contract-docu
 import type { DocumentRelevanceAssessment } from '@/lib/uboq/project-relevance';
 
 interface Props {
+  recordedAmount?:number|null;
+  start?:string;
+  finish?:string;
+  duration?:number|null;
+  projectContractor?:string|null;
   projectClient?: string | null;
   reconciliation: CrossDocumentReconciliationReport | null;
   needsConfirmationDocs?: ReadonlyArray<{
@@ -19,7 +24,7 @@ function fmtPhp(val: number | null | undefined): string {
 
 export default function ContractReconciliationBanner({
   reconciliation,
-  needsConfirmationDocs = [], projectClient,
+  needsConfirmationDocs = [], projectClient, projectContractor, recordedAmount, start, finish, duration,
 }: Props) {
   const hasContractDocs = Boolean(reconciliation && reconciliation.documentsAnalyzed > 0);
   if (!hasContractDocs && needsConfirmationDocs.length === 0) {
@@ -121,7 +126,7 @@ export default function ContractReconciliationBanner({
               {client || (projectClient ? projectClient + ' (project record)' : 'Needs review')}
             </div>
             <div style={{ color: '#cbd5e1', fontSize: '0.76rem' }}>
-              {reconciliation.consensus.awardedContractor ?? 'Contractor pending verification'}
+              {reconciliation.consensus.awardedContractor ?? projectContractor ?? 'Contractor pending verification'}
             </div>
           </div>
 
@@ -155,18 +160,18 @@ export default function ContractReconciliationBanner({
               {reconciliation.consensus.pricingBasis !== 'UNSPECIFIED'
                 ? reconciliation.consensus.pricingBasis.replace('_', ' ')
                 : 'Price basis not stated'}
-              {!isTestOnly ? ' · Pending authorized confirmation' : ''}
+              {!isTestOnly ? (recordedAmount && recordedAmount===reconciliation.consensus.awardedAmount ? ' · Matches recorded award' : ' · Pending authorized confirmation') : ''}
             </div>
           </div>
 
           <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(30, 41, 59, 0.65)' }}>
-            <div style={{ color: '#94a3b8', fontSize: '0.74rem' }}>Schedule Window</div>
+            <div style={{ color: '#94a3b8', fontSize: '0.74rem' }}>{start ? 'Recorded project schedule' : 'Schedule Window'}</div>
             <div style={{ color: '#f8fafc', fontWeight: 600, marginTop: '3px' }}>
-              {reconciliation.consensus.commencementDate ?? 'Start not stated'} &rarr;{' '}
-              {reconciliation.consensus.completionDate ?? 'End not stated'}
+              {start ?? reconciliation.consensus.commencementDate ?? 'Start not stated'} &rarr;{' '}
+              {finish ?? reconciliation.consensus.completionDate ?? 'End not stated'}
             </div>
             <div style={{ color: '#cbd5e1', fontSize: '0.76rem' }}>
-              {reconciliation.consensus.contractDurationDays
+              {duration ? duration + ' calendar days' : reconciliation.consensus.contractDurationDays
                 ? `${reconciliation.consensus.contractDurationDays} calendar days`
                 : 'Duration not stated'}
             </div>

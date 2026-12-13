@@ -158,7 +158,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
               <Wallet size={24} color="var(--accent-color)" />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-secondary)' }}>Revised Contract Value</h3>
+              <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-secondary)' }}>{approvedAdditive !== approvedDeductive ? 'Revised Contract Value' : 'Awarded Contract Amount'}</h3>
               <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>{contractState ?? formatCurrency(revisedContract)}</p>
             </div>
           </div>

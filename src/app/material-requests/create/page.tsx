@@ -1,3 +1,6 @@
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import NewMRFForm from './NewMRFForm';
 
@@ -16,6 +19,12 @@ export default async function NewMRFPage({ searchParams }: { searchParams: Promi
     );
   }
 
+  const actor=await verifyOperationalSession();
+  if(!actor) redirect('/login');
+  const ctx={userId:actor.userId,sessionVersion:actor.sessionVersion,projectId};
+  return withUboqRlsContext(ctx,async()=>{
+  try { await assertProjectGraphOwnership(prisma,{userId:actor.userId,userRole:actor.role,projectId}); }
+  catch { return <p>Unable to verify project access. Return to Material Requests and select an authorized project.</p>; }
   const project = await prisma.project.findUnique({
     where: { id: projectId },
   });
@@ -55,4 +64,5 @@ export default async function NewMRFPage({ searchParams }: { searchParams: Promi
       <NewMRFForm projectId={projectId} items={items} users={users} />
     </div>
   );
+  });
 }
