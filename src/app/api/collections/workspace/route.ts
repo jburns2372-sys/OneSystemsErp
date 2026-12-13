@@ -30,10 +30,13 @@ function mapErrorStatus(message: string): number {
   }
   if (
     upper.includes('INVALID_') ||
-    upper.includes('EXCEEDS_') ||
+    upper.includes('EXCESS_') ||
+    upper.includes('EXCEEDS') ||
     upper.includes('REQUIRED') ||
     upper.includes('NOT FOUND') ||
-    upper.includes('CANNOT_')
+    upper.includes('NOT_FOUND') ||
+    upper.includes('CANNOT_') ||
+    upper.includes('BLOCKED')
   ) {
     return 400;
   }
