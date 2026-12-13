@@ -8,20 +8,13 @@ import { revalidatePath } from 'next/cache';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetchAuthenticatedBackend(endpoint, options);
-
+  const response = await fetchAuthenticatedBackend(endpoint, {...options,signal:AbortSignal.timeout(25000)});
   if (!response.ok) {
-    const errorText = await response.text();
-    let errorMessage = errorText;
-    try {
-      const parsed = JSON.parse(errorText);
-      errorMessage = parsed.error || parsed.message || errorText;
-    } catch {
-      // non-JSON error body
-    }
-    throw new Error(errorMessage || `Backend Error: ${response.status} ${response.statusText}`);
+    const error = response.status === 403 ? 'Access denied. Check your project and procurement permissions.'
+      : response.status === 409 ? 'The form changed. Refresh and verify the recommendation before proceeding.'
+      : response.status === 401 ? 'Please sign in again.' : 'Could not confirm this operation. Refresh before retrying.';
+    return {success:false,error} as T;
   }
-
   return response.json();
 }
 
@@ -77,9 +70,10 @@ export async function deleteCanvass(canvassId: string) {
   return result;
 }
 
-export async function updateSupplierQuotation(quotationId: string, supplierId: string, items: any[]) {
-  return await fetchWithAuth(`/api/canvass/quotations/${quotationId}`, {
+export async function updateSupplierQuotation(canvassId: string, quotationId: string, supplierId: string, items: any[]) {
+  return await fetchWithAuth(`/api/canvass/${canvassId}/quotations/${quotationId}`, {
     method: 'PUT',
     body: JSON.stringify({ supplierId, items })
   });
 }
+

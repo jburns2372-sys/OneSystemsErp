@@ -2,7 +2,7 @@
 
 import React, { useTransition, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter, useParams } from 'next/navigation';
+import { useRouter, useParams, usePathname } from 'next/navigation';
 import { setActiveProjectCookie } from '@/app/actions/activeProject';
 
 export default function ActiveProjectSelector({ 
@@ -19,7 +19,9 @@ export default function ActiveProjectSelector({
   const [isPending, startTransition] = useTransition();
   const syncedUrlProjectRef = useRef<string | null>(null);
 
-  const urlProjectId = (params?.id || params?.projectId) as string | undefined;
+  const path = usePathname();
+  const candidate = params?.projectId || (path?.startsWith('/projects/') ? params?.id : undefined);
+  const urlProjectId = typeof candidate === 'string' ? candidate : undefined;
   const displayProjectId = urlProjectId || activeProjectId;
 
   useEffect(() => {
@@ -145,3 +147,4 @@ export default function ActiveProjectSelector({
     </div>
   );
 }
+

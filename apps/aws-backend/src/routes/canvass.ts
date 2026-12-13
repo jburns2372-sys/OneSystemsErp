@@ -106,13 +106,21 @@ router.post('/:id/quotations', async (req, res) => {
       include: { items: true },
     });
     if (!canvass) return res.status(404).json({ success: false, error: 'Canvass not found' });
+    if (!userId) return res.status(401).json({success:false,error:'Unauthorized'});
+    if (canvass.status !== 'DRAFT') return res.status(409).json({success:false,error:'Draft required'});
     if (userId) {
       await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
     }
 
     const ciMap = new Map(canvass.items.map((ci) => [ci.id, ci]));
 
-    const quotation = await prisma.supplierQuotation.create({
+    if (!Array.isArray(items) || !items.length || items.some(i=>!ciMap.has(i.canvassItemId) || !Number.isFinite(i.unitCost) || i.unitCost<=0 || !Number.isFinite(i.quantityAvailable) || i.quantityAvailable<=0)) {
+      return res.status(400).json({success:false,error:'Invalid quotation lines'});
+    }
+    const quotation = await prisma.$transaction(async tx=>{
+      await tx.canvassForm.update({where:{id,status:'DRAFT',updatedAt:canvass.updatedAt},data:{aiSummary:null,recommendedSupplierId:null}});
+      await tx.supplierQuotation.updateMany({where:{canvassFormId:id},data:{isRecommended:false,aiRank:null,aiRationale:null}});
+    return tx.supplierQuotation.create({
       data: {
         canvassFormId: id,
         supplierId: supplierId,
@@ -135,6 +143,8 @@ router.post('/:id/quotations', async (req, res) => {
       }
     });
 
+    });
+
     res.json({ success: true, quotationId: quotation.id });
   } catch (error: any) {
     console.error('Error adding quotation:', error);
@@ -155,19 +165,28 @@ router.put('/:id/quotations/:quotationId', async (req, res) => {
       include: { items: true },
     });
     if (!canvass) return res.status(404).json({ success: false, error: 'Canvass not found' });
+    if (!userId) return res.status(401).json({success:false,error:'Unauthorized'});
+    if (canvass.status !== 'DRAFT') return res.status(409).json({success:false,error:'Draft required'});
     if (userId) {
       await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
     }
     const ciMap = new Map(canvass.items.map((ci) => [ci.id, ci]));
 
-    await prisma.quotationItem.deleteMany({ where: { quotationId } });
+    if (!Array.isArray(items) || !items.length || items.some(i=>!ciMap.has(i.canvassItemId) || !Number.isFinite(i.unitCost) || i.unitCost<=0 || !Number.isFinite(i.quantityAvailable) || i.quantityAvailable<=0)) {
+      return res.status(400).json({success:false,error:'Invalid quotation lines'});
+    }
+    const quotation = await prisma.$transaction(async tx=>{
+      await tx.canvassForm.update({where:{id,status:'DRAFT',updatedAt:canvass.updatedAt},data:{aiSummary:null,recommendedSupplierId:null}});
+      await tx.supplierQuotation.updateMany({where:{canvassFormId:id},data:{isRecommended:false,aiRank:null,aiRationale:null}});
+
     const totalAmount = items.reduce((acc: number, item: any) => acc + (item.unitCost * item.quantityAvailable), 0);
-    await prisma.supplierQuotation.update({
-      where: { id: quotationId },
+    return tx.supplierQuotation.update({
+      where: { id: quotationId, canvassFormId:id },
       data: {
         supplierId,
         totalAmount,
         items: {
+          deleteMany: {},
           create: items.map((item: any) => {
             const ci = ciMap.get(item.canvassItemId);
             return {
@@ -182,6 +201,8 @@ router.put('/:id/quotations/:quotationId', async (req, res) => {
           })
         }
       }
+    });
+
     });
 
     res.json({ success: true });
@@ -208,6 +229,7 @@ router.post('/:id/generate-po', async (req, res) => {
     if (!canvass) return res.status(404).json({ success: false, error: 'Canvass not found' });
     await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
 
+    if (canvass.status !== 'APPROVED' || !supplierId || supplierId !== canvass.recommendedSupplierId) return res.status(409).json({success:false,error:'Approved recommendation required'});
     const quotation = await prisma.supplierQuotation.findFirst({
       where: { canvassFormId: id, supplierId: supplierId },
       include: {
@@ -296,7 +318,7 @@ router.post('/:id/generate-po', async (req, res) => {
       });
 
       await tx.canvassForm.update({
-        where: { id },
+        where: { id,status:'APPROVED',recommendedSupplierId:supplierId },
         data: { status: 'COMPLETED' }
       });
 
@@ -330,7 +352,7 @@ router.post('/:id/email', async (req, res) => {
 
     res.json({ 
       success: true, 
-      message: `Canvass form successfully emailed to ${suppliers.length} supplier(s).` 
+      message: `Preview only. ${suppliers.length} supplier(s) selected. No messages sent.` 
     });
   } catch (error: any) {
     console.error('Error sending canvass email:', error);
@@ -352,8 +374,9 @@ router.post('/:id/approve', async (req, res) => {
     await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
     if (!canvass.recommendedSupplierId) return res.status(400).json({ success: false, error: 'No recommended supplier to approve.' });
 
+    if (canvass.status !== 'ENDORSED' || !canvass.aiSummary) return res.status(409).json({success:false,error:'Refresh the comparison and status'});
     await prisma.canvassForm.update({
-      where: { id },
+      where: { id,status:'ENDORSED',updatedAt:canvass.updatedAt },
       data: { status: 'APPROVED' }
     });
 
@@ -379,8 +402,9 @@ router.post('/:id/endorse', async (req, res) => {
     await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
     if (!canvass.recommendedSupplierId) return res.status(400).json({ success: false, error: 'No recommended supplier to endorse.' });
 
+    if (canvass.status !== 'DRAFT' || !canvass.aiSummary) return res.status(409).json({success:false,error:'Refresh the comparison and status'});
     await prisma.canvassForm.update({
-      where: { id },
+      where: { id,status:'DRAFT',updatedAt:canvass.updatedAt },
       data: { status: 'ENDORSED' }
     });
 
@@ -429,3 +453,4 @@ router.delete('/:id', async (req, res) => {
 });
 
 export default router;
+
