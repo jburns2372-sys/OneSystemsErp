@@ -5,6 +5,7 @@ import {
   isGlobalTenantAdminRole,
   withUboqRlsContext,
 } from '@/lib/uboq/project-ownership';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 
 const COLLECTION_POSTING_ROLES = new Set([
   'SUPER_ADMIN',
@@ -22,6 +23,7 @@ export interface CollectionActorContext {
   readonly userId: string;
   readonly role: string;
   readonly sessionVersion?: number;
+  readonly activeProjectId?: string | null;
 }
 
 export async function assertCollectionPostingAuthority(actor: CollectionActorContext): Promise<void> {
@@ -47,34 +49,70 @@ export async function fetchOutstandingReceivables(actor?: CollectionActorContext
   if (!actor?.userId) return [];
 
   const isGlobal = isGlobalTenantAdminRole(actor.role);
-  return await prisma.billing.findMany({
-    where: {
-      status: { in: ['APPROVED', 'PARTIALLY_PAID'] },
-      ...(isGlobal
-        ? {}
-        : {
-            project: {
-              OR: [
-                { managerId: actor.userId },
-                {
-                  userAssignments: {
-                    some: {
-                      userId: actor.userId,
-                      assignmentStatus: { in: ['active', 'ACTIVE'] },
+  const sessionVersion = actor.sessionVersion ?? 0;
+  const preferred = actor.activeProjectId && actor.activeProjectId !== 'ALL' ? actor.activeProjectId : null;
+
+  let projectIds: string[] = [];
+  if (preferred) {
+    projectIds = [preferred];
+  } else {
+    const discovered = await listAuthorizedProjectsBasic(
+      prisma,
+      { userId: actor.userId, sessionVersion },
+      { previewRecent: true }
+    );
+    projectIds = discovered.projects.map((p) => p.id);
+  }
+
+  const results: Array<Awaited<ReturnType<typeof prisma.billing.findMany>>[number] & { project: { id: string; name: string }; payments: any[]; deductions: any[] }> = [];
+  for (const pid of projectIds) {
+    try {
+      const rows = await withUboqRlsContext(
+        { projectId: pid, userId: actor.userId, sessionVersion },
+        async () => {
+          await assertProjectGraphOwnership(prisma, {
+            userId: actor.userId,
+            userRole: actor.role,
+            projectId: pid,
+          });
+          return prisma.billing.findMany({
+            where: {
+              projectId: pid,
+              status: { in: ['APPROVED', 'PARTIALLY_PAID'] },
+              ...(isGlobal
+                ? {}
+                : {
+                    project: {
+                      OR: [
+                        { managerId: actor.userId },
+                        {
+                          userAssignments: {
+                            some: {
+                              userId: actor.userId,
+                              assignmentStatus: { in: ['active', 'ACTIVE'] },
+                            },
+                          },
+                        },
+                      ],
                     },
-                  },
-                },
-              ],
+                  }),
             },
-          }),
-    },
-    include: {
-      project: { select: { id: true, name: true } },
-      payments: true,
-      deductions: true,
-    },
-    orderBy: { billingDate: 'desc' },
-  });
+            include: {
+              project: { select: { id: true, name: true } },
+              payments: true,
+              deductions: true,
+            },
+            orderBy: { billingDate: 'desc' },
+          });
+        }
+      );
+      results.push(...(rows as any));
+    } catch {
+      // Skip inaccessible project
+    }
+  }
+
+  return results.sort((a, b) => new Date(b.billingDate).getTime() - new Date(a.billingDate).getTime());
 }
 
 export async function recordCollection(

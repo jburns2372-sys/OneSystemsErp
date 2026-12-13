@@ -33,9 +33,20 @@ export default async function PayrollPage() {
   );
   periods.sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
 
-  const workers = await prisma.worker.findMany({
-    orderBy: { lastName: 'asc' }
-  });
+  let workers: any[] = [];
+  let workerAccessPendingDba = false;
+  try {
+    const scope = await import('@/lib/uboq/module-scope').then((m) => m.getActiveProjectScope(activeProjectId));
+    workers = scope
+      ? await scope.run(() => prisma.worker.findMany({ orderBy: { lastName: 'asc' } }))
+      : await prisma.worker.findMany({ orderBy: { lastName: 'asc' } });
+  } catch (err: any) {
+    if (String(err?.message || '').includes('permission denied') || err?.code === '42501') {
+      workerAccessPendingDba = true;
+    } else {
+      throw err;
+    }
+  }
 
   const discoveredProjects = await listAuthorizedProjectsBasic(
     prisma,
@@ -50,6 +61,11 @@ export default async function PayrollPage() {
         <div className={styles.headerTitle} style={{ marginBottom: '15px' }}>
           <h1>Payroll Dashboard</h1>
         </div>
+        {workerAccessPendingDba && (
+          <div role="alert" style={{ marginBottom: '16px', padding: '12px 16px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.45)', color: '#fde68a', fontSize: '0.88rem' }}>
+            <strong>Worker database access requires DBA scoped-RLS migration.</strong> Apply controlled migration <code>20261214010000_phase9_m07_m11_scoped_rls_and_grants</code> under authorized DBA custody. [DB_ACCESS_PENDING_DBA_CUSTODY]
+          </div>
+        )}
         <PayrollSubNav />
         <PayrollClient periods={periods} workers={workers} projects={projects} currentUserId={currentUserId} permissions={permissions} />
       </header>

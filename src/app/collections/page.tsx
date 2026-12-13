@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { fetchOutstandingReceivables } from '@/services/collectionService';
@@ -11,11 +12,13 @@ export default async function CollectionsDashboard() {
   if (!actor) {
     redirect('/login');
   }
+  const activeProjectId = (await cookies()).get('activeProjectId')?.value || null;
 
   const receivables = await fetchOutstandingReceivables({
     userId: actor.userId,
     role: actor.role,
     sessionVersion: actor.sessionVersion,
+    activeProjectId,
   });
 
   let totalOutstanding = 0;

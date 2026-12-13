@@ -60,7 +60,8 @@ BEGIN
         FROM public."EmployerPayrollAuthority" epa
         WHERE epa."userId" = v_user.id
           AND epa."employerId" = p."employerId"
-          AND UPPER(COALESCE(epa.status, '')) = 'ACTIVE'
+          AND epa.enabled = true
+          AND epa."revokedAt" IS NULL
       )
     )
     ORDER BY p."createdAt" DESC, p.id ASC;

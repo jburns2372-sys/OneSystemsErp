@@ -10,15 +10,32 @@ import PCAccountRow from './PCAccountRow';
 export const dynamic = 'force-dynamic';
 
 export default async function PettyCashPage() {
-  const [__session, cookieStore, accounts, users] = await Promise.all([
+  const [__session, cookieStore, users] = await Promise.all([
     verifySession(),
     cookies(),
-    prisma.pettyCashAccount.findMany({
-      include: { project: true, custodian: true }
-    }),
     prisma.user.findMany({ select: { id: true, name: true } }),
   ]);
   const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  let accounts: any[] = [];
+  let accessPendingDba = false;
+  try {
+    const scope = await import('@/lib/uboq/module-scope').then((m) => m.getActiveProjectScope(activeProjectId));
+    accounts = scope
+      ? await scope.run(() =>
+          prisma.pettyCashAccount.findMany({
+            include: { project: true, custodian: true },
+          })
+        )
+      : await prisma.pettyCashAccount.findMany({
+          include: { project: true, custodian: true },
+        });
+  } catch (err: any) {
+    if (String(err?.message || '').includes('permission denied') || err?.code === '42501') {
+      accessPendingDba = true;
+    } else {
+      throw err;
+    }
+  }
   const discoveredProjects = await listAuthorizedProjectsBasic(
     prisma,
     { userId: __session?.id || '', sessionVersion: __session?.sessionVersion ?? 0 },
@@ -35,6 +52,11 @@ export default async function PettyCashPage() {
         </div>
         <PettyCashClient projects={projects} users={users} />
       </header>
+      {accessPendingDba && (
+        <div role="alert" style={{ marginBottom: '16px', padding: '12px 16px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.45)', color: '#fde68a', fontSize: '0.88rem' }}>
+          <strong>Petty Cash database access requires DBA scoped-RLS migration.</strong> Apply controlled migration <code>20261214010000_phase9_m07_m11_scoped_rls_and_grants</code> under authorized DBA custody. [DB_ACCESS_PENDING_DBA_CUSTODY]
+        </div>
+      )}
 
       <div className={styles.tableContainer}>
         <table className={styles.table}>

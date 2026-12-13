@@ -1,3 +1,4 @@
+import { executeAuthorizedGate9dScheduleMutation } from '@/lib/services/schedule-gateway';
 import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { verifyApiSession } from '@/lib/dal/auth';
@@ -20,8 +21,15 @@ export async function POST(req: any, context: any) {
   if (!__rlsParams?.id) {
     return _rls_POST();
   }
-  return withUboqRlsContext(
-    { userId: __rlsSession.id, sessionVersion: __rlsSession.sessionVersion, projectId: __rlsParams.id },
-    () => _rls_POST()
-  );
+  try {
+    return await executeAuthorizedGate9dScheduleMutation(
+      { projectId: __rlsParams.id, actorUserId: __rlsSession.id, actorSessionVersion: __rlsSession.sessionVersion, action: 'APPROVE' },
+      () => _rls_POST()
+    );
+  } catch (err: any) {
+    if (String(err?.message || '').includes('Access Denied') || String(err?.message || '').includes('SCHEDULING_ACCESS_DENIED')) {
+      return NextResponse.json({ error: err.message }, { status: 403 });
+    }
+    throw err;
+  }
 }

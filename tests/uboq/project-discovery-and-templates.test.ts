@@ -148,10 +148,27 @@ async function run() {
   );
   assert.ok(migSql.includes('phase9_list_authorized_project_ids'));
   assert.ok(migSql.includes('uboq_verify_signed_rls_proof'));
+  assert.ok(migSql.includes('epa.enabled = true'));
+  assert.ok(migSql.includes('epa."revokedAt" IS NULL'));
+  assert.ok(!migSql.includes('epa.status'), 'Must NOT reference nonexistent EmployerPayrollAuthority.status column');
   assert.ok(migSql.includes('OWNER TO oserp_migrations_owner'));
   assert.ok(migSql.includes('REVOKE ALL ON FUNCTION'));
   assert.ok(rbSql.includes('DROP FUNCTION IF EXISTS public.phase9_list_authorized_project_ids'));
-  console.log('PASS [4]: Controlled discovery RPC migration & rollback SQL security invariants verified');
+
+  const m07Mig = fs.readFileSync(
+    path.resolve(__dirname, '../../prisma/migrations/20261214010000_phase9_m07_m11_scoped_rls_and_grants/migration.sql'),
+    'utf8'
+  );
+  const m07Rb = fs.readFileSync(
+    path.resolve(__dirname, '../../prisma/migrations/20261214010000_phase9_m07_m11_scoped_rls_and_grants/rollback.sql'),
+    'utf8'
+  );
+  for (const tbl of ['PettyCashAccount', 'PaymentBatch', 'Worker', 'PayrollBankAccount']) {
+    assert.ok(m07Mig.includes(`ALTER TABLE public."${tbl}" FORCE ROW LEVEL SECURITY`), `Missing FORCE RLS on ${tbl}`);
+    assert.ok(m07Mig.includes(`GRANT SELECT, INSERT, UPDATE ON public."${tbl}"`), `Missing scoped grant on ${tbl}`);
+    assert.ok(m07Rb.includes(`REVOKE SELECT, INSERT, UPDATE ON public."${tbl}"`), `Missing rollback revoke on ${tbl}`);
+  }
+  console.log('PASS [4]: Controlled discovery & M07/M11 scoped-RLS migrations + rollback SQL invariants verified');
 
   // 5. Verify all 10 required Owner-simplified UI labels + tooltips exist in MasterBoqReportBuilderClient.tsx
   const builderSrc = fs.readFileSync(

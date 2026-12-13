@@ -1,5 +1,36 @@
 import { prismaBase } from '@/lib/prisma-base';
+import { transactionContext } from '@/lib/prisma';
+import { checkUserAccess } from '@/lib/accessControl';
+import { applyProjectRlsSessionVars, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { Prisma, ScheduleWorkflowAction } from '@prisma/client';
+
+/**
+ * Authorized Gate 9D schedule mutation gateway.
+ * Verifies RBAC/PBAC via checkUserAccess, binds signed PostgreSQL RLS context,
+ * and enters GATE9_WORKFLOW_ENGINE provenance without weakening GATE9D_DIRECT_MUTATION_REJECTED.
+ */
+export async function executeAuthorizedGate9dScheduleMutation<T>(
+  params: {
+    projectId: string;
+    actorUserId: string;
+    actorSessionVersion: number;
+    action: 'CREATE' | 'UPDATE' | 'DELETE' | 'APPROVE';
+  },
+  mutationFn: () => Promise<T>
+): Promise<T> {
+  const access = await checkUserAccess(params.actorUserId, params.projectId, 'Scheduling', params.action);
+  if (!access.allowed) {
+    throw new Error(access.denialReason || 'SCHEDULING_ACCESS_DENIED');
+  }
+  return withUboqRlsContext(
+    {
+      projectId: params.projectId,
+      userId: params.actorUserId,
+      sessionVersion: params.actorSessionVersion,
+    },
+    () => transactionContext.run({ sourceProvenance: 'GATE9_WORKFLOW_ENGINE' }, mutationFn)
+  );
+}
 
 export async function executeStartTechnicalReviewMutation({
   projectId,
@@ -19,6 +50,7 @@ export async function executeStartTechnicalReviewMutation({
   action: ScheduleWorkflowAction;
 }) {
   return prismaBase.$transaction(async (tx) => {
+    await applyProjectRlsSessionVars(tx, { projectId, userId: actorUserId, sessionVersion: actorSessionVersion });
     // 1. Check Idempotency
     const existing = await tx.scheduleWorkflowTransition.findUnique({
       where: {
@@ -131,6 +163,7 @@ export async function executeAddRequiredReviewCommentsMutation({
   actorNameSnapshot: string;
 }) {
   return prismaBase.$transaction(async (tx) => {
+    await applyProjectRlsSessionVars(tx, { projectId, userId: actorUserId, sessionVersion: actorSessionVersion });
     // Read Schedule
     const currentSchedule = await tx.projectSchedule.findUnique({
       where: { id: scheduleId, projectId },
@@ -238,6 +271,7 @@ export async function executeAddFinanceReviewCommentMutation({
   actorNameSnapshot: string;
 }) {
   return prismaBase.$transaction(async (tx) => {
+    await applyProjectRlsSessionVars(tx, { projectId, userId: actorUserId, sessionVersion: actorSessionVersion });
     // Read Schedule
     const currentSchedule = await tx.projectSchedule.findUnique({
       where: { id: scheduleId, projectId },
@@ -319,6 +353,7 @@ export async function executeTechnicalApprovalMutation({
   comments: string;
 }) {
   return prismaBase.$transaction(async (tx) => {
+    await applyProjectRlsSessionVars(tx, { projectId, userId: actorUserId, sessionVersion: actorSessionVersion });
     const currentSchedule = await tx.projectSchedule.findUnique({
       where: { id: scheduleId, projectId },
     });
@@ -388,6 +423,7 @@ export async function executeFinanceApprovalMutation({
   actorNameSnapshot: string;
 }) {
   return prismaBase.$transaction(async (tx) => {
+    await applyProjectRlsSessionVars(tx, { projectId, userId: actorUserId, sessionVersion: actorSessionVersion });
     const currentSchedule = await tx.projectSchedule.findUnique({
       where: { id: scheduleId, projectId },
     });
@@ -467,6 +503,7 @@ export async function executeFinalBaselineRecommendationMutation({
   actorNameSnapshot: string;
 }) {
   return prismaBase.$transaction(async (tx) => {
+    await applyProjectRlsSessionVars(tx, { projectId, userId: actorUserId, sessionVersion: actorSessionVersion });
     const currentSchedule = await tx.projectSchedule.findUnique({
       where: { id: scheduleId, projectId },
     });
@@ -535,6 +572,7 @@ export async function executeBaselineActivationMutation({
   requestFingerprint: string;
 }) {
   return prismaBase.$transaction(async (tx) => {
+    await applyProjectRlsSessionVars(tx, { projectId, userId: actorUserId, sessionVersion: actorSessionVersion });
     // 1. Idempotency Check
     const existingActivation = await tx.baselineActivation.findUnique({
       where: { idempotencyKey }
