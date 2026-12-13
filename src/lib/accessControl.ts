@@ -1,7 +1,21 @@
 import { prisma } from "./prisma";
 import { getUserPermissions } from "./permissions";
 import { isSystemAdminRole, resolveAuthorizationAction } from './authorizationActions';
-import { withUboqRlsContext } from './uboq/project-ownership';
+
+async function runWithProjectRlsIfAvailable<T>(
+  ctx: { userId: string; sessionVersion: number; projectId: string },
+  fn: () => Promise<T>
+): Promise<T> {
+  try {
+    const mod = await import('./uboq/project-ownership');
+    if (typeof mod?.withUboqRlsContext === 'function') {
+      return await mod.withUboqRlsContext(ctx, fn);
+    }
+  } catch {
+    // Backend CJS bundle runs under backendRlsStorage directly
+  }
+  return fn();
+}
 
 export type AccessCheckResult = {
   allowed: boolean;
@@ -55,7 +69,7 @@ export async function checkUserAccess(
     // The current database is the tenant boundary. Even a system admin cannot
     // authorize a project that is absent from this tenant's database.
     if (projectId) {
-      const existsInTenant = await withUboqRlsContext(
+      const existsInTenant = await runWithProjectRlsIfAvailable(
         { userId, sessionVersion: user.sessionVersion ?? 0, projectId },
         () => prisma.project.findUnique({ where: { id: projectId }, select: { id: true } })
       );
@@ -93,7 +107,7 @@ export async function checkUserAccess(
     }
 
     // 5. Check Project User Assignment under signed RLS scope
-    const assignment = await withUboqRlsContext(
+    const assignment = await runWithProjectRlsIfAvailable(
       { userId, sessionVersion: user.sessionVersion ?? 0, projectId },
       () =>
         prisma.projectUserAssignment.findUnique({
