@@ -323,6 +323,12 @@ async function run() {
     scope: 'PROJECT',
     selectedProjectId: project.id,
     generatedAt: '2026-12-10T00:00:00Z',
+    companyCoverage: {
+      complete: true,
+      discoveryStatus: 'OK',
+      discoveredProjectCount: 1,
+      disclosureMessage: null,
+    },
     actor: {
       userId: 'usr-approver',
       role: 'SUPER_ADMIN',

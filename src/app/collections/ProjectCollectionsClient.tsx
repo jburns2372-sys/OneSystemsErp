@@ -2,6 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import styles from './collections.module.css';
+import { buildCollectionReportTable } from '@/lib/collections/report-table';
 import type {
   BillingReceivableRow,
   Bir2307CertificateRecord,
@@ -14,26 +16,37 @@ import type {
   WithholdingTaxClassification,
 } from '@/lib/collections/types';
 
-type TabKey = 'overview' | 'billings' | 'record' | 'tax-retention' | 'reports';
+type TabKey = 'overview' | 'billings' | 'collections' | 'deductions' | 'reports';
+type CollectionsSubTab = 'register' | 'new';
+type DeductionsSubTab = 'tax' | 'retention' | 'advances';
 
 const TAB_DEFS: ReadonlyArray<{ key: TabKey; label: string }> = [
-  { key: 'overview', label: '1. Collection Overview' },
-  { key: 'billings', label: '2. Billings & Receivables' },
-  { key: 'record', label: '3. Record Collection' },
-  { key: 'tax-retention', label: '4. Tax Certificates & Retention' },
-  { key: 'reports', label: '5. Reports & Reconciliation' },
+  { key: 'overview', label: 'Overview' },
+  { key: 'billings', label: 'Billings & Receivables' },
+  { key: 'collections', label: 'Collections' },
+  { key: 'deductions', label: 'Deductions & Credits' },
+  { key: 'reports', label: 'Reports' },
 ];
 
 const REPORT_DEFS: ReadonlyArray<{ key: CollectionsReportKey; label: string; desc: string }> = [
-  { key: 'BILLING_COLLECTION_STATEMENT', label: '1. Project Billing & Collection Statement', desc: 'Gross billings, deductions, net collectible, cash collected & balances' },
-  { key: 'STATEMENT_OF_ACCOUNTS', label: '2. Statement of Accounts', desc: 'Client/agency receivable summary with due dates & days past due' },
-  { key: 'AR_AGING', label: '3. Accounts Receivable Aging Report', desc: 'Current, 1-30, 31-60, 61-90, and 90+ days open receivables' },
+  { key: 'BILLING_COLLECTION_STATEMENT', label: '1. Billing & Collection Statement', desc: 'Approved billings, deductions, net collectible, cash & balances' },
+  { key: 'STATEMENT_OF_ACCOUNTS', label: '2. Statement of Accounts', desc: 'Client/agency receivable balances with due dates & days past due' },
+  { key: 'AR_AGING', label: '3. Accounts Receivable Aging', desc: 'Current, 1–30, 31–60, 61–90, and 90+ days open receivables' },
   { key: 'COLLECTION_FORECAST_CASHFLOW', label: '4. Collection Forecast & Cash Flow', desc: 'Expected vs actual monthly project cash inflows' },
-  { key: 'WITHHOLDING_TAX_BIR_2307', label: '5. Withholding Tax & BIR Form 2307 Register', desc: 'EWT, Creditable VAT, verified credits & missing certificate monitor' },
-  { key: 'RETENTION_REGISTER', label: '6. Retention Register', desc: 'Cumulative retention held, release conditions & settlement status' },
-  { key: 'ADVANCE_RECOUPMENT', label: '7. Downpayment & Advance Recoupment', desc: 'Authorized advances, cash collected, recoupments & unrecouped balance' },
-  { key: 'CONSOLIDATED_PROJECT_COLLECTIONS', label: '8. Consolidated Project Collections Report', desc: 'Complete contract-to-cash financial reconciliation summary' },
+  { key: 'WITHHOLDING_TAX_BIR_2307', label: '5. Withholding Tax & BIR 2307', desc: 'EWT, Creditable VAT, verified credits & missing certificates' },
+  { key: 'RETENTION_REGISTER', label: '6. Retention Register', desc: 'Cumulative retention held, release conditions & settlement' },
+  { key: 'ADVANCE_RECOUPMENT', label: '7. Downpayment & Advances', desc: 'Authorized advances, cash collected, recoupments & balance' },
+  { key: 'CONSOLIDATED_PROJECT_COLLECTIONS', label: '8. Consolidated Collections', desc: 'Contract-to-cash financial reconciliation summary' },
 ];
+
+function resolveInitialTab(raw?: string | null): TabKey {
+  const norm = String(raw || 'overview').toLowerCase().trim();
+  if (norm === 'billings') return 'billings';
+  if (norm === 'collections' || norm === 'record') return 'collections';
+  if (norm === 'deductions' || norm === 'tax-retention') return 'deductions';
+  if (norm === 'reports') return 'reports';
+  return 'overview';
+}
 
 function fmtPhp(n: number): string {
   return new Intl.NumberFormat('en-PH', {
@@ -44,18 +57,18 @@ function fmtPhp(n: number): string {
   }).format(Number(n || 0));
 }
 
-function statusBadgeClass(status: string): string {
+function badgeTone(status: string): string {
   const u = String(status || '').toUpperCase();
   if (['FULLY_COLLECTED', 'PAID', 'POSTED', 'VERIFIED', 'UTILIZED', 'CLEARED', 'RELEASED_COLLECTED'].includes(u)) {
-    return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    return `${styles.badge} ${styles.badgeSuccess}`;
   }
-  if (['PARTIALLY_COLLECTED', 'PARTIALLY_PAID', 'PENDING_VERIFICATION', 'FOR_VERIFICATION', 'RECEIVED', 'CORRECTED', 'RELEASE_APPROVED'].includes(u)) {
-    return 'bg-amber-100 text-amber-800 border-amber-200';
+  if (['PARTIALLY_COLLECTED', 'PARTIALLY_PAID', 'PENDING_VERIFICATION', 'FOR_VERIFICATION', 'PENDING_CLEARANCE', 'RECEIVED', 'CORRECTED', 'RELEASE_APPROVED'].includes(u)) {
+    return `${styles.badge} ${styles.badgeWarn}`;
   }
   if (['OVERDUE', 'REVERSED', 'BOUNCED', 'DISPUTED', 'REJECTED', 'CANCELLED'].includes(u)) {
-    return 'bg-rose-100 text-rose-800 border-rose-200';
+    return `${styles.badge} ${styles.badgeDanger}`;
   }
-  return 'bg-slate-100 text-slate-700 border-slate-200';
+  return `${styles.badge} ${styles.badgeNeutral}`;
 }
 
 export default function ProjectCollectionsClient({
@@ -68,20 +81,25 @@ export default function ProjectCollectionsClient({
   initialBillingId?: string | null;
 }) {
   const [workspace, setWorkspace] = useState<CollectionsWorkspacePayload>(initialWorkspace);
-  const [activeTab, setActiveTab] = useState<TabKey>(
-    TAB_DEFS.some((t) => t.key === initialTab) ? (initialTab as TabKey) : 'overview'
+  const [activeTab, setActiveTab] = useState<TabKey>(() => resolveInitialTab(initialTab));
+  const [collectionsSubTab, setCollectionsSubTab] = useState<CollectionsSubTab>(
+    initialTab === 'record' || initialBillingId ? 'new' : 'register'
   );
+  const [deductionsSubTab, setDeductionsSubTab] = useState<DeductionsSubTab>('tax');
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Tab 2 Filters & Modals
+  // Tab 2: Billings Filters, Sort, Pagination, Drawer & Schedule Modal
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [sortField, setSortField] = useState<'billingDate' | 'dueDate' | 'outstandingRegularBalance' | 'grossApprovedBilling'>('billingDate');
+  const [sortField, setSortField] = useState<'billingDate' | 'dueDate' | 'outstandingRegularBalance' | 'netCollectibleAmount'>('billingDate');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
+  const [pageIdx, setPageIdx] = useState(1);
+  const PAGE_SIZE = 10;
   const [inspectBilling, setInspectBilling] = useState<BillingReceivableRow | null>(null);
   const [scheduleEditBilling, setScheduleEditBilling] = useState<BillingReceivableRow | null>(null);
   const [editDueDate, setEditDueDate] = useState('');
@@ -89,7 +107,11 @@ export default function ProjectCollectionsClient({
   const [editRetCond, setEditRetCond] = useState('');
   const [editRetDate, setEditRetDate] = useState('');
 
-  // Tab 3 Record Collection Form State
+  // Tab 3A: Collection Register Filters
+  const [regSearch, setRegSearch] = useState('');
+  const [regStatus, setRegStatus] = useState('ALL');
+
+  // Tab 3B: New Collection 3-Step Form State
   const defaultProjectId = workspace.selectedProjectId || workspace.projects[0]?.id || '';
   const [recProjectId, setRecProjectId] = useState(defaultProjectId);
   const [allocations, setAllocations] = useState<
@@ -106,7 +128,9 @@ export default function ProjectCollectionsClient({
   >(() => {
     const pre = initialBillingId
       ? workspace.billings.find((b) => b.id === initialBillingId)
-      : workspace.billings.find((b) => ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID'].includes(b.billingStatus) && b.outstandingRegularBalance > 0.009);
+      : workspace.billings.find(
+          (b) => ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID'].includes(b.billingStatus) && b.outstandingRegularBalance > 0.009
+        );
     return [
       {
         billingId: pre?.id || '',
@@ -134,7 +158,7 @@ export default function ProjectCollectionsClient({
   const [supportingDocName, setSupportingDocName] = useState('');
   const [remarks, setRemarks] = useState('');
 
-  // Tab 4A BIR Form 2307 Form State
+  // Tab 4A: BIR Form 2307 Form State
   const [certEditId, setCertEditId] = useState<string | null>(null);
   const [certProjectId, setCertProjectId] = useState(defaultProjectId);
   const [certRef, setCertRef] = useState('');
@@ -155,7 +179,7 @@ export default function ProjectCollectionsClient({
     { atcCode: 'WV010', taxClassification: 'CREDITABLE_VAT', taxableBase: '1000000', taxRate: '5', taxWithheld: '50000' },
   ]);
 
-  // Tab 4A Tax Rule State
+  // Tax Rules Drawer
   const [showTaxRuleForm, setShowTaxRuleForm] = useState(false);
   const [ruleSector, setRuleSector] = useState<'GOVERNMENT' | 'PRIVATE' | 'CORPORATE'>('GOVERNMENT');
   const [ruleEwt, setRuleEwt] = useState('2');
@@ -164,12 +188,12 @@ export default function ProjectCollectionsClient({
   const [ruleAdv, setRuleAdv] = useState('15');
   const [ruleEffective, setRuleEffective] = useState(() => new Date().toISOString().slice(0, 10));
 
-  // Tab 4B Retention Release Form State
+  // Tab 4B: Retention Release Form State
   const [retReleaseProjectId, setRetReleaseProjectId] = useState(defaultProjectId);
   const [retReleaseAmount, setRetReleaseAmount] = useState('');
   const [retReleaseCondition, setRetReleaseCondition] = useState('Certificate of Final Acceptance Issued');
 
-  // Tab 4C Advance Payment Form State
+  // Advances & Recoupment Form State
   const [advProjectId, setAdvProjectId] = useState(defaultProjectId);
   const [advType, setAdvType] = useState<'DOWNPAYMENT' | 'MOBILIZATION_ADVANCE'>('MOBILIZATION_ADVANCE');
   const [advGross, setAdvGross] = useState('');
@@ -177,7 +201,7 @@ export default function ProjectCollectionsClient({
   const [advVat, setAdvVat] = useState('0');
   const [advApproveNow, setAdvApproveNow] = useState(workspace.actor.canVerifyCollection);
 
-  // Tab 5 Reports State
+  // Tab 5: Reports State
   const [selectedReport, setSelectedReport] = useState<CollectionsReportKey>('BILLING_COLLECTION_STATEMENT');
   const [repClient, setRepClient] = useState('');
 
@@ -224,6 +248,11 @@ export default function ProjectCollectionsClient({
     }
   }
 
+  const activeProject = useMemo(() => {
+    if (workspace.scope === 'COMPANY') return null;
+    return workspace.projects.find((p) => p.id === workspace.selectedProjectId) || workspace.projects[0] || null;
+  }, [workspace.projects, workspace.scope, workspace.selectedProjectId]);
+
   const filteredBillings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return workspace.billings
@@ -240,12 +269,27 @@ export default function ProjectCollectionsClient({
       })
       .sort((a, b) => {
         const dir = sortDir === 'asc' ? 1 : -1;
-        if (sortField === 'outstandingRegularBalance' || sortField === 'grossApprovedBilling') {
+        if (sortField === 'outstandingRegularBalance' || sortField === 'netCollectibleAmount') {
           return (a[sortField] - b[sortField]) * dir;
         }
         return a[sortField].localeCompare(b[sortField]) * dir;
       });
   }, [workspace.billings, searchQuery, typeFilter, statusFilter, dateFrom, dateTo, sortField, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBillings.length / PAGE_SIZE));
+  const pagedBillings = filteredBillings.slice((pageIdx - 1) * PAGE_SIZE, pageIdx * PAGE_SIZE);
+
+  const filteredPayments = useMemo(() => {
+    const q = regSearch.trim().toLowerCase();
+    return workspace.payments.filter((p) => {
+      if (regStatus !== 'ALL' && p.approvalStatus !== regStatus && p.clearanceStatus !== regStatus) return false;
+      if (q) {
+        const hay = `${p.billingNumber} ${p.projectName} ${p.paymentReferenceNumber || ''} ${p.orNumber || ''} ${p.receiptReference || ''} ${p.paymentMethod}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [workspace.payments, regSearch, regStatus]);
 
   const collectibleBillingsForProject = useMemo(
     () =>
@@ -258,21 +302,44 @@ export default function ProjectCollectionsClient({
     [workspace.billings, recProjectId]
   );
 
-  function jumpToRecordCollection(billing: BillingReceivableRow) {
-    setRecProjectId(billing.projectId);
-    setAllocations([
-      {
-        billingId: billing.id,
-        amountPaid: String(billing.outstandingRegularBalance),
-        applyDeductions: false,
-        advanceRecoupment: String(billing.advanceRecoupment),
-        retention: String(billing.retention),
-        ewt: String(billing.creditableIncomeTaxWithheld),
-        vatWithheld: String(billing.creditableVatWithheld),
-        otherDeductions: String(billing.otherDeductions),
-      },
-    ]);
-    setActiveTab('record');
+  const reportSpec = useMemo(
+    () =>
+      buildCollectionReportTable(workspace, selectedReport, {
+        from: dateFrom || null,
+        to: dateTo || null,
+        billingType: typeFilter !== 'ALL' ? typeFilter : null,
+        status: statusFilter !== 'ALL' ? statusFilter : null,
+        client: repClient.trim() || null,
+      }),
+    [workspace, selectedReport, dateFrom, dateTo, typeFilter, statusFilter, repClient]
+  );
+
+  function jumpToNewCollection(billing?: BillingReceivableRow) {
+    if (billing) {
+      setRecProjectId(billing.projectId);
+      setAllocations([
+        {
+          billingId: billing.id,
+          amountPaid: String(billing.outstandingRegularBalance),
+          applyDeductions: false,
+          advanceRecoupment: String(billing.advanceRecoupment),
+          retention: String(billing.retention),
+          ewt: String(billing.creditableIncomeTaxWithheld),
+          vatWithheld: String(billing.creditableVatWithheld),
+          otherDeductions: String(billing.otherDeductions),
+        },
+      ]);
+      setWizardStep(2);
+    } else {
+      setWizardStep(1);
+    }
+    setCollectionsSubTab('new');
+    setActiveTab('collections');
+  }
+
+  function jumpToRequestAdvance() {
+    setDeductionsSubTab('advances');
+    setActiveTab('deductions');
   }
 
   function jumpToUploadCert(billing: BillingReceivableRow) {
@@ -300,7 +367,8 @@ export default function ProjectCollectionsClient({
       });
     }
     if (lines.length > 0) setCertLines(lines);
-    setActiveTab('tax-retention');
+    setDeductionsSubTab('tax');
+    setActiveTab('deductions');
   }
 
   function openEditCertificate(cert: Bir2307CertificateRecord) {
@@ -326,6 +394,8 @@ export default function ProjectCollectionsClient({
         taxWithheld: String(l.taxWithheld),
       }))
     );
+    setDeductionsSubTab('tax');
+    setActiveTab('deductions');
   }
 
   function buildExportUrl(format: 'xlsx' | 'pdf', reportKey: CollectionsReportKey = selectedReport) {
@@ -343,134 +413,170 @@ export default function ProjectCollectionsClient({
   }
 
   const ov = workspace.overview;
+  const billingProgressPct =
+    ov.revisedContractAmount > 0
+      ? Math.min(100, Math.max(0, (ov.totalApprovedProgressBillings / ov.revisedContractAmount) * 100))
+      : 0;
+  const approvedBillingsCount = workspace.billings.filter((b) =>
+    ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'].includes(b.billingStatus)
+  ).length;
+  const progressBillingHref = activeProject ? `/progress-billings/${activeProject.id}/generate` : '/progress-billings';
+
+  // Wizard Reconciliation Summary Calculations
+  const wizardSummary = useMemo(() => {
+    let gross = 0;
+    let prevCollected = 0;
+    let totalDed = 0;
+    let netCol = 0;
+    let currentCash = 0;
+    for (const a of allocations) {
+      const b = workspace.billings.find((row) => row.id === a.billingId);
+      if (!b) continue;
+      gross += b.grossApprovedBilling;
+      prevCollected += b.actualCashCollected;
+      const ded = a.applyDeductions
+        ? Number(a.advanceRecoupment || 0) +
+          Number(a.retention || 0) +
+          Number(a.ewt || 0) +
+          Number(a.vatWithheld || 0) +
+          Number(a.otherDeductions || 0)
+        : b.totalDeductions;
+      totalDed += ded;
+      netCol += Math.max(0, b.grossApprovedBilling - ded);
+      currentCash += Number(a.amountPaid || 0);
+    }
+    return {
+      gross,
+      prevCollected,
+      totalDed,
+      netCol,
+      currentCash,
+      remainingAfter: Math.max(0, netCol - prevCollected - currentCash),
+    };
+  }, [allocations, workspace.billings]);
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6 text-slate-900">
-      {/* Header & Scope Controls */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900">Project Collections</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Simplified client receivables, cash collections, advances, retention, and BIR Form 2307 withholding tax control.
+    <div className={styles.page} data-testid="project-collections-page">
+      {/* ================================================================== */}
+      {/* HEADER WITH PROMINENT PRIMARY ACTIONS                              */}
+      {/* ================================================================== */}
+      <header className={styles.header}>
+        <div className={styles.headerTitleGroup}>
+          <div className={styles.titleRow}>
+            <h1 className={styles.title}>Project Collections</h1>
+            <span
+              className={`${styles.scopePill} ${
+                workspace.scope === 'COMPANY' && !workspace.companyCoverage.complete ? styles.scopePillPartial : ''
+              }`}
+            >
+              {workspace.scope === 'COMPANY'
+                ? workspace.companyCoverage.complete
+                  ? `Company-Wide (${workspace.projects.length})`
+                  : `Company-Wide · Partial (${workspace.projects.length})`
+                : 'Project Scope'}
+            </span>
+          </div>
+          <p className={styles.subtitle}>
+            {activeProject
+              ? `${activeProject.name} — ${activeProject.client}`
+              : `Authorized Portfolio (${workspace.projects.length} project${workspace.projects.length === 1 ? '' : 's'})`}
           </p>
+          <div className={styles.metaRow}>
+            {activeProject?.contractNumber && <span>Contract Ref: {activeProject.contractNumber}</span>}
+            <span>Last refreshed: {new Date(workspace.generatedAt).toLocaleString()}</span>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1">
+
+        <div className={styles.headerActions}>
+          <div className={styles.scopeToggle} role="group" aria-label="View Scope">
             <button
               type="button"
               disabled={busy}
               onClick={() => reloadWorkspace('PROJECT', workspace.selectedProjectId || workspace.projects[0]?.id || null)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
-                workspace.scope === 'PROJECT' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
+              className={`${styles.scopeBtn} ${workspace.scope === 'PROJECT' ? styles.scopeBtnActive : ''}`}
             >
-              Project View
+              Project
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => reloadWorkspace('COMPANY', null)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
-                workspace.scope === 'COMPANY' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
+              className={`${styles.scopeBtn} ${workspace.scope === 'COMPANY' ? styles.scopeBtnActive : ''}`}
             >
-              Company-Wide ({workspace.projects.length})
+              Company-Wide
             </button>
           </div>
-          {workspace.projects.length > 0 && (
-            <select
-              aria-label="Select Project"
-              value={workspace.scope === 'COMPANY' ? 'ALL' : (workspace.selectedProjectId || workspace.projects[0]?.id || '')}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (v === 'ALL') reloadWorkspace('COMPANY', null);
-                else {
-                  setRecProjectId(v);
-                  setCertProjectId(v);
-                  setRetReleaseProjectId(v);
-                  setAdvProjectId(v);
-                  reloadWorkspace('PROJECT', v);
-                }
-              }}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800"
-            >
-              <option value="ALL">All Authorized Projects</option>
-              {workspace.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.client})
-                </option>
-              ))}
-            </select>
-          )}
+          <button
+            type="button"
+            disabled={busy || !workspace.actor.canRecordCollection}
+            onClick={() => jumpToNewCollection()}
+            className={styles.btnPrimary}
+            data-testid="cta-record-collection"
+          >
+            + Record Collection
+          </button>
+          <button
+            type="button"
+            disabled={busy || !workspace.actor.canManageBillings}
+            onClick={jumpToRequestAdvance}
+            className={styles.btnSecondary}
+            data-testid="cta-request-advance"
+          >
+            + Request Advance
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('billings')}
+            className={styles.btnGhost}
+          >
+            View Billings
+          </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => reloadWorkspace()}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className={styles.btnGhost}
           >
-            {busy ? 'Syncing...' : 'Refresh'}
+            {busy ? 'Syncing…' : 'Refresh'}
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Feedback Banner */}
+      {/* Honest Company-Wide Incomplete Discovery Disclosure (Section 12) */}
+      {workspace.scope === 'COMPANY' && !workspace.companyCoverage.complete && workspace.companyCoverage.disclosureMessage && (
+        <div className={`${styles.banner} ${styles.bannerWarning}`} role="status" data-testid="company-coverage-disclosure">
+          <span>
+            <strong>Incomplete Company-Wide Coverage:</strong> {workspace.companyCoverage.disclosureMessage}
+          </span>
+        </div>
+      )}
+
+      {/* Action Feedback Banner */}
       {banner && (
         <div
           role="alert"
-          className={`rounded-xl border px-4 py-3 text-sm font-medium flex items-center justify-between ${
-            banner.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
-          }`}
+          className={`${styles.banner} ${banner.type === 'success' ? styles.bannerSuccess : styles.bannerError}`}
         >
           <span>{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} className="text-xs underline ml-4">
+          <button type="button" onClick={() => setBanner(null)} className={styles.btnGhost}>
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Upstream Prerequisite Notices (Section 5: explicit, actionable, never misleading empty states) */}
-      {workspace.prerequisiteNotices.length > 0 && (
-        <div className="space-y-2">
-          {workspace.prerequisiteNotices.map((n) => (
-            <div
-              key={n.code}
-              className={`rounded-xl border px-4 py-3 text-sm flex flex-col md:flex-row md:items-center md:justify-between gap-2 ${
-                n.severity === 'warning'
-                  ? 'bg-amber-50 border-amber-200 text-amber-900'
-                  : 'bg-blue-50 border-blue-200 text-blue-900'
-              }`}
-            >
-              <div>
-                <span className="font-bold">{n.missingItem}</span>{' '}
-                <span className="text-xs opacity-80">({n.originatingModule})</span>
-                <p className="text-xs mt-0.5">{n.requiredTransaction}</p>
-              </div>
-              <Link
-                href={n.actionHref}
-                className="inline-flex items-center px-3 py-1.5 rounded-lg bg-white border border-current text-xs font-semibold hover:opacity-90 shrink-0"
-              >
-                {n.authorizedAction} →
-              </Link>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Five Principal Tabs */}
-      <nav aria-label="Project Collections Tabs" className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+      {/* ================================================================== */}
+      {/* FIVE PRINCIPAL NAVIGATION TABS                                     */}
+      {/* ================================================================== */}
+      <nav aria-label="Project Collections Tabs" className={styles.tabBar} role="tablist">
         {TAB_DEFS.map((t) => (
           <button
             key={t.key}
             type="button"
+            role="tab"
+            aria-selected={activeTab === t.key}
             data-testid={`collections-tab-${t.key}`}
             onClick={() => setActiveTab(t.key)}
-            className={`px-4 py-2.5 rounded-lg text-sm font-semibold transition ${
-              activeTab === t.key
-                ? 'bg-slate-900 text-white shadow-sm'
-                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-            }`}
+            className={`${styles.tabBtn} ${activeTab === t.key ? styles.tabBtnActive : ''}`}
           >
             {t.label}
           </button>
@@ -478,60 +584,309 @@ export default function ProjectCollectionsClient({
       </nav>
 
       {/* ================================================================== */}
-      {/* TAB 1 — COLLECTION OVERVIEW                                        */}
+      {/* TAB 1 — OVERVIEW DASHBOARD                                         */}
       {/* ================================================================== */}
       {activeTab === 'overview' && (
-        <section className="space-y-6" data-testid="panel-overview">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiTile label="Original Contract Amount" value={fmtPhp(ov.originalContractAmount)} />
-            <KpiTile label="Approved Variation Orders" value={fmtPhp(ov.approvedVariationOrders)} accent="text-indigo-700" />
-            <KpiTile label="Revised Contract Amount" value={fmtPhp(ov.revisedContractAmount)} accent="text-slate-900" />
-            <KpiTile label="Remaining Unbilled Contract Value" value={fmtPhp(ov.remainingUnbilledContractValue)} accent="text-slate-700" />
+        <section className={styles.metricList} style={{ gap: '20px' }} data-testid="panel-overview">
+          {/* Row 1: 4 Prominent Financial Summary KPI Cards */}
+          <div className={styles.kpiGrid4} data-testid="primary-kpi-grid">
+            <div className={styles.kpiCard}>
+              <div className={styles.kpiHeader}>
+                <span className={styles.kpiLabel}>Revised Contract Amount</span>
+                <span className={styles.kpiIcon} aria-hidden="true">📋</span>
+              </div>
+              <div className={styles.kpiValue}>{fmtPhp(ov.revisedContractAmount)}</div>
+              <div className={styles.kpiSub}>
+                Original {fmtPhp(ov.originalContractAmount)} + VOs {fmtPhp(ov.approvedVariationOrders)}
+              </div>
+            </div>
 
-            <KpiTile label="Total Approved Progress Billings" value={fmtPhp(ov.totalApprovedProgressBillings)} accent="text-blue-700" />
-            <KpiTile label="Total Downpayments & Advances Received" value={fmtPhp(ov.totalDownpaymentsAndAdvancesReceived)} accent="text-cyan-700" />
-            <KpiTile label="Total Actual Cash Collections" value={fmtPhp(ov.totalActualCashCollections)} accent="text-emerald-700" />
-            <KpiTile label="Remaining Unrecouped Advances" value={fmtPhp(ov.remainingUnrecoupedAdvances)} sub={`Recouped: ${fmtPhp(ov.totalAdvanceRecouped)}`} />
+            <div className={styles.kpiCard}>
+              <div className={styles.kpiHeader}>
+                <span className={styles.kpiLabel}>Approved Progress Billings</span>
+                <span className={styles.kpiIcon} aria-hidden="true">🧾</span>
+              </div>
+              <div className={`${styles.kpiValue} ${styles.kpiValueCyan}`}>{fmtPhp(ov.totalApprovedProgressBillings)}</div>
+              <div className={styles.kpiSub}>Gross certified progress, VO &amp; final billings</div>
+            </div>
 
-            <KpiTile label="Outstanding Regular Receivable" value={fmtPhp(ov.outstandingRegularReceivable)} accent="text-amber-700" sub={`${ov.openBillingsCount} open billing(s)`} />
-            <KpiTile label="Outstanding Retention Receivable" value={fmtPhp(ov.outstandingRetentionReceivable)} accent="text-purple-700" />
-            <KpiTile label="Expected Upcoming Collections" value={fmtPhp(ov.expectedUpcomingCollections)} accent="text-teal-700" />
-            <KpiTile label="Overdue Collections" value={fmtPhp(ov.overdueCollections)} accent={ov.overdueCollections > 0 ? 'text-rose-700' : 'text-slate-600'} />
+            <div className={styles.kpiCard}>
+              <div className={styles.kpiHeader}>
+                <span className={styles.kpiLabel}>Total Actual Cash Collected</span>
+                <span className={styles.kpiIcon} aria-hidden="true">💵</span>
+              </div>
+              <div className={`${styles.kpiValue} ${styles.kpiValueGreen}`}>{fmtPhp(ov.totalActualCashCollections)}</div>
+              <div className={styles.kpiSub}>Posted &amp; reconciled client cash receipts</div>
+            </div>
 
-            <KpiTile label="Creditable Income Tax Withheld (EWT)" value={fmtPhp(ov.creditableIncomeTaxWithheld)} accent="text-sky-700" />
-            <KpiTile label="Creditable VAT Withheld" value={fmtPhp(ov.creditableVatWithheld)} accent="text-sky-700" />
-            <KpiTile
-              label="Pending Withholding Tax Certificates"
-              value={fmtPhp(ov.pendingWithholdingTaxCertificates)}
-              accent={ov.pendingWithholdingTaxCertificates > 0 ? 'text-amber-700' : 'text-emerald-700'}
-              sub={`Verified Credits: ${fmtPhp(ov.verifiedTaxCredits)}`}
-            />
-            <KpiTile
-              label="Pending Verification Collections"
-              value={String(ov.pendingVerificationCollectionsCount)}
-              sub="Draft / For Finance Verification"
-            />
+            <div className={styles.kpiCard}>
+              <div className={styles.kpiHeader}>
+                <span className={styles.kpiLabel}>Outstanding Receivables</span>
+                <span className={styles.kpiIcon} aria-hidden="true">⏳</span>
+              </div>
+              <div className={`${styles.kpiValue} ${ov.outstandingRegularReceivable > 0 ? styles.kpiValueAmber : ''}`}>
+                {fmtPhp(ov.outstandingRegularReceivable)}
+              </div>
+              <div className={styles.kpiSub}>
+                {ov.openBillingsCount} open billing{ov.openBillingsCount === 1 ? '' : 's'}
+                {ov.overdueCollections > 0 ? ` · ${fmtPhp(ov.overdueCollections)} overdue` : ''}
+              </div>
+            </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Quick Actions</h2>
-              <p className="text-xs text-slate-500">All figures above are automatically reconciled from authoritative Billings, Payments, Receipts & BIR 2307 entries.</p>
+          {/* Row 2: Contract Billing Progress */}
+          <div className={styles.card}>
+            <div className={styles.progressWrap}>
+              <div className={styles.progressTop}>
+                <div>
+                  <h2 className={styles.cardTitle}>Contract Billing Progress</h2>
+                  <p className={styles.cardSubtitle}>
+                    Certified progress billings as a share of revised contract amount (distinct from physical accomplishment and cash collection).
+                  </p>
+                </div>
+                <span className={styles.progressPct}>{billingProgressPct.toFixed(1)}%</span>
+              </div>
+              <div className={styles.progressTrack} role="progressbar" aria-valuenow={Math.round(billingProgressPct)} aria-valuemin={0} aria-valuemax={100}>
+                <div className={styles.progressFill} style={{ width: `${billingProgressPct}%` }} />
+              </div>
+              <div className={styles.progressStats}>
+                <div className={styles.statItem}>
+                  <span className={styles.statLabel}>Original Contract</span>
+                  <span className={styles.statValue}>{fmtPhp(ov.originalContractAmount)}</span>
+                </div>
+                <div className={styles.statItem}>
+                  <span className={styles.statLabel}>Approved Variation Orders</span>
+                  <span className={styles.statValue}>{fmtPhp(ov.approvedVariationOrders)}</span>
+                </div>
+                <div className={styles.statItem}>
+                  <span className={styles.statLabel}>Approved Progress Billings</span>
+                  <span className={styles.statValue}>{fmtPhp(ov.totalApprovedProgressBillings)}</span>
+                </div>
+                <div className={styles.statItem}>
+                  <span className={styles.statLabel}>Remaining Unbilled Contract</span>
+                  <span className={styles.statValue}>{fmtPhp(ov.remainingUnbilledContractValue)}</span>
+                </div>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setActiveTab('billings')} className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">
-                View Billings & Receivables
-              </button>
-              <button type="button" onClick={() => setActiveTab('record')} className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">
-                + Record Collection
-              </button>
-              <button type="button" onClick={() => setActiveTab('tax-retention')} className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
-                BIR 2307 / Retention / Advances
-              </button>
-              <button type="button" onClick={() => setActiveTab('reports')} className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
-                Reports & Exports
-              </button>
+          </div>
+
+          {/* Row 3: Advances & Retention + Withholding Taxes */}
+          <div className={styles.grid2}>
+            <div className={styles.card}>
+              <div className={styles.cardHeader}>
+                <div>
+                  <h2 className={styles.cardTitle}>Advances &amp; Retention</h2>
+                  <p className={styles.cardSubtitle}>Downpayments, mobilization recoupment &amp; retention receivables</p>
+                </div>
+                <button type="button" onClick={jumpToRequestAdvance} className={styles.btnGhost}>
+                  Manage →
+                </button>
+              </div>
+              <div className={styles.metricList}>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Total Advances Received</span>
+                  <span className={styles.metricValue}>{fmtPhp(ov.totalDownpaymentsAndAdvancesReceived)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Advances Recouped</span>
+                  <span className={styles.metricValue}>{fmtPhp(ov.totalAdvanceRecouped)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Remaining Unrecouped Advances</span>
+                  <span className={styles.metricValue}>{fmtPhp(ov.remainingUnrecoupedAdvances)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Outstanding Retention Receivables</span>
+                  <span className={styles.metricValue}>{fmtPhp(ov.outstandingRetentionReceivable)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Retention Released &amp; Collected</span>
+                  <span className={styles.metricValue}>{fmtPhp(workspace.retentionRegister.totalRetentionReleasedCollected)}</span>
+                </div>
+              </div>
             </div>
+
+            <div className={styles.card}>
+              <div className={styles.cardHeader}>
+                <div>
+                  <h2 className={styles.cardTitle}>Withholding Taxes (BIR Form 2307)</h2>
+                  <p className={styles.cardSubtitle}>Creditable income tax (EWT) &amp; creditable VAT tracked separately</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeductionsSubTab('tax');
+                    setActiveTab('deductions');
+                  }}
+                  className={styles.btnGhost}
+                >
+                  Open Register →
+                </button>
+              </div>
+              <div className={styles.metricList}>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Creditable Income Tax Withheld (EWT)</span>
+                  <span className={styles.metricValue}>{fmtPhp(ov.creditableIncomeTaxWithheld)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Creditable VAT Withheld</span>
+                  <span className={styles.metricValue}>{fmtPhp(ov.creditableVatWithheld)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>
+                    Withholding Awaiting Certificates ({workspace.missingCertificateBillings.length})
+                  </span>
+                  <span className={styles.metricValue} style={{ color: ov.pendingWithholdingTaxCertificates > 0 ? '#fbbf24' : undefined }}>
+                    {fmtPhp(ov.pendingWithholdingTaxCertificates)}
+                  </span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Verified Tax Credits</span>
+                  <span className={styles.metricValue} style={{ color: '#34d399' }}>
+                    {fmtPhp(ov.verifiedTaxCredits)}
+                  </span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Available Unutilized Tax Credits</span>
+                  <span className={styles.metricValue}>{fmtPhp(ov.remainingAvailableTaxCredits)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Row 4: Collection Tasks & Meaningful Empty State */}
+          <div className={styles.card}>
+            <div className={styles.cardHeader}>
+              <div>
+                <h2 className={styles.cardTitle}>Collection Tasks</h2>
+                <p className={styles.cardSubtitle}>Actionable verification, follow-up &amp; billing queue</p>
+              </div>
+            </div>
+
+            {approvedBillingsCount === 0 ? (
+              <div className={styles.emptyBox} data-testid="collections-empty-state">
+                <h3 className={styles.emptyTitle}>No approved billings available</h3>
+                <p className={styles.emptyText}>
+                  {workspace.projects.length === 0
+                    ? 'No authorized projects are currently available in this workspace. Select or create an authorized project to manage collections.'
+                    : 'Create an advance payment request or generate an approved progress billing from verified accomplishments to begin recording client collections.'}
+                </p>
+                <div className={styles.emptyActions}>
+                  <button
+                    type="button"
+                    disabled={!workspace.actor.canManageBillings}
+                    onClick={jumpToRequestAdvance}
+                    className={styles.btnPrimary}
+                  >
+                    + Request Advance
+                  </button>
+                  <Link href={progressBillingHref} className={styles.btnSecondary}>
+                    Go to Progress Billing →
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className={styles.taskList}>
+                {ov.pendingVerificationCollectionsCount > 0 && (
+                  <div className={styles.taskItem}>
+                    <div>
+                      <div className={styles.taskTitle}>
+                        {ov.pendingVerificationCollectionsCount} Collection(s) Awaiting Finance Verification
+                      </div>
+                      <div className={styles.taskDesc}>Review supporting payment advice and post verified receipts to accounts receivable.</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegStatus('FOR_VERIFICATION');
+                        setCollectionsSubTab('register');
+                        setActiveTab('collections');
+                      }}
+                      className={styles.btnSecondary}
+                    >
+                      Open Verification Queue →
+                    </button>
+                  </div>
+                )}
+                {ov.overdueCollections > 0 && (
+                  <div className={styles.taskItem}>
+                    <div>
+                      <div className={styles.taskTitle}>Overdue Receivables: {fmtPhp(ov.overdueCollections)}</div>
+                      <div className={styles.taskDesc}>Follow up with client/agency accounting or update expected collection dates.</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter('OVERDUE');
+                        setActiveTab('billings');
+                      }}
+                      className={styles.btnSecondary}
+                    >
+                      View Overdue Billings →
+                    </button>
+                  </div>
+                )}
+                {ov.expectedUpcomingCollections > 0 && (
+                  <div className={styles.taskItem}>
+                    <div>
+                      <div className={styles.taskTitle}>Upcoming Expected Collections: {fmtPhp(ov.expectedUpcomingCollections)}</div>
+                      <div className={styles.taskDesc}>Approved receivables scheduled for upcoming cash collection.</div>
+                    </div>
+                    <button type="button" onClick={() => setActiveTab('billings')} className={styles.btnGhost}>
+                      View Schedule →
+                    </button>
+                  </div>
+                )}
+                {workspace.missingCertificateBillings.length > 0 && (
+                  <div className={styles.taskItem}>
+                    <div>
+                      <div className={styles.taskTitle}>
+                        {workspace.missingCertificateBillings.length} Missing BIR Form 2307 Certificate(s) ({fmtPhp(ov.pendingWithholdingTaxCertificates)})
+                      </div>
+                      <div className={styles.taskDesc}>Upload and verify official withholding tax certificates to recognize verified tax credits.</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeductionsSubTab('tax');
+                        setActiveTab('deductions');
+                      }}
+                      className={styles.btnSecondary}
+                    >
+                      Upload Certificates →
+                    </button>
+                  </div>
+                )}
+                {ov.outstandingRetentionReceivable > 0 && (
+                  <div className={styles.taskItem}>
+                    <div>
+                      <div className={styles.taskTitle}>Retention Receivable Held: {fmtPhp(ov.outstandingRetentionReceivable)}</div>
+                      <div className={styles.taskDesc}>Track release conditions and record authorized retention release when eligible.</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeductionsSubTab('retention');
+                        setActiveTab('deductions');
+                      }}
+                      className={styles.btnGhost}
+                    >
+                      Retention Register →
+                    </button>
+                  </div>
+                )}
+                {ov.pendingVerificationCollectionsCount === 0 &&
+                  ov.overdueCollections === 0 &&
+                  ov.expectedUpcomingCollections === 0 &&
+                  workspace.missingCertificateBillings.length === 0 &&
+                  ov.outstandingRetentionReceivable === 0 && (
+                    <div className={styles.metricRow}>
+                      <span className={styles.metricLabel}>All approved billings, retention receivables, and BIR Form 2307 tax certificates are fully reconciled.</span>
+                      <span className={`${styles.badge} ${styles.badgeSuccess}`}>Up to Date</span>
+                    </div>
+                  )}
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -540,25 +895,41 @@ export default function ProjectCollectionsClient({
       {/* TAB 2 — BILLINGS & RECEIVABLES                                     */}
       {/* ================================================================== */}
       {activeTab === 'billings' && (
-        <section className="space-y-4" data-testid="panel-billings">
-          <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-6 gap-3">
+        <section className={styles.metricList} style={{ gap: '16px' }} data-testid="panel-billings">
+          <div className={styles.filterBar}>
             <input
               type="text"
-              placeholder="Search project, client, billing ref..."
+              placeholder="Search billing ref, project, or client…"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="md:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPageIdx(1);
+              }}
             />
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            <select
+              aria-label="Filter by Billing Type"
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value);
+                setPageIdx(1);
+              }}
+            >
               <option value="ALL">All Billing Types</option>
               <option value="DOWNPAYMENT">Downpayment</option>
               <option value="MOBILIZATION_ADVANCE">Mobilization Advance</option>
               <option value="PROGRESS">Progress Billing</option>
-              <option value="VARIATION_ORDER">Variation Order Billing</option>
+              <option value="VARIATION_ORDER">Variation Order</option>
               <option value="FINAL">Final Billing</option>
               <option value="RETENTION_RELEASE">Retention Release</option>
             </select>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            <select
+              aria-label="Filter by Collection Status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPageIdx(1);
+              }}
+            >
               <option value="ALL">All Statuses</option>
               <option value="UNAPPROVED">Unapproved / Draft</option>
               <option value="UNCOLLECTED">Uncollected</option>
@@ -567,1146 +938,1437 @@ export default function ProjectCollectionsClient({
               <option value="OVERDUE">Overdue</option>
               <option value="FULLY_COLLECTED">Fully Collected</option>
             </select>
-            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" title="From Billing Date" />
-            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" title="To Billing Date" />
+            <input type="date" aria-label="From Billing Date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            <input type="date" aria-label="To Billing Date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span>Showing <strong>{filteredBillings.length}</strong> billing record(s)</span>
-            <div className="flex items-center gap-2">
-              <span>Sort by:</span>
-              <select value={sortField} onChange={(e) => setSortField(e.target.value as any)} className="rounded border border-slate-300 px-2 py-1 bg-white">
-                <option value="billingDate">Billing Date</option>
-                <option value="dueDate">Due Date</option>
-                <option value="grossApprovedBilling">Gross Approved</option>
-                <option value="outstandingRegularBalance">Outstanding Balance</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-                className="rounded border border-slate-300 px-2 py-1 bg-white font-semibold"
+          <div className={styles.paginationBar}>
+            <span>
+              Showing <strong>{pagedBillings.length}</strong> of <strong>{filteredBillings.length}</strong> billing(s)
+            </span>
+            <div className={styles.actionGroup}>
+              <select
+                aria-label="Sort Billings"
+                value={sortField}
+                onChange={(e) => setSortField(e.target.value as any)}
+                style={{ padding: '6px 10px', fontSize: '0.8rem' }}
               >
+                <option value="billingDate">Sort: Billing Date</option>
+                <option value="dueDate">Sort: Due Date</option>
+                <option value="netCollectibleAmount">Sort: Net Collectible</option>
+                <option value="outstandingRegularBalance">Sort: Outstanding Balance</option>
+              </select>
+              <button type="button" onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))} className={styles.btnGhost}>
                 {sortDir === 'desc' ? '↓ Desc' : '↑ Asc'}
               </button>
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase">
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
                 <tr>
-                  <th className="px-3 py-3 text-left">Project</th>
-                  <th className="px-3 py-3 text-left">Billing Ref</th>
-                  <th className="px-3 py-3 text-left">Type</th>
-                  <th className="px-3 py-3 text-left">Billing Date</th>
-                  <th className="px-3 py-3 text-left">Due Date</th>
-                  <th className="px-3 py-3 text-right">Gross Approved</th>
-                  <th className="px-3 py-3 text-right">Deductions</th>
-                  <th className="px-3 py-3 text-right">Net Collectible</th>
-                  <th className="px-3 py-3 text-right">Cash Collected</th>
-                  <th className="px-3 py-3 text-right">Outstanding</th>
-                  <th className="px-3 py-3 text-left">Expected Date</th>
-                  <th className="px-3 py-3 text-left">Status</th>
-                  <th className="px-3 py-3 text-right">Actions</th>
+                  <th>Billing Ref</th>
+                  <th>Type</th>
+                  {workspace.scope === 'COMPANY' && <th>Project</th>}
+                  <th>Billing Date</th>
+                  <th>Due Date</th>
+                  <th className={styles.numCell}>Net Collectible</th>
+                  <th className={styles.numCell}>Cash Collected</th>
+                  <th className={styles.numCell}>Outstanding</th>
+                  <th>Status</th>
+                  <th className={styles.actionCell}>Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredBillings.length === 0 ? (
+              <tbody>
+                {pagedBillings.length === 0 ? (
                   <tr>
-                    <td colSpan={13} className="px-4 py-8 text-center text-slate-500">
-                      No matching billings found. Use Tab 4C to record a Downpayment/Advance or generate an approved Progress Billing in your Project Workspace.
+                    <td colSpan={workspace.scope === 'COMPANY' ? 10 : 9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
+                      No matching billings found. Use <strong>Request Advance</strong> or open <strong>Progress Billing</strong> to add approved billings.
                     </td>
                   </tr>
                 ) : (
-                  filteredBillings.map((b) => (
-                    <tr key={b.id} className="hover:bg-slate-50">
-                      <td className="px-3 py-3 font-medium text-slate-900">
-                        <div>{b.projectName}</div>
-                        <div className="text-[11px] text-slate-500">{b.client}</div>
-                      </td>
-                      <td className="px-3 py-3 font-semibold text-blue-700">{b.billingNumber}</td>
-                      <td className="px-3 py-3">{b.billingType.replace(/_/g, ' ')}</td>
-                      <td className="px-3 py-3 whitespace-nowrap">{b.billingDate}</td>
-                      <td className="px-3 py-3 whitespace-nowrap">{b.dueDate}</td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap">{fmtPhp(b.grossApprovedBilling)}</td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap text-slate-600">{fmtPhp(b.totalDeductions)}</td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap font-semibold">{fmtPhp(b.netCollectibleAmount)}</td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap text-emerald-700 font-semibold">{fmtPhp(b.actualCashCollected)}</td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap font-bold">{fmtPhp(b.outstandingRegularBalance)}</td>
-                      <td className="px-3 py-3 whitespace-nowrap">{b.expectedCollectionDate || '-'}</td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <span className={`inline-flex px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadgeClass(b.collectionStatus)}`}>
-                          {b.collectionStatus.replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex flex-wrap justify-end gap-1">
-                          <button type="button" onClick={() => setInspectBilling(b)} className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100">
-                            View / History
-                          </button>
-                          {b.collectionStatus === 'UNAPPROVED' && workspace.actor.canVerifyCollection && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => postAction('APPROVE_BILLING', { projectId: b.projectId, billingId: b.id }, `Approved billing ${b.billingNumber}.`)}
-                              className="px-2 py-1 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700"
-                            >
-                              Approve
-                            </button>
-                          )}
-                          {b.outstandingRegularBalance > 0.009 && ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID'].includes(b.billingStatus) && (
-                            <button type="button" onClick={() => jumpToRecordCollection(b)} className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700">
-                              Record Collection
-                            </button>
-                          )}
-                          {(b.creditableIncomeTaxWithheld > 0 || b.creditableVatWithheld > 0) && (
-                            <button type="button" onClick={() => jumpToUploadCert(b)} className="px-2 py-1 rounded border border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100">
-                              Tax Cert
-                            </button>
-                          )}
+                  pagedBillings.map((b) => {
+                    const eligibleForCollection =
+                      b.outstandingRegularBalance > 0.009 &&
+                      ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID'].includes(b.billingStatus);
+                    return (
+                      <tr key={b.id}>
+                        <td>
                           <button
                             type="button"
-                            onClick={() => {
-                              setScheduleEditBilling(b);
-                              setEditDueDate(b.dueDate);
-                              setEditExpectedDate(b.expectedCollectionDate || b.dueDate);
-                              setEditRetCond(b.retentionReleaseCondition || '');
-                              setEditRetDate(b.expectedRetentionReleaseDate || '');
-                            }}
-                            className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100"
+                            onClick={() => setInspectBilling(b)}
+                            style={{ background: 'none', border: 'none', color: 'var(--accent-color)', fontWeight: 700, cursor: 'pointer', padding: 0 }}
                           >
-                            Expected Date
+                            {b.billingNumber}
                           </button>
-                          <a
-                            href={buildExportUrl('pdf', 'STATEMENT_OF_ACCOUNTS')}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100"
-                          >
-                            Print
-                          </a>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td>{b.billingType.replace(/_/g, ' ')}</td>
+                        {workspace.scope === 'COMPANY' && (
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{b.projectName}</div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>{b.client}</div>
+                          </td>
+                        )}
+                        <td>{b.billingDate}</td>
+                        <td>{b.dueDate}</td>
+                        <td className={styles.numCell}>{fmtPhp(b.netCollectibleAmount)}</td>
+                        <td className={styles.numCell} style={{ color: '#34d399', fontWeight: 600 }}>
+                          {fmtPhp(b.actualCashCollected)}
+                        </td>
+                        <td className={styles.numCell} style={{ fontWeight: 700 }}>
+                          {fmtPhp(b.outstandingRegularBalance)}
+                        </td>
+                        <td>
+                          <span className={badgeTone(b.collectionStatus)}>{b.collectionStatus.replace(/_/g, ' ')}</span>
+                        </td>
+                        <td className={styles.actionCell}>
+                          <div className={styles.actionGroup}>
+                            {eligibleForCollection && workspace.actor.canRecordCollection && (
+                              <button
+                                type="button"
+                                onClick={() => jumpToNewCollection(b)}
+                                className={styles.btnSuccess}
+                              >
+                                Record Collection
+                              </button>
+                            )}
+                            {b.collectionStatus === 'UNAPPROVED' && workspace.actor.canVerifyCollection && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  postAction('APPROVE_BILLING', { projectId: b.projectId, billingId: b.id }, `Approved billing ${b.billingNumber}.`)
+                                }
+                                className={styles.btnPrimary}
+                                style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                              >
+                                Approve
+                              </button>
+                            )}
+                            <details className={styles.menuDetails}>
+                              <summary className={styles.menuSummary}>More ▾</summary>
+                              <div className={styles.menuDropdown}>
+                                <button type="button" onClick={() => setInspectBilling(b)} className={styles.menuItem}>
+                                  View Details &amp; History
+                                </button>
+                                {(b.creditableIncomeTaxWithheld > 0 || b.creditableVatWithheld > 0) && (
+                                  <button type="button" onClick={() => jumpToUploadCert(b)} className={styles.menuItem}>
+                                    Upload Tax Certificate
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setScheduleEditBilling(b);
+                                    setEditDueDate(b.dueDate);
+                                    setEditExpectedDate(b.expectedCollectionDate || b.dueDate);
+                                    setEditRetCond(b.retentionReleaseCondition || '');
+                                    setEditRetDate(b.expectedRetentionReleaseDate || '');
+                                  }}
+                                  className={styles.menuItem}
+                                >
+                                  Update Expected Date
+                                </button>
+                                <a href={buildExportUrl('pdf', 'STATEMENT_OF_ACCOUNTS')} target="_blank" rel="noreferrer" className={styles.menuItem}>
+                                  Print Statement (PDF)
+                                </a>
+                              </div>
+                            </details>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
 
-          {/* Billing Detail & Collection History Drawer */}
-          {inspectBilling && (
-            <div className="bg-white rounded-xl border-2 border-slate-900 p-5 space-y-4">
-              <div className="flex items-center justify-between border-b pb-3">
-                <div>
-                  <h3 className="text-lg font-bold">{inspectBilling.billingNumber} — {inspectBilling.projectName}</h3>
-                  <p className="text-xs text-slate-500">Client: {inspectBilling.client} · Type: {inspectBilling.billingType} · BIR 2307: {inspectBilling.bir2307Status}</p>
-                </div>
-                <button type="button" onClick={() => setInspectBilling(null)} className="text-xs font-semibold px-3 py-1 rounded bg-slate-100">Close</button>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
-                <div className="p-2.5 bg-slate-50 rounded-lg"><div className="text-slate-500">Gross Approved</div><div className="font-bold">{fmtPhp(inspectBilling.grossApprovedBilling)}</div></div>
-                <div className="p-2.5 bg-slate-50 rounded-lg"><div className="text-slate-500">Advance Recoupment</div><div className="font-bold">{fmtPhp(inspectBilling.advanceRecoupment)}</div></div>
-                <div className="p-2.5 bg-slate-50 rounded-lg"><div className="text-slate-500">Retention</div><div className="font-bold">{fmtPhp(inspectBilling.retention)}</div></div>
-                <div className="p-2.5 bg-slate-50 rounded-lg"><div className="text-slate-500">EWT (Income Tax)</div><div className="font-bold">{fmtPhp(inspectBilling.creditableIncomeTaxWithheld)}</div></div>
-                <div className="p-2.5 bg-slate-50 rounded-lg"><div className="text-slate-500">Creditable VAT</div><div className="font-bold">{fmtPhp(inspectBilling.creditableVatWithheld)}</div></div>
-                <div className="p-2.5 bg-emerald-50 rounded-lg"><div className="text-emerald-700">Net Collectible</div><div className="font-bold text-emerald-900">{fmtPhp(inspectBilling.netCollectibleAmount)}</div></div>
-              </div>
-              <div>
-                <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">Collection History ({inspectBilling.payments.length})</h4>
-                {inspectBilling.payments.length === 0 ? (
-                  <p className="text-xs text-slate-500">No payments recorded yet.</p>
-                ) : (
-                  <table className="min-w-full text-xs border border-slate-200">
-                    <thead className="bg-slate-50">
-                      <tr>
-                        <th className="p-2 text-left">Date</th>
-                        <th className="p-2 text-left">Method / Ref</th>
-                        <th className="p-2 text-left">Receipt Ref</th>
-                        <th className="p-2 text-right">Amount</th>
-                        <th className="p-2 text-left">Approval</th>
-                        <th className="p-2 text-left">Clearance</th>
-                        <th className="p-2 text-left">Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {inspectBilling.payments.map((p) => (
-                        <tr key={p.id}>
-                          <td className="p-2">{p.paymentDate}</td>
-                          <td className="p-2">{p.paymentMethod} · {p.paymentReferenceNumber || p.orNumber || '-'}</td>
-                          <td className="p-2">{p.receiptReference || '-'}</td>
-                          <td className="p-2 text-right font-semibold">{fmtPhp(p.amountPaid)}</td>
-                          <td className="p-2">{p.approvalStatus}</td>
-                          <td className="p-2">{p.clearanceStatus}</td>
-                          <td className="p-2">{p.reversalReason || p.remarks || '-'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Update Expected Collection Date Modal */}
-          {scheduleEditBilling && (
-            <div className="bg-white rounded-xl border-2 border-blue-600 p-5 space-y-3">
-              <div className="flex justify-between items-center">
-                <h3 className="text-sm font-bold">Update Dates & Retention Conditions — {scheduleEditBilling.billingNumber}</h3>
-                <button type="button" onClick={() => setScheduleEditBilling(null)} className="text-xs underline">Cancel</button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-                <label className="space-y-1">
-                  <span className="font-semibold">Due Date</span>
-                  <input type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold">Expected Collection Date</span>
-                  <input type="date" value={editExpectedDate} onChange={(e) => setEditExpectedDate(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold">Retention Release Condition</span>
-                  <input type="text" value={editRetCond} onChange={(e) => setEditRetCond(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold">Expected Retention Release</span>
-                  <input type="date" value={editRetDate} onChange={(e) => setEditRetDate(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
-                </label>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  const ok = await postAction(
-                    'UPDATE_BILLING_SCHEDULE',
-                    {
-                      projectId: scheduleEditBilling.projectId,
-                      billingId: scheduleEditBilling.id,
-                      dueDate: editDueDate,
-                      expectedCollectionDate: editExpectedDate,
-                      retentionReleaseCondition: editRetCond,
-                      expectedRetentionReleaseDate: editRetDate || null,
-                    },
-                    `Updated schedule for ${scheduleEditBilling.billingNumber}.`
-                  );
-                  if (ok) setScheduleEditBilling(null);
-                }}
-                className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold"
-              >
-                Save Schedule Updates
-              </button>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ================================================================== */}
-      {/* TAB 3 — RECORD COLLECTION                                          */}
-      {/* ================================================================== */}
-      {activeTab === 'record' && (
-        <section className="space-y-6" data-testid="panel-record">
-          <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Record Client Collection</h2>
-                <p className="text-xs text-slate-500">Supports full, partial, and multi-billing allocation in a single receipt. Missing BIR Form 2307 will not block recording valid cash receipts.</p>
-              </div>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
-                Workflow: Draft → For Verification → Posted
+          {totalPages > 1 && (
+            <div className={styles.paginationBar}>
+              <span>
+                Page {pageIdx} of {totalPages}
               </span>
+              <div className={styles.actionGroup}>
+                <button type="button" disabled={pageIdx <= 1} onClick={() => setPageIdx((p) => p - 1)} className={styles.btnGhost}>
+                  ← Previous
+                </button>
+                <button type="button" disabled={pageIdx >= totalPages} onClick={() => setPageIdx((p) => p + 1)} className={styles.btnGhost}>
+                  Next →
+                </button>
+              </div>
             </div>
+          )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-slate-700">Project</span>
-                <select
-                  value={recProjectId}
-                  onChange={(e) => setRecProjectId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
-                >
-                  {workspace.projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} — {p.client}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-slate-700">Collection Date</span>
-                <input type="date" value={collectionDate} onChange={(e) => setCollectionDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-semibold text-slate-700">Submission / Approval Stage</span>
-                <select value={approvalMode} onChange={(e) => setApprovalMode(e.target.value as any)} className="w-full rounded-lg border border-slate-300 px-3 py-2">
-                  <option value="DRAFT">Save as Draft</option>
-                  <option value="FOR_VERIFICATION">Submit For Finance Verification</option>
-                  {workspace.actor.canVerifyCollection && <option value="POSTED">Verify & Post Immediately</option>}
-                </select>
-              </label>
-            </div>
-
-            {/* Multi-billing Allocations */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase text-slate-600">Approved Billing Allocation(s)</h3>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setAllocations((prev) => [
-                      ...prev,
-                      { billingId: '', amountPaid: '', applyDeductions: false, advanceRecoupment: '0', retention: '0', ewt: '0', vatWithheld: '0', otherDeductions: '0' },
-                    ])
-                  }
-                  className="text-xs font-semibold text-blue-700 hover:underline"
-                >
-                  + Add Another Approved Billing (Multi-Billing Receipt)
+          {/* Expandable Billing Detail Drawer */}
+          {inspectBilling && (
+            <div className={styles.drawer} data-testid="billing-detail-drawer">
+              <div className={styles.cardHeader}>
+                <div>
+                  <h3 className={styles.cardTitle}>
+                    {inspectBilling.billingNumber} — {inspectBilling.projectName}
+                  </h3>
+                  <p className={styles.cardSubtitle}>
+                    {inspectBilling.client} · {inspectBilling.billingType.replace(/_/g, ' ')} · Expected Collection:{' '}
+                    {inspectBilling.expectedCollectionDate || inspectBilling.dueDate} · BIR 2307: {inspectBilling.bir2307Status}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setInspectBilling(null)} className={styles.btnGhost}>
+                  Close ✕
                 </button>
               </div>
 
-              {allocations.map((alloc, idx) => {
-                const selectedBilling = workspace.billings.find((b) => b.id === alloc.billingId);
-                const enteredCash = Number(alloc.amountPaid || 0);
-                const dedTotal = alloc.applyDeductions
-                  ? Number(alloc.advanceRecoupment || 0) +
-                    Number(alloc.retention || 0) +
-                    Number(alloc.ewt || 0) +
-                    Number(alloc.vatWithheld || 0) +
-                    Number(alloc.otherDeductions || 0)
-                  : selectedBilling?.totalDeductions ?? 0;
-                const effectiveNet = alloc.applyDeductions && selectedBilling
-                  ? Math.max(0, selectedBilling.grossApprovedBilling - dedTotal)
-                  : selectedBilling?.netCollectibleAmount ?? 0;
-                const remainingAfter = selectedBilling
-                  ? Math.max(0, effectiveNet - selectedBilling.actualCashCollected - enteredCash)
-                  : 0;
+              <div className={styles.grid3}>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Gross Approved Billing</span>
+                  <span className={styles.metricValue}>{fmtPhp(inspectBilling.grossApprovedBilling)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Advance Recoupment</span>
+                  <span className={styles.metricValue}>{fmtPhp(inspectBilling.advanceRecoupment)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Retention Deduction</span>
+                  <span className={styles.metricValue}>{fmtPhp(inspectBilling.retention)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Creditable Income Tax (EWT)</span>
+                  <span className={styles.metricValue}>{fmtPhp(inspectBilling.creditableIncomeTaxWithheld)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Creditable VAT Withheld</span>
+                  <span className={styles.metricValue}>{fmtPhp(inspectBilling.creditableVatWithheld)}</span>
+                </div>
+                <div className={styles.metricRow}>
+                  <span className={styles.metricLabel}>Net Collectible Balance</span>
+                  <span className={styles.metricValue} style={{ color: 'var(--accent-color)' }}>
+                    {fmtPhp(inspectBilling.netCollectibleAmount)}
+                  </span>
+                </div>
+              </div>
 
-                return (
-                  <div key={idx} className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-                      <label className="md:col-span-2 space-y-1">
-                        <span className="font-semibold">Approved Billing</span>
-                        <select
-                          value={alloc.billingId}
-                          onChange={(e) => {
-                            const bid = e.target.value;
-                            const found = workspace.billings.find((b) => b.id === bid);
-                            setAllocations((prev) =>
-                              prev.map((row, i) =>
-                                i === idx
-                                  ? {
-                                      ...row,
-                                      billingId: bid,
-                                      amountPaid: found ? String(found.outstandingRegularBalance) : '',
-                                      advanceRecoupment: found ? String(found.advanceRecoupment) : '0',
-                                      retention: found ? String(found.retention) : '0',
-                                      ewt: found ? String(found.creditableIncomeTaxWithheld) : '0',
-                                      vatWithheld: found ? String(found.creditableVatWithheld) : '0',
-                                      otherDeductions: found ? String(found.otherDeductions) : '0',
-                                    }
-                                  : row
-                              )
-                            );
-                          }}
-                          className="w-full rounded border border-slate-300 bg-white px-2.5 py-2"
-                        >
-                          <option value="">-- Select Approved Billing --</option>
-                          {collectibleBillingsForProject.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.billingNumber} ({b.billingType}) — Bal: {fmtPhp(b.outstandingRegularBalance)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="space-y-1">
-                        <span className="font-semibold">Actual Cash Received (PHP)</span>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
-                          value={alloc.amountPaid}
-                          onChange={(e) =>
-                            setAllocations((prev) => prev.map((r, i) => (i === idx ? { ...r, amountPaid: e.target.value } : r)))
-                          }
-                          className="w-full rounded border border-slate-300 bg-white px-2.5 py-2 font-semibold"
-                        />
-                      </label>
-                      <div className="flex flex-col justify-between">
-                        <div className="text-[11px] text-slate-600">
-                          Net Collectible: <strong>{fmtPhp(effectiveNet)}</strong>
-                          <br />
-                          Resulting Balance: <strong className="text-emerald-700">{fmtPhp(remainingAfter)}</strong>
-                        </div>
-                        {allocations.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setAllocations((prev) => prev.filter((_, i) => i !== idx))}
-                            className="text-rose-600 text-xs underline text-left"
-                          >
-                            Remove line
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {selectedBilling && selectedBilling.actualCashCollected === 0 && (
-                      <div className="space-y-2 pt-2 border-t border-slate-200">
-                        <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
-                          <input
-                            type="checkbox"
-                            checked={alloc.applyDeductions}
-                            onChange={(e) =>
-                              setAllocations((prev) =>
-                                prev.map((r, i) => (i === idx ? { ...r, applyDeductions: e.target.checked } : r))
-                              )
-                            }
-                          />
-                          Record / adjust official deductions on this billing (applied ONCE — locked after first collection)
-                        </label>
-                        {alloc.applyDeductions && (
-                          <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
-                            <label className="space-y-1">
-                              <span>Advance Recoupment</span>
-                              <input type="number" step="0.01" value={alloc.advanceRecoupment} onChange={(e) => setAllocations((prev) => prev.map((r, i) => (i === idx ? { ...r, advanceRecoupment: e.target.value } : r)))} className="w-full rounded border px-2 py-1 bg-white" />
-                            </label>
-                            <label className="space-y-1">
-                              <span>Retention</span>
-                              <input type="number" step="0.01" value={alloc.retention} onChange={(e) => setAllocations((prev) => prev.map((r, i) => (i === idx ? { ...r, retention: e.target.value } : r)))} className="w-full rounded border px-2 py-1 bg-white" />
-                            </label>
-                            <label className="space-y-1">
-                              <span>Creditable EWT</span>
-                              <input type="number" step="0.01" value={alloc.ewt} onChange={(e) => setAllocations((prev) => prev.map((r, i) => (i === idx ? { ...r, ewt: e.target.value } : r)))} className="w-full rounded border px-2 py-1 bg-white" />
-                            </label>
-                            <label className="space-y-1">
-                              <span>Creditable VAT</span>
-                              <input type="number" step="0.01" value={alloc.vatWithheld} onChange={(e) => setAllocations((prev) => prev.map((r, i) => (i === idx ? { ...r, vatWithheld: e.target.value } : r)))} className="w-full rounded border px-2 py-1 bg-white" />
-                            </label>
-                            <label className="space-y-1">
-                              <span>Other Deductions</span>
-                              <input type="number" step="0.01" value={alloc.otherDeductions} onChange={(e) => setAllocations((prev) => prev.map((r, i) => (i === idx ? { ...r, otherDeductions: e.target.value } : r)))} className="w-full rounded border px-2 py-1 bg-white" />
-                            </label>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Payment & Tax Details */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
-              <label className="space-y-1">
-                <span className="font-semibold">Payment Method</span>
-                <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentMethodType)} className="w-full rounded-lg border border-slate-300 px-3 py-2">
-                  <option value="BANK_TRANSFER">Bank Transfer</option>
-                  <option value="LAND_BANK_ADA">LandBank ADA / LDDAP-ADA</option>
-                  <option value="CHECK">Check</option>
-                  <option value="ONLINE_TRANSFER">Online Transfer</option>
-                  <option value="CASH">Cash</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Bank / Payment Ref No.</span>
-                <input type="text" value={paymentReferenceNumber} onChange={(e) => setPaymentReferenceNumber(e.target.value)} placeholder="e.g. ADA-2026-001" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Check / Account Ref</span>
-                <input type="text" value={bankOrCheckNumber} onChange={(e) => setBankOrCheckNumber(e.target.value)} placeholder="Check # or Bank" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Official Receipt (OR) No.</span>
-                <input type="text" value={orNumber} onChange={(e) => setOrNumber(e.target.value)} placeholder="e.g. OR-10021" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
-              </label>
-
-              <label className="space-y-1">
-                <span className="font-semibold">Payment Clearance Status</span>
-                <select value={clearanceStatus} onChange={(e) => setClearanceStatus(e.target.value as PaymentClearanceStatus)} className="w-full rounded-lg border border-slate-300 px-3 py-2">
-                  <option value="CLEARED">Cleared</option>
-                  <option value="PENDING_CLEARANCE">Pending Clearance</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">BIR Form 2307 Status</span>
-                <select value={bir2307Status} onChange={(e) => setBir2307Status(e.target.value as Bir2307Status)} className="w-full rounded-lg border border-slate-300 px-3 py-2">
-                  <option value="PENDING">Pending Supporting Certificate</option>
-                  <option value="RECEIVED">Certificate Received</option>
-                  <option value="VERIFIED">Certificate Verified</option>
-                  <option value="NOT_APPLICABLE">Not Applicable</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">BIR 2307 Ref (if available)</span>
-                <input type="text" value={ewtCertRef} onChange={(e) => setEwtCertRef(e.target.value)} placeholder="Optional — record later in Tab 4A" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Supporting Document Ref</span>
-                <input type="text" value={supportingDocName} onChange={(e) => setSupportingDocName(e.target.value)} placeholder="Deposit slip / Advice filename" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
-              </label>
-            </div>
-
-            <label className="block space-y-1 text-xs">
-              <span className="font-semibold">Remarks</span>
-              <input type="text" value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Collection remarks..." className="w-full rounded-lg border border-slate-300 px-3 py-2" />
-            </label>
-
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                disabled={busy || !workspace.actor.canRecordCollection}
-                onClick={async () => {
-                  const res = await postAction(
-                    'RECORD_COLLECTION',
-                    {
-                      projectId: recProjectId,
-                      collectionDate,
-                      paymentMethod,
-                      paymentReferenceNumber,
-                      bankOrCheckNumber,
-                      orNumber,
-                      clearanceStatus,
-                      approvalMode,
-                      bir2307Status,
-                      ewtCertificateReference: ewtCertRef,
-                      supportingDocName,
-                      remarks,
-                      allocations: allocations
-                        .filter((a) => a.billingId && Number(a.amountPaid) > 0)
-                        .map((a) => ({
-                          billingId: a.billingId,
-                          amountPaid: Number(a.amountPaid),
-                          updateDeductionsOnce: a.applyDeductions
-                            ? {
-                                advanceRecoupment: Number(a.advanceRecoupment || 0),
-                                retention: Number(a.retention || 0),
-                                creditableIncomeTaxWithheld: Number(a.ewt || 0),
-                                creditableVatWithheld: Number(a.vatWithheld || 0),
-                                otherDeductions: Number(a.otherDeductions || 0),
-                              }
-                            : null,
-                        })),
-                    },
-                    `Collection recorded (${approvalMode}).`
-                  );
-                  if (res) {
-                    setPaymentReferenceNumber('');
-                    setOrNumber('');
-                    setRemarks('');
-                  }
-                }}
-                className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold disabled:opacity-50"
-              >
-                {approvalMode === 'POSTED' ? 'Record & Post Collection' : 'Save Collection Entry'}
-              </button>
-            </div>
-          </div>
-
-          {/* Finance Verification & Reversal Ledger */}
-          <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-            <div className="px-5 py-3 border-b bg-slate-50 flex items-center justify-between">
-              <h3 className="text-sm font-bold">Recorded Collections, Verification Queue & Audit Ledger</h3>
-              <span className="text-xs text-slate-500">Posted entries cannot be deleted; use authorized Reversal/Bounce.</span>
-            </div>
-            <table className="min-w-full divide-y divide-slate-200 text-xs">
-              <thead className="bg-white text-slate-600 uppercase">
-                <tr>
-                  <th className="px-3 py-2.5 text-left">Date</th>
-                  <th className="px-3 py-2.5 text-left">Project / Billing</th>
-                  <th className="px-3 py-2.5 text-left">Receipt / Ref</th>
-                  <th className="px-3 py-2.5 text-right">Cash Amount</th>
-                  <th className="px-3 py-2.5 text-left">Approval</th>
-                  <th className="px-3 py-2.5 text-left">Clearance</th>
-                  <th className="px-3 py-2.5 text-left">BIR 2307</th>
-                  <th className="px-3 py-2.5 text-right">Governance Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {workspace.payments.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="px-4 py-6 text-center text-slate-500">No collection entries recorded yet.</td>
-                  </tr>
+              <div>
+                <h4 className={styles.fieldLabel} style={{ marginBottom: '8px' }}>
+                  Collection &amp; Audit History ({inspectBilling.payments.length})
+                </h4>
+                {inspectBilling.payments.length === 0 ? (
+                  <p className={styles.cardSubtitle}>No collection transactions recorded for this billing yet.</p>
                 ) : (
-                  workspace.payments.map((p) => (
-                    <tr key={p.id}>
-                      <td className="px-3 py-2.5">{p.paymentDate}</td>
-                      <td className="px-3 py-2.5">
-                        <div className="font-semibold">{p.billingNumber}</div>
-                        <div className="text-[11px] text-slate-500">{p.projectName}</div>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <div>{p.receiptReference || p.paymentReferenceNumber || '-'}</div>
-                        <div className="text-[11px] text-slate-500">{p.paymentMethod} {p.orNumber ? `· OR ${p.orNumber}` : ''}</div>
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-bold">{fmtPhp(p.amountPaid)}</td>
-                      <td className="px-3 py-2.5">
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadgeClass(p.approvalStatus)}`}>
-                          {p.approvalStatus}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5">{p.clearanceStatus}</td>
-                      <td className="px-3 py-2.5">{p.bir2307Status}</td>
-                      <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
-                        {workspace.actor.canVerifyCollection && ['DRAFT', 'FOR_VERIFICATION'].includes(p.approvalStatus) && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              postAction(
-                                'VERIFY_COLLECTION',
-                                { projectId: p.projectId, paymentId: p.id, clearanceStatus: 'CLEARED' },
-                                `Verified and posted collection ${p.paymentReferenceNumber || p.id}.`
-                              )
-                            }
-                            className="px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
-                          >
-                            Verify & Post
-                          </button>
-                        )}
-                        {workspace.actor.canVerifyCollection && p.approvalStatus !== 'REVERSED' && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              const reason = window.prompt('Enter mandatory audit reason for reversal/bounced check:');
-                              if (reason && reason.trim()) {
-                                postAction(
-                                  'REVERSE_COLLECTION',
-                                  { projectId: p.projectId, paymentId: p.id, mode: 'REVERSED', reason: reason.trim() },
-                                  `Reversed collection ${p.paymentReferenceNumber || p.id} with audit trail.`
-                                );
-                              }
-                            }}
-                            className="px-2.5 py-1 rounded border border-rose-300 text-rose-700 hover:bg-rose-50"
-                          >
-                            Reverse
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table}>
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Method &amp; Ref</th>
+                          <th>Receipt Ref</th>
+                          <th className={styles.numCell}>Amount</th>
+                          <th>Approval</th>
+                          <th>Clearance</th>
+                          <th>Notes / Reversal</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {inspectBilling.payments.map((p) => (
+                          <tr key={p.id}>
+                            <td>{p.paymentDate}</td>
+                            <td>
+                              {p.paymentMethod} · {p.paymentReferenceNumber || p.orNumber || '—'}
+                            </td>
+                            <td>{p.receiptReference || '—'}</td>
+                            <td className={styles.numCell}>{fmtPhp(p.amountPaid)}</td>
+                            <td>
+                              <span className={badgeTone(p.approvalStatus)}>{p.approvalStatus}</span>
+                            </td>
+                            <td>
+                              <span className={badgeTone(p.clearanceStatus)}>{p.clearanceStatus.replace(/_/g, ' ')}</span>
+                            </td>
+                            <td>{p.reversalReason || p.remarks || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            </div>
+          )}
+
+          {/* Update Expected Collection Date Panel */}
+          {scheduleEditBilling && (
+            <div className={styles.drawer}>
+              <div className={styles.cardHeader}>
+                <h3 className={styles.cardTitle}>Update Expected Dates — {scheduleEditBilling.billingNumber}</h3>
+                <button type="button" onClick={() => setScheduleEditBilling(null)} className={styles.btnGhost}>
+                  Cancel
+                </button>
+              </div>
+              <div className={styles.formGrid4}>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Due Date</span>
+                  <input type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Expected Collection Date</span>
+                  <input type="date" value={editExpectedDate} onChange={(e) => setEditExpectedDate(e.target.value)} />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Retention Release Condition</span>
+                  <input type="text" value={editRetCond} onChange={(e) => setEditRetCond(e.target.value)} />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Expected Retention Release</span>
+                  <input type="date" value={editRetDate} onChange={(e) => setEditRetDate(e.target.value)} />
+                </label>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const ok = await postAction(
+                      'UPDATE_BILLING_SCHEDULE',
+                      {
+                        projectId: scheduleEditBilling.projectId,
+                        billingId: scheduleEditBilling.id,
+                        dueDate: editDueDate,
+                        expectedCollectionDate: editExpectedDate,
+                        retentionReleaseCondition: editRetCond,
+                        expectedRetentionReleaseDate: editRetDate || null,
+                      },
+                      `Updated expected schedule for ${scheduleEditBilling.billingNumber}.`
+                    );
+                    if (ok) setScheduleEditBilling(null);
+                  }}
+                  className={styles.btnPrimary}
+                >
+                  Save Schedule Updates
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
       {/* ================================================================== */}
-      {/* TAB 4 — TAX CERTIFICATES & RETENTION (3 INTEGRATED SUB-REGISTERS)  */}
+      {/* TAB 3 — COLLECTIONS (REGISTER + 3-STEP NEW COLLECTION WIZARD)      */}
       {/* ================================================================== */}
-      {activeTab === 'tax-retention' && (
-        <section className="space-y-8" data-testid="panel-tax-retention">
-          {/* 4A. Withholding Tax & BIR Form 2307 Register */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-              <div>
-                <h2 className="text-lg font-bold">A. Withholding Tax & BIR Form 2307 Register</h2>
-                <p className="text-xs text-slate-500">
-                  Separately tracks Creditable Income Tax (EWT) and Creditable VAT Withheld. Supports multi-line & multi-billing certificates, amendment history, and missing-certificate monitoring.
-                </p>
-              </div>
+      {activeTab === 'collections' && (
+        <section className={styles.metricList} style={{ gap: '18px' }} data-testid="panel-collections">
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <div className={styles.subTabBar} role="tablist" aria-label="Collections Subviews">
               <button
                 type="button"
-                onClick={() => setShowTaxRuleForm((s) => !s)}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50"
+                data-testid="collections-subtab-register"
+                onClick={() => setCollectionsSubTab('register')}
+                className={`${styles.subTabBtn} ${collectionsSubTab === 'register' ? styles.subTabBtnActive : ''}`}
               >
-                {showTaxRuleForm ? 'Hide Tax Rules' : 'Configurable Tax Rules'}
+                Collection Register ({workspace.payments.length})
+              </button>
+              <button
+                type="button"
+                data-testid="collections-subtab-new"
+                onClick={() => setCollectionsSubTab('new')}
+                className={`${styles.subTabBtn} ${collectionsSubTab === 'new' ? styles.subTabBtnActive : ''}`}
+              >
+                + New Collection
               </button>
             </div>
+          </div>
 
-            {showTaxRuleForm && (
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-3 text-xs">
-                <div className="font-bold text-slate-800">Finance-Approved Effective-Dated Withholding Tax & Retention Rules</div>
-                <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-                  <select value={ruleSector} onChange={(e) => setRuleSector(e.target.value as any)} className="rounded border px-2 py-1.5 bg-white">
-                    <option value="GOVERNMENT">Government</option>
-                    <option value="PRIVATE">Private</option>
-                    <option value="CORPORATE">Corporate</option>
-                  </select>
-                  <input type="number" step="0.1" value={ruleEwt} onChange={(e) => setRuleEwt(e.target.value)} placeholder="EWT %" className="rounded border px-2 py-1.5 bg-white" />
-                  <input type="number" step="0.1" value={ruleVatWh} onChange={(e) => setRuleVatWh(e.target.value)} placeholder="VAT WH %" className="rounded border px-2 py-1.5 bg-white" />
-                  <input type="number" step="0.1" value={ruleRet} onChange={(e) => setRuleRet(e.target.value)} placeholder="Retention %" className="rounded border px-2 py-1.5 bg-white" />
-                  <input type="date" value={ruleEffective} onChange={(e) => setRuleEffective(e.target.value)} className="rounded border px-2 py-1.5 bg-white" />
-                  <button
-                    type="button"
-                    disabled={busy || !workspace.actor.canManageTaxRules}
-                    onClick={() =>
-                      postAction(
-                        'UPSERT_TAX_RULE',
-                        {
-                          projectId: certProjectId || defaultProjectId,
-                          sectorType: ruleSector,
-                          ewtRatePct: Number(ruleEwt),
-                          creditableVatRatePct: Number(ruleVatWh),
-                          retentionRatePct: Number(ruleRet),
-                          advanceRecoupmentRatePct: Number(ruleAdv),
-                          effectiveFrom: ruleEffective,
-                        },
-                        'Saved Finance-approved effective-dated tax rule.'
-                      )
-                    }
-                    className="rounded bg-slate-900 text-white font-semibold px-3 py-1.5"
-                  >
-                    Save Rule
-                  </button>
-                </div>
-                {workspace.taxRules.length > 0 && (
-                  <div className="text-[11px] text-slate-600">
-                    Active Rules: {workspace.taxRules.map((r) => `${r.sectorType} (EWT ${r.ewtRatePct}%, VAT WH ${r.creditableVatRatePct}%, eff. ${r.effectiveFrom})`).join(' · ')}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Missing Certificates Monitor */}
-            {workspace.missingCertificateBillings.length > 0 && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs space-y-1">
-                <div className="font-bold text-amber-900">Missing BIR Form 2307 Follow-Up ({workspace.missingCertificateBillings.length} billing(s))</div>
-                {workspace.missingCertificateBillings.map((m) => (
-                  <div key={m.billingId} className="flex flex-wrap justify-between gap-2 text-amber-800">
-                    <span>{m.billingNumber} ({m.client}) — EWT {fmtPhp(m.ewtWithheld)} + VAT {fmtPhp(m.vatWithheld)}</span>
-                    <span className="font-semibold">Pending Certificate: {fmtPhp(m.missingCertificateAmount)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Record / Verify / Amend BIR Form 2307 Form */}
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-800">{certEditId ? `Amend / Verify BIR Form 2307 (${certRef})` : 'Record BIR Form 2307 Certificate'}</span>
-                {certEditId && (
-                  <button type="button" onClick={() => setCertEditId(null)} className="underline text-slate-600">
-                    New Certificate
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                <input type="text" placeholder="Certificate Ref *" value={certRef} onChange={(e) => setCertRef(e.target.value)} className="rounded border px-2.5 py-1.5 bg-white" />
-                <input type="text" placeholder="Withholding Agent / Agency *" value={certAgent} onChange={(e) => setCertAgent(e.target.value)} className="rounded border px-2.5 py-1.5 bg-white" />
-                <input type="text" placeholder="Payor TIN *" value={certPayorTin} onChange={(e) => setCertPayorTin(e.target.value)} className="rounded border px-2.5 py-1.5 bg-white" />
-                <input type="text" placeholder="Payee TIN *" value={certPayeeTin} onChange={(e) => setCertPayeeTin(e.target.value)} className="rounded border px-2.5 py-1.5 bg-white" />
-                <input type="text" placeholder="Taxable Month/Quarter (e.g. Q4)" value={certPeriod} onChange={(e) => setCertPeriod(e.target.value)} className="rounded border px-2.5 py-1.5 bg-white" />
-                <input type="number" placeholder="Taxable Year" value={certYear} onChange={(e) => setCertYear(e.target.value)} className="rounded border px-2.5 py-1.5 bg-white" />
-                <select value={certStatus} onChange={(e) => setCertStatus(e.target.value as Bir2307Status)} className="rounded border px-2.5 py-1.5 bg-white">
-                  <option value="PENDING">Pending</option>
-                  <option value="RECEIVED">Received</option>
-                  {workspace.actor.canVerifyCollection && <option value="VERIFIED">Verified</option>}
-                  <option value="DISPUTED">Disputed</option>
-                  {workspace.actor.canVerifyCollection && <option value="CORRECTED">Corrected</option>}
-                  {workspace.actor.canVerifyCollection && <option value="UTILIZED">Utilized</option>}
+          {/* 3A. Collection Register */}
+          {collectionsSubTab === 'register' && (
+            <div className={styles.metricList} style={{ gap: '14px' }}>
+              <div className={styles.filterBar} style={{ gridTemplateColumns: '2fr 1fr' }}>
+                <input
+                  type="text"
+                  placeholder="Search receipt ref, billing ref, payment reference, or OR number…"
+                  value={regSearch}
+                  onChange={(e) => setRegSearch(e.target.value)}
+                />
+                <select aria-label="Filter Collection Status" value={regStatus} onChange={(e) => setRegStatus(e.target.value)}>
+                  <option value="ALL">All Approval &amp; Clearance Statuses</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="FOR_VERIFICATION">For Verification</option>
+                  <option value="POSTED">Posted</option>
+                  <option value="PENDING_CLEARANCE">Pending Clearance</option>
+                  <option value="CLEARED">Cleared</option>
+                  <option value="BOUNCED">Bounced</option>
+                  <option value="REVERSED">Reversed</option>
                 </select>
-                <input type="text" placeholder="Uploaded Certificate File Ref" value={certDocName} onChange={(e) => setCertDocName(e.target.value)} className="rounded border px-2.5 py-1.5 bg-white" />
               </div>
 
-              <div className="space-y-1">
-                <div className="font-semibold text-slate-700">Linked Approved Billing(s) (select one or more)</div>
-                <div className="flex flex-wrap gap-2">
-                  {workspace.billings
-                    .filter((b) => !certProjectId || b.projectId === certProjectId)
-                    .map((b) => {
-                      const checked = certBillingIds.includes(b.id);
-                      return (
-                        <label key={b.id} className="inline-flex items-center gap-1.5 bg-white border rounded px-2.5 py-1">
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>Collection Ref</th>
+                      <th>Project &amp; Billing</th>
+                      <th>Date</th>
+                      <th className={styles.numCell}>Cash Received</th>
+                      <th>Method &amp; Ref</th>
+                      <th>Approval</th>
+                      <th>Clearance</th>
+                      <th>Supporting Doc</th>
+                      <th className={styles.actionCell}>Governance</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredPayments.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
+                          No collection transactions found. Click <strong>+ New Collection</strong> to record a client payment.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredPayments.map((p) => (
+                        <tr key={p.id}>
+                          <td style={{ fontWeight: 700, color: 'var(--accent-color)' }}>
+                            {p.receiptReference || p.paymentReferenceNumber || p.orNumber || p.id.slice(0, 10)}
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{p.billingNumber}</div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>{p.projectName}</div>
+                          </td>
+                          <td>{p.paymentDate}</td>
+                          <td className={styles.numCell} style={{ fontWeight: 700 }}>
+                            {fmtPhp(p.amountPaid)}
+                          </td>
+                          <td>
+                            <div>{p.paymentMethod.replace(/_/g, ' ')}</div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                              {p.paymentReferenceNumber || '—'} {p.orNumber ? `· OR ${p.orNumber}` : ''}
+                            </div>
+                          </td>
+                          <td>
+                            <span className={badgeTone(p.approvalStatus)}>{p.approvalStatus.replace(/_/g, ' ')}</span>
+                          </td>
+                          <td>
+                            <span className={badgeTone(p.clearanceStatus)}>{p.clearanceStatus.replace(/_/g, ' ')}</span>
+                          </td>
+                          <td style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                            {p.supportingDocName || p.reversalReason || '—'}
+                          </td>
+                          <td className={styles.actionCell}>
+                            <div className={styles.actionGroup}>
+                              {workspace.actor.canVerifyCollection && ['DRAFT', 'FOR_VERIFICATION'].includes(p.approvalStatus) && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    postAction(
+                                      'VERIFY_COLLECTION',
+                                      { projectId: p.projectId, paymentId: p.id, clearanceStatus: 'CLEARED' },
+                                      `Verified and posted collection ${p.paymentReferenceNumber || p.id}.`
+                                    )
+                                  }
+                                  className={styles.btnSuccess}
+                                >
+                                  Verify &amp; Post
+                                </button>
+                              )}
+                              {workspace.actor.canVerifyCollection && p.approvalStatus !== 'REVERSED' && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    const reason = window.prompt('Enter mandatory audit reason for reversal / bounced check:');
+                                    if (reason && reason.trim()) {
+                                      postAction(
+                                        'REVERSE_COLLECTION',
+                                        { projectId: p.projectId, paymentId: p.id, mode: 'REVERSED', reason: reason.trim() },
+                                        `Reversed collection ${p.paymentReferenceNumber || p.id} with immutable audit trail.`
+                                      );
+                                    }
+                                  }}
+                                  className={styles.btnDanger}
+                                >
+                                  Reverse
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 3B. New Collection — Simplified 3-Step Wizard */}
+          {collectionsSubTab === 'new' && (
+            <div className={styles.card} data-testid="new-collection-wizard">
+              <div className={styles.stepper} role="tablist" aria-label="New Collection Steps">
+                <button
+                  type="button"
+                  data-testid="wizard-step-1"
+                  onClick={() => setWizardStep(1)}
+                  className={`${styles.stepItem} ${wizardStep === 1 ? styles.stepItemActive : ''}`}
+                >
+                  <span className={styles.stepNum}>1</span>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>Select Billing</div>
+                    <div style={{ fontSize: '0.74rem' }}>Choose approved billing(s)</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  data-testid="wizard-step-2"
+                  onClick={() => setWizardStep(2)}
+                  className={`${styles.stepItem} ${wizardStep === 2 ? styles.stepItemActive : ''}`}
+                >
+                  <span className={styles.stepNum}>2</span>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>Record Payment</div>
+                    <div style={{ fontSize: '0.74rem' }}>Cash, method, refs &amp; deductions</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  data-testid="wizard-step-3"
+                  onClick={() => setWizardStep(3)}
+                  className={`${styles.stepItem} ${wizardStep === 3 ? styles.stepItemActive : ''}`}
+                >
+                  <span className={styles.stepNum}>3</span>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>Review &amp; Submit</div>
+                    <div style={{ fontSize: '0.74rem' }}>Reconcile &amp; send for posting</div>
+                  </div>
+                </button>
+              </div>
+
+              {/* STEP 1 — SELECT BILLING */}
+              {wizardStep === 1 && (
+                <div className={styles.metricList} style={{ gap: '16px' }} data-testid="wizard-panel-1">
+                  <div className={styles.formGrid2}>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Approved Project</span>
+                      <select value={recProjectId} onChange={(e) => setRecProjectId(e.target.value)}>
+                        {workspace.projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} — {p.client}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className={styles.field}>
+                      <span className={styles.fieldLabel}>Client / Government Agency</span>
+                      <div className={styles.readonlyBox}>
+                        {workspace.projects.find((p) => p.id === recProjectId)?.client || activeProject?.client || '—'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {allocations.map((alloc, idx) => {
+                    const b = workspace.billings.find((row) => row.id === alloc.billingId);
+                    return (
+                      <div key={idx} className={styles.disclosureBox}>
+                        <div className={styles.formGrid2}>
+                          <label className={styles.field}>
+                            <span className={styles.fieldLabel}>Approved Billing Reference</span>
+                            <select
+                              value={alloc.billingId}
+                              onChange={(e) => {
+                                const bid = e.target.value;
+                                const found = workspace.billings.find((r) => r.id === bid);
+                                setAllocations((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? {
+                                          ...row,
+                                          billingId: bid,
+                                          amountPaid: found ? String(found.outstandingRegularBalance) : '',
+                                          advanceRecoupment: found ? String(found.advanceRecoupment) : '0',
+                                          retention: found ? String(found.retention) : '0',
+                                          ewt: found ? String(found.creditableIncomeTaxWithheld) : '0',
+                                          vatWithheld: found ? String(found.creditableVatWithheld) : '0',
+                                          otherDeductions: found ? String(found.otherDeductions) : '0',
+                                        }
+                                      : row
+                                  )
+                                );
+                              }}
+                            >
+                              <option value="">-- Select Approved Billing --</option>
+                              {collectibleBillingsForProject.map((cb) => (
+                                <option key={cb.id} value={cb.id}>
+                                  {cb.billingNumber} ({cb.billingType.replace(/_/g, ' ')}) — Remaining: {fmtPhp(cb.outstandingRegularBalance)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          {allocations.length > 1 && (
+                            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                              <button
+                                type="button"
+                                onClick={() => setAllocations((prev) => prev.filter((_, i) => i !== idx))}
+                                className={styles.btnDanger}
+                              >
+                                Remove Billing
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {b && (
+                          <div className={styles.formGrid4}>
+                            <div className={styles.field}>
+                              <span className={styles.fieldLabel}>Gross Approved Billing (Read-Only)</span>
+                              <div className={styles.readonlyBox}>{fmtPhp(b.grossApprovedBilling)}</div>
+                            </div>
+                            <div className={styles.field}>
+                              <span className={styles.fieldLabel}>Previous Collections</span>
+                              <div className={styles.readonlyBox}>{fmtPhp(b.actualCashCollected)}</div>
+                            </div>
+                            <div className={styles.field}>
+                              <span className={styles.fieldLabel}>Existing Deductions</span>
+                              <div className={styles.readonlyBox}>{fmtPhp(b.totalDeductions)}</div>
+                            </div>
+                            <div className={styles.field}>
+                              <span className={styles.fieldLabel}>Remaining Collectible Balance</span>
+                              <div className={styles.readonlyBox} style={{ color: 'var(--accent-color)' }}>
+                                {fmtPhp(b.outstandingRegularBalance)}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAllocations((prev) => [
+                          ...prev,
+                          { billingId: '', amountPaid: '', applyDeductions: false, advanceRecoupment: '0', retention: '0', ewt: '0', vatWithheld: '0', otherDeductions: '0' },
+                        ])
+                      }
+                      className={styles.btnGhost}
+                    >
+                      + Allocate Across Multiple Approved Billings
+                    </button>
+                    <button type="button" onClick={() => setWizardStep(2)} className={styles.btnPrimary}>
+                      Continue to Record Payment →
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 2 — RECORD PAYMENT */}
+              {wizardStep === 2 && (
+                <div className={styles.metricList} style={{ gap: '16px' }} data-testid="wizard-panel-2">
+                  {allocations.map((alloc, idx) => {
+                    const b = workspace.billings.find((row) => row.id === alloc.billingId);
+                    return (
+                      <div key={idx} className={styles.disclosureBox}>
+                        <div className={styles.formGrid2}>
+                          <div className={styles.field}>
+                            <span className={styles.fieldLabel}>Allocated Billing</span>
+                            <div className={styles.readonlyBox}>
+                              {b ? `${b.billingNumber} — Remaining ${fmtPhp(b.outstandingRegularBalance)}` : 'Select billing in Step 1'}
+                            </div>
+                          </div>
+                          <label className={styles.field}>
+                            <span className={styles.fieldLabel}>Actual Cash Received (PHP) *</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              value={alloc.amountPaid}
+                              onChange={(e) =>
+                                setAllocations((prev) => prev.map((r, i) => (i === idx ? { ...r, amountPaid: e.target.value } : r)))
+                              }
+                            />
+                          </label>
+                        </div>
+
+                        {b && b.actualCashCollected === 0 && (
+                          <details>
+                            <summary style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--accent-color)', fontWeight: 600 }}>
+                              Advanced: Record / Adjust One-Time Deductions (Advance Recoupment, Retention, EWT, VAT)
+                            </summary>
+                            <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={alloc.applyDeductions}
+                                  onChange={(e) =>
+                                    setAllocations((prev) =>
+                                      prev.map((r, i) => (i === idx ? { ...r, applyDeductions: e.target.checked } : r))
+                                    )
+                                  }
+                                />
+                                Apply deduction schedule on initial collection (locked once first payment posts)
+                              </label>
+                              {alloc.applyDeductions && (
+                                <div className={styles.formGrid4}>
+                                  <label className={styles.field}>
+                                    <span className={styles.fieldLabel}>Advance Recoupment</span>
+                                    <input type="number" step="0.01" value={alloc.advanceRecoupment} onChange={(e) => setAllocations((p) => p.map((r, i) => (i === idx ? { ...r, advanceRecoupment: e.target.value } : r)))} />
+                                  </label>
+                                  <label className={styles.field}>
+                                    <span className={styles.fieldLabel}>Retention</span>
+                                    <input type="number" step="0.01" value={alloc.retention} onChange={(e) => setAllocations((p) => p.map((r, i) => (i === idx ? { ...r, retention: e.target.value } : r)))} />
+                                  </label>
+                                  <label className={styles.field}>
+                                    <span className={styles.fieldLabel}>Creditable EWT</span>
+                                    <input type="number" step="0.01" value={alloc.ewt} onChange={(e) => setAllocations((p) => p.map((r, i) => (i === idx ? { ...r, ewt: e.target.value } : r)))} />
+                                  </label>
+                                  <label className={styles.field}>
+                                    <span className={styles.fieldLabel}>Creditable VAT</span>
+                                    <input type="number" step="0.01" value={alloc.vatWithheld} onChange={(e) => setAllocations((p) => p.map((r, i) => (i === idx ? { ...r, vatWithheld: e.target.value } : r)))} />
+                                  </label>
+                                </div>
+                              )}
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  <div className={styles.formGrid4}>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Collection Date *</span>
+                      <input type="date" value={collectionDate} onChange={(e) => setCollectionDate(e.target.value)} />
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Payment Method</span>
+                      <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentMethodType)}>
+                        <option value="BANK_TRANSFER">Bank Transfer</option>
+                        <option value="LAND_BANK_ADA">LandBank LDDAP-ADA</option>
+                        <option value="CHECK">Check</option>
+                        <option value="ONLINE_TRANSFER">Online Transfer</option>
+                        <option value="CASH">Cash</option>
+                      </select>
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Bank / ADA / Payment Ref</span>
+                      <input type="text" value={paymentReferenceNumber} onChange={(e) => setPaymentReferenceNumber(e.target.value)} placeholder="e.g. LDDAP-2026-001" />
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Check / Account No.</span>
+                      <input type="text" value={bankOrCheckNumber} onChange={(e) => setBankOrCheckNumber(e.target.value)} placeholder="Check # or Bank" />
+                    </label>
+
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Official Receipt (OR) No.</span>
+                      <input type="text" value={orNumber} onChange={(e) => setOrNumber(e.target.value)} placeholder="e.g. OR-10025" />
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Payment Clearance Status</span>
+                      <select value={clearanceStatus} onChange={(e) => setClearanceStatus(e.target.value as PaymentClearanceStatus)}>
+                        <option value="CLEARED">Cleared</option>
+                        <option value="PENDING_CLEARANCE">Pending Clearance</option>
+                      </select>
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>BIR Form 2307 Status</span>
+                      <select value={bir2307Status} onChange={(e) => setBir2307Status(e.target.value as Bir2307Status)}>
+                        <option value="PENDING">Pending Certificate (Does Not Block Cash)</option>
+                        <option value="RECEIVED">Certificate Received</option>
+                        <option value="VERIFIED">Certificate Verified</option>
+                        <option value="NOT_APPLICABLE">Not Applicable</option>
+                      </select>
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Supporting Payment Advice / Voucher Ref</span>
+                      <input type="text" value={supportingDocName} onChange={(e) => setSupportingDocName(e.target.value)} placeholder="DV / Payment Advice / Deposit Slip" />
+                    </label>
+                  </div>
+
+                  <div className={styles.formGrid2}>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>BIR 2307 Ref (Optional)</span>
+                      <input type="text" value={ewtCertRef} onChange={(e) => setEwtCertRef(e.target.value)} placeholder="Optional — can upload later in Deductions & Credits" />
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Remarks</span>
+                      <input type="text" value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Collection remarks…" />
+                    </label>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
+                    <button type="button" onClick={() => setWizardStep(1)} className={styles.btnGhost}>
+                      ← Back to Step 1
+                    </button>
+                    <button type="button" onClick={() => setWizardStep(3)} className={styles.btnPrimary}>
+                      Review &amp; Reconcile →
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 3 — REVIEW AND SUBMIT */}
+              {wizardStep === 3 && (
+                <div className={styles.metricList} style={{ gap: '16px' }} data-testid="wizard-panel-3">
+                  <div className={styles.grid3}>
+                    <div className={styles.metricRow}>
+                      <span className={styles.metricLabel}>Gross Approved Billing(s)</span>
+                      <span className={styles.metricValue}>{fmtPhp(wizardSummary.gross)}</span>
+                    </div>
+                    <div className={styles.metricRow}>
+                      <span className={styles.metricLabel}>Previous Collections</span>
+                      <span className={styles.metricValue}>{fmtPhp(wizardSummary.prevCollected)}</span>
+                    </div>
+                    <div className={styles.metricRow}>
+                      <span className={styles.metricLabel}>Applicable Deductions</span>
+                      <span className={styles.metricValue}>{fmtPhp(wizardSummary.totalDed)}</span>
+                    </div>
+                    <div className={styles.metricRow}>
+                      <span className={styles.metricLabel}>Net Collectible Balance</span>
+                      <span className={styles.metricValue}>{fmtPhp(wizardSummary.netCol)}</span>
+                    </div>
+                    <div className={styles.metricRow}>
+                      <span className={styles.metricLabel}>Current Actual Cash Collection</span>
+                      <span className={styles.metricValue} style={{ color: '#34d399' }}>
+                        {fmtPhp(wizardSummary.currentCash)}
+                      </span>
+                    </div>
+                    <div className={styles.metricRow}>
+                      <span className={styles.metricLabel}>Resulting Remaining Receivable</span>
+                      <span className={styles.metricValue} style={{ color: 'var(--accent-color)' }}>
+                        {fmtPhp(wizardSummary.remainingAfter)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={styles.formGrid2}>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Approval Workflow Stage</span>
+                      <select value={approvalMode} onChange={(e) => setApprovalMode(e.target.value as any)}>
+                        <option value="DRAFT">Save as Draft</option>
+                        <option value="FOR_VERIFICATION">Submit For Finance Verification</option>
+                        {workspace.actor.canVerifyCollection && <option value="POSTED">Verify &amp; Post Immediately</option>}
+                      </select>
+                    </label>
+                    <div className={styles.field}>
+                      <span className={styles.fieldLabel}>BIR Form 2307 Tracking Status</span>
+                      <div className={styles.readonlyBox}>{bir2307Status.replace(/_/g, ' ')}</div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
+                    <button type="button" onClick={() => setWizardStep(2)} className={styles.btnGhost}>
+                      ← Back to Step 2
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !workspace.actor.canRecordCollection}
+                      onClick={async () => {
+                        const res = await postAction(
+                          'RECORD_COLLECTION',
+                          {
+                            projectId: recProjectId,
+                            collectionDate,
+                            paymentMethod,
+                            paymentReferenceNumber,
+                            bankOrCheckNumber,
+                            orNumber,
+                            clearanceStatus,
+                            approvalMode,
+                            bir2307Status,
+                            ewtCertificateReference: ewtCertRef,
+                            supportingDocName,
+                            remarks,
+                            allocations: allocations
+                              .filter((a) => a.billingId && Number(a.amountPaid) > 0)
+                              .map((a) => ({
+                                billingId: a.billingId,
+                                amountPaid: Number(a.amountPaid),
+                                updateDeductionsOnce: a.applyDeductions
+                                  ? {
+                                      advanceRecoupment: Number(a.advanceRecoupment || 0),
+                                      retention: Number(a.retention || 0),
+                                      creditableIncomeTaxWithheld: Number(a.ewt || 0),
+                                      creditableVatWithheld: Number(a.vatWithheld || 0),
+                                      otherDeductions: Number(a.otherDeductions || 0),
+                                    }
+                                  : null,
+                              })),
+                          },
+                          `Collection recorded (${approvalMode}).`
+                        );
+                        if (res) {
+                          setPaymentReferenceNumber('');
+                          setOrNumber('');
+                          setRemarks('');
+                          setWizardStep(1);
+                          setCollectionsSubTab('register');
+                        }
+                      }}
+                      className={styles.btnPrimary}
+                    >
+                      {approvalMode === 'POSTED' ? 'Confirm & Post Collection' : 'Submit Collection'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ================================================================== */}
+      {/* TAB 4 — DEDUCTIONS & CREDITS (3 INTEGRATED SUB-VIEWS)              */}
+      {/* ================================================================== */}
+      {activeTab === 'deductions' && (
+        <section className={styles.metricList} style={{ gap: '18px' }} data-testid="panel-deductions">
+          <div className={styles.subTabBar} role="tablist" aria-label="Deductions and Credits Registers">
+            <button
+              type="button"
+              data-testid="deductions-subtab-tax"
+              onClick={() => setDeductionsSubTab('tax')}
+              className={`${styles.subTabBtn} ${deductionsSubTab === 'tax' ? styles.subTabBtnActive : ''}`}
+            >
+              Withholding Tax / BIR Form 2307 ({workspace.certificates.length})
+            </button>
+            <button
+              type="button"
+              data-testid="deductions-subtab-retention"
+              onClick={() => setDeductionsSubTab('retention')}
+              className={`${styles.subTabBtn} ${deductionsSubTab === 'retention' ? styles.subTabBtnActive : ''}`}
+            >
+              Retention ({fmtPhp(workspace.retentionRegister.outstandingRetentionBalance)})
+            </button>
+            <button
+              type="button"
+              data-testid="deductions-subtab-advances"
+              onClick={() => setDeductionsSubTab('advances')}
+              className={`${styles.subTabBtn} ${deductionsSubTab === 'advances' ? styles.subTabBtnActive : ''}`}
+            >
+              Advances &amp; Recoupment ({fmtPhp(workspace.advanceRegister.remainingUnrecoupedBalance)})
+            </button>
+          </div>
+
+          {/* 4A. Withholding Tax / BIR Form 2307 */}
+          {deductionsSubTab === 'tax' && (
+            <div className={styles.card}>
+              <div className={styles.cardHeader}>
+                <div>
+                  <h2 className={styles.cardTitle}>Withholding Tax &amp; BIR Form 2307 Register</h2>
+                  <p className={styles.cardSubtitle}>
+                    Separates Creditable Income Tax (EWT) and Creditable VAT Withheld. Pending certificates never block valid cash collection recording.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setShowTaxRuleForm((s) => !s)} className={styles.btnGhost}>
+                  {showTaxRuleForm ? 'Hide Tax Rules' : 'Configurable Tax Rules'}
+                </button>
+              </div>
+
+              {showTaxRuleForm && (
+                <div className={styles.disclosureBox}>
+                  <div className={styles.fieldLabel}>Finance-Approved Effective-Dated Withholding Tax &amp; Retention Rules</div>
+                  <div className={styles.formGrid4}>
+                    <select value={ruleSector} onChange={(e) => setRuleSector(e.target.value as any)}>
+                      <option value="GOVERNMENT">Government</option>
+                      <option value="PRIVATE">Private</option>
+                      <option value="CORPORATE">Corporate</option>
+                    </select>
+                    <input type="number" step="0.1" value={ruleEwt} onChange={(e) => setRuleEwt(e.target.value)} placeholder="EWT %" />
+                    <input type="number" step="0.1" value={ruleVatWh} onChange={(e) => setRuleVatWh(e.target.value)} placeholder="VAT WH %" />
+                    <input type="number" step="0.1" value={ruleRet} onChange={(e) => setRuleRet(e.target.value)} placeholder="Retention %" />
+                    <input type="number" step="0.1" value={ruleAdv} onChange={(e) => setRuleAdv(e.target.value)} placeholder="Advance Recoup %" />
+                    <input type="date" value={ruleEffective} onChange={(e) => setRuleEffective(e.target.value)} />
+                    <button
+                      type="button"
+                      disabled={busy || !workspace.actor.canManageTaxRules}
+                      onClick={() =>
+                        postAction(
+                          'UPSERT_TAX_RULE',
+                          {
+                            projectId: certProjectId || defaultProjectId,
+                            sectorType: ruleSector,
+                            ewtRatePct: Number(ruleEwt),
+                            creditableVatRatePct: Number(ruleVatWh),
+                            retentionRatePct: Number(ruleRet),
+                            advanceRecoupmentRatePct: Number(ruleAdv),
+                            effectiveFrom: ruleEffective,
+                          },
+                          'Saved Finance-approved effective-dated tax rule.'
+                        )
+                      }
+                      className={styles.btnPrimary}
+                    >
+                      Save Rule
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {workspace.missingCertificateBillings.length > 0 && (
+                <div className={`${styles.banner} ${styles.bannerWarning}`} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                  <strong>Missing BIR Form 2307 Follow-Up ({workspace.missingCertificateBillings.length} billing(s))</strong>
+                  {workspace.missingCertificateBillings.map((m) => (
+                    <div key={m.billingId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+                      <span>
+                        {m.billingNumber} ({m.client}) — EWT {fmtPhp(m.ewtWithheld)} + VAT {fmtPhp(m.vatWithheld)}
+                      </span>
+                      <strong>Pending: {fmtPhp(m.missingCertificateAmount)}</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className={styles.disclosureBox}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className={styles.fieldLabel}>
+                    {certEditId ? `Verify / Amend BIR Form 2307 (${certRef})` : 'Upload / Register BIR Form 2307 Certificate'}
+                  </span>
+                  {certEditId && (
+                    <button type="button" onClick={() => setCertEditId(null)} className={styles.btnGhost}>
+                      New Certificate
+                    </button>
+                  )}
+                </div>
+                <div className={styles.formGrid4}>
+                  <input type="text" placeholder="Certificate Ref *" value={certRef} onChange={(e) => setCertRef(e.target.value)} />
+                  <input type="text" placeholder="Withholding Agent / Agency *" value={certAgent} onChange={(e) => setCertAgent(e.target.value)} />
+                  <input type="text" placeholder="Payor TIN *" value={certPayorTin} onChange={(e) => setCertPayorTin(e.target.value)} />
+                  <input type="text" placeholder="Payee TIN *" value={certPayeeTin} onChange={(e) => setCertPayeeTin(e.target.value)} />
+                  <input type="text" placeholder="Taxable Period (e.g. Q4)" value={certPeriod} onChange={(e) => setCertPeriod(e.target.value)} />
+                  <input type="number" placeholder="Taxable Year" value={certYear} onChange={(e) => setCertYear(e.target.value)} />
+                  <select value={certStatus} onChange={(e) => setCertStatus(e.target.value as Bir2307Status)}>
+                    <option value="PENDING">Pending</option>
+                    <option value="RECEIVED">Received</option>
+                    {workspace.actor.canVerifyCollection && <option value="VERIFIED">Verified</option>}
+                    <option value="DISPUTED">Disputed</option>
+                    {workspace.actor.canVerifyCollection && <option value="CORRECTED">Corrected</option>}
+                    {workspace.actor.canVerifyCollection && <option value="UTILIZED">Utilized</option>}
+                  </select>
+                  <input type="text" placeholder="Uploaded Certificate Filename / Ref" value={certDocName} onChange={(e) => setCertDocName(e.target.value)} />
+                </div>
+
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel}>Linked Approved Billing(s)</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {workspace.billings
+                      .filter((b) => !certProjectId || b.projectId === certProjectId)
+                      .map((b) => (
+                        <label key={b.id} className={styles.btnGhost} style={{ cursor: 'pointer' }}>
                           <input
                             type="checkbox"
-                            checked={checked}
+                            checked={certBillingIds.includes(b.id)}
                             onChange={(e) =>
                               setCertBillingIds((prev) =>
                                 e.target.checked ? [...new Set([...prev, b.id])] : prev.filter((id) => id !== b.id)
                               )
                             }
                           />
-                          <span>{b.billingNumber} (WHT {fmtPhp(b.creditableIncomeTaxWithheld + b.creditableVatWithheld)})</span>
+                          <span>
+                            {b.billingNumber} (WHT {fmtPhp(b.creditableIncomeTaxWithheld + b.creditableVatWithheld)})
+                          </span>
                         </label>
-                      );
-                    })}
+                      ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="font-semibold">Tax Lines (ATC, Classification, Base, Rate %, Tax Withheld)</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCertLines((prev) => [
-                        ...prev,
-                        { atcCode: 'WC120', taxClassification: 'EWT_INCOME_TAX', taxableBase: '0', taxRate: '2', taxWithheld: '0' },
-                      ])
-                    }
-                    className="text-blue-700 font-semibold hover:underline"
-                  >
-                    + Add Tax Line
-                  </button>
-                </div>
                 {certLines.map((line, i) => (
-                  <div key={i} className="grid grid-cols-2 md:grid-cols-5 gap-2">
-                    <input type="text" value={line.atcCode} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, atcCode: e.target.value } : r)))} placeholder="ATC" className="rounded border px-2 py-1 bg-white" />
-                    <select value={line.taxClassification} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxClassification: e.target.value as WithholdingTaxClassification } : r)))} className="rounded border px-2 py-1 bg-white">
+                  <div key={i} className={styles.formGrid4} style={{ gridTemplateColumns: '1fr 1.4fr 1fr 0.8fr 1fr' }}>
+                    <input type="text" value={line.atcCode} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, atcCode: e.target.value } : r)))} placeholder="ATC" />
+                    <select value={line.taxClassification} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxClassification: e.target.value as WithholdingTaxClassification } : r)))}>
                       <option value="EWT_INCOME_TAX">Creditable Income Tax (EWT)</option>
                       <option value="CREDITABLE_VAT">Creditable VAT Withheld</option>
                       <option value="OTHER_WHT">Other WHT</option>
                     </select>
-                    <input type="number" step="0.01" value={line.taxableBase} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxableBase: e.target.value } : r)))} placeholder="Taxable Base" className="rounded border px-2 py-1 bg-white" />
-                    <input type="number" step="0.01" value={line.taxRate} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxRate: e.target.value } : r)))} placeholder="Rate %" className="rounded border px-2 py-1 bg-white" />
-                    <input type="number" step="0.01" value={line.taxWithheld} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxWithheld: e.target.value } : r)))} placeholder="Tax Withheld" className="rounded border px-2 py-1 bg-white font-semibold" />
+                    <input type="number" step="0.01" value={line.taxableBase} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxableBase: e.target.value } : r)))} placeholder="Taxable Base" />
+                    <input type="number" step="0.01" value={line.taxRate} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxRate: e.target.value } : r)))} placeholder="Rate %" />
+                    <input type="number" step="0.01" value={line.taxWithheld} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxWithheld: e.target.value } : r)))} placeholder="Tax Withheld" />
                   </div>
                 ))}
+
+                <div className={styles.formGrid3}>
+                  <input type="number" step="0.01" value={certUtilized} onChange={(e) => setCertUtilized(e.target.value)} placeholder="Utilized Tax Credit (PHP)" />
+                  <input type="text" value={certAmendReason} onChange={(e) => setCertAmendReason(e.target.value)} placeholder="Verification / Amendment reason" />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const ok = await postAction(
+                        'UPSERT_BIR_2307',
+                        {
+                          id: certEditId,
+                          projectId: certProjectId || defaultProjectId,
+                          certificateRef: certRef,
+                          withholdingAgent: certAgent,
+                          payorTin: certPayorTin,
+                          payeeTin: certPayeeTin,
+                          billingIds: certBillingIds,
+                          taxableMonthOrQuarter: certPeriod,
+                          taxableYear: Number(certYear),
+                          lines: certLines.map((l) => ({
+                            atcCode: l.atcCode,
+                            taxClassification: l.taxClassification,
+                            taxableBase: Number(l.taxableBase || 0),
+                            taxRate: Number(l.taxRate || 0),
+                            taxWithheld: Number(l.taxWithheld || 0),
+                          })),
+                          uploadedDocumentName: certDocName || null,
+                          verificationStatus: certStatus,
+                          utilizedAmount: Number(certUtilized || 0),
+                          amendmentReason: certAmendReason || null,
+                        },
+                        `Saved BIR Form 2307 certificate ${certRef}.`
+                      );
+                      if (ok) {
+                        setCertEditId(null);
+                        setCertRef('');
+                      }
+                    }}
+                    className={styles.btnPrimary}
+                  >
+                    {certEditId ? 'Save Certificate Amendment' : 'Register BIR Form 2307'}
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                <input type="number" step="0.01" value={certUtilized} onChange={(e) => setCertUtilized(e.target.value)} placeholder="Utilized Tax Credit (PHP)" className="rounded border px-2.5 py-1.5 bg-white" />
-                <input type="text" value={certAmendReason} onChange={(e) => setCertAmendReason(e.target.value)} placeholder="Verification / Amendment reason" className="rounded border px-2.5 py-1.5 bg-white" />
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    const ok = await postAction(
-                      'UPSERT_BIR_2307',
-                      {
-                        id: certEditId,
-                        projectId: certProjectId || defaultProjectId,
-                        certificateRef: certRef,
-                        withholdingAgent: certAgent,
-                        payorTin: certPayorTin,
-                        payeeTin: certPayeeTin,
-                        billingIds: certBillingIds,
-                        taxableMonthOrQuarter: certPeriod,
-                        taxableYear: Number(certYear),
-                        lines: certLines.map((l) => ({
-                          atcCode: l.atcCode,
-                          taxClassification: l.taxClassification,
-                          taxableBase: Number(l.taxableBase || 0),
-                          taxRate: Number(l.taxRate || 0),
-                          taxWithheld: Number(l.taxWithheld || 0),
-                        })),
-                        uploadedDocumentName: certDocName || null,
-                        verificationStatus: certStatus,
-                        utilizedAmount: Number(certUtilized || 0),
-                        amendmentReason: certAmendReason || null,
-                      },
-                      `Saved BIR Form 2307 certificate ${certRef}.`
-                    );
-                    if (ok) {
-                      setCertEditId(null);
-                      setCertRef('');
-                    }
-                  }}
-                  className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2"
-                >
-                  {certEditId ? 'Save Certificate Amendment' : 'Register BIR Form 2307'}
-                </button>
-              </div>
-            </div>
-
-            {/* Registered Certificates Table */}
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-xs">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Certificate Ref</th>
-                    <th className="px-3 py-2 text-left">Withholding Agent & TIN</th>
-                    <th className="px-3 py-2 text-left">Billings</th>
-                    <th className="px-3 py-2 text-left">Period</th>
-                    <th className="px-3 py-2 text-right">EWT</th>
-                    <th className="px-3 py-2 text-right">VAT WH</th>
-                    <th className="px-3 py-2 text-right">Remaining Credit</th>
-                    <th className="px-3 py-2 text-left">Status</th>
-                    <th className="px-3 py-2 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {workspace.certificates.length === 0 ? (
-                    <tr><td colSpan={9} className="px-4 py-5 text-center text-slate-500">No BIR Form 2307 certificates registered yet.</td></tr>
-                  ) : (
-                    workspace.certificates.map((c) => (
-                      <tr key={c.id}>
-                        <td className="px-3 py-2 font-semibold">{c.certificateRef}</td>
-                        <td className="px-3 py-2">{c.withholdingAgent} <span className="text-slate-500">({c.payorTin})</span></td>
-                        <td className="px-3 py-2">{(c.billingNumbers || c.billingIds).join(', ')}</td>
-                        <td className="px-3 py-2">{c.taxableMonthOrQuarter} {c.taxableYear}</td>
-                        <td className="px-3 py-2 text-right">{fmtPhp(c.ewtAmount)}</td>
-                        <td className="px-3 py-2 text-right">{fmtPhp(c.vatWithheldAmount)}</td>
-                        <td className="px-3 py-2 text-right font-semibold">{fmtPhp(c.remainingCredit)}</td>
-                        <td className="px-3 py-2">
-                          <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadgeClass(c.verificationStatus)}`}>
-                            {c.verificationStatus}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <button type="button" onClick={() => openEditCertificate(c)} className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100">
-                            Verify / Amend
-                          </button>
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>Certificate Ref</th>
+                      <th>Withholding Agent &amp; TIN</th>
+                      <th>Billings</th>
+                      <th>Period</th>
+                      <th className={styles.numCell}>EWT</th>
+                      <th className={styles.numCell}>VAT WH</th>
+                      <th className={styles.numCell}>Verified Credit</th>
+                      <th>Status</th>
+                      <th className={styles.actionCell}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workspace.certificates.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                          No BIR Form 2307 certificates registered yet.
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      workspace.certificates.map((c) => (
+                        <tr key={c.id}>
+                          <td style={{ fontWeight: 700 }}>{c.certificateRef}</td>
+                          <td>
+                            {c.withholdingAgent} <span style={{ color: 'var(--text-secondary)' }}>({c.payorTin})</span>
+                          </td>
+                          <td>{(c.billingNumbers || c.billingIds).join(', ')}</td>
+                          <td>
+                            {c.taxableMonthOrQuarter} {c.taxableYear}
+                          </td>
+                          <td className={styles.numCell}>{fmtPhp(c.ewtAmount)}</td>
+                          <td className={styles.numCell}>{fmtPhp(c.vatWithheldAmount)}</td>
+                          <td className={styles.numCell} style={{ fontWeight: 700, color: '#34d399' }}>
+                            {fmtPhp(['VERIFIED', 'UTILIZED'].includes(c.verificationStatus) ? c.totalTaxWithheld : 0)}
+                          </td>
+                          <td>
+                            <span className={badgeTone(c.verificationStatus)}>{c.verificationStatus}</span>
+                          </td>
+                          <td className={styles.actionCell}>
+                            <button type="button" onClick={() => openEditCertificate(c)} className={styles.btnGhost}>
+                              Verify / Amend ({c.amendmentHistory.length})
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* 4B. Retention Register */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex flex-wrap justify-between items-center border-b pb-3 gap-2">
-              <div>
-                <h2 className="text-lg font-bold">B. Retention Register</h2>
-                <p className="text-xs text-slate-500">Retention is tracked as a receivable — never treated as an expense or recognized as additional project revenue on release.</p>
+          {deductionsSubTab === 'retention' && (
+            <div className={styles.card}>
+              <div className={styles.cardHeader}>
+                <div>
+                  <h2 className={styles.cardTitle}>Retention Register</h2>
+                  <p className={styles.cardSubtitle}>
+                    Retention is tracked as a receivable — never treated as an expense or recognized as additional project revenue on release.
+                  </p>
+                </div>
+                <span className={`${styles.badge} ${styles.badgeCyan}`}>
+                  Outstanding: {fmtPhp(workspace.retentionRegister.outstandingRetentionBalance)}
+                </span>
               </div>
-              <div className="text-xs font-semibold text-purple-900 bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-lg">
-                Outstanding Retention: {fmtPhp(workspace.retentionRegister.outstandingRetentionBalance)}
+
+              <div className={styles.disclosureBox}>
+                <div className={styles.fieldLabel}>Record Authorized Retention Release</div>
+                <div className={styles.formGrid4}>
+                  <select value={retReleaseProjectId} onChange={(e) => setRetReleaseProjectId(e.target.value)}>
+                    {workspace.projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input type="number" step="0.01" placeholder="Release Amount (PHP)" value={retReleaseAmount} onChange={(e) => setRetReleaseAmount(e.target.value)} />
+                  <input type="text" placeholder="Release Condition" value={retReleaseCondition} onChange={(e) => setRetReleaseCondition(e.target.value)} />
+                  <button
+                    type="button"
+                    disabled={busy || !workspace.actor.canManageBillings}
+                    onClick={async () => {
+                      const ok = await postAction(
+                        'CREATE_SPECIAL_BILLING',
+                        {
+                          projectId: retReleaseProjectId || defaultProjectId,
+                          billingType: 'RETENTION_RELEASE' as CollectionBillingType,
+                          grossAmount: Number(retReleaseAmount),
+                          retentionReleaseCondition: retReleaseCondition,
+                          approveImmediately: workspace.actor.canVerifyCollection,
+                        },
+                        'Recorded Retention Release billing. Collect it under Collections to settle the retention balance.'
+                      );
+                      if (ok) setRetReleaseAmount('');
+                    }}
+                    className={styles.btnPrimary}
+                  >
+                    Record Retention Release
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-              <select value={retReleaseProjectId} onChange={(e) => setRetReleaseProjectId(e.target.value)} className="rounded border px-2.5 py-2 bg-white">
-                {workspace.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              <input type="number" step="0.01" placeholder="Retention Release Amount (PHP)" value={retReleaseAmount} onChange={(e) => setRetReleaseAmount(e.target.value)} className="rounded border px-2.5 py-2 bg-white" />
-              <input type="text" placeholder="Release Condition" value={retReleaseCondition} onChange={(e) => setRetReleaseCondition(e.target.value)} className="rounded border px-2.5 py-2 bg-white" />
-              <button
-                type="button"
-                disabled={busy || !workspace.actor.canManageBillings}
-                onClick={async () => {
-                  const ok = await postAction(
-                    'CREATE_SPECIAL_BILLING',
-                    {
-                      projectId: retReleaseProjectId || defaultProjectId,
-                      billingType: 'RETENTION_RELEASE' as CollectionBillingType,
-                      grossAmount: Number(retReleaseAmount),
-                      retentionReleaseCondition: retReleaseCondition,
-                      approveImmediately: workspace.actor.canVerifyCollection,
-                    },
-                    'Recorded Retention Release billing. Collect it in Tab 3 to settle retention receivable.'
-                  );
-                  if (ok) setRetReleaseAmount('');
-                }}
-                className="rounded-lg bg-purple-700 hover:bg-purple-800 text-white font-semibold px-4 py-2"
-              >
-                Record Retention Release
-              </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-xs">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Project</th>
-                    <th className="px-3 py-2 text-left">Billing Ref</th>
-                    <th className="px-3 py-2 text-left">Date</th>
-                    <th className="px-3 py-2 text-right">Retention Deducted</th>
-                    <th className="px-3 py-2 text-left">Release Condition</th>
-                    <th className="px-3 py-2 text-left">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {workspace.retentionRegister.entries.length === 0 ? (
-                    <tr><td colSpan={6} className="px-4 py-5 text-center text-slate-500">No retention deductions recorded yet.</td></tr>
-                  ) : (
-                    workspace.retentionRegister.entries.map((r) => (
-                      <tr key={r.billingId}>
-                        <td className="px-3 py-2 font-medium">{r.projectName}</td>
-                        <td className="px-3 py-2 font-semibold">{r.billingNumber}</td>
-                        <td className="px-3 py-2">{r.billingDate}</td>
-                        <td className="px-3 py-2 text-right font-semibold">{fmtPhp(r.retentionDeducted)}</td>
-                        <td className="px-3 py-2">{r.releaseCondition || '-'}</td>
-                        <td className="px-3 py-2">
-                          <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadgeClass(r.status)}`}>{r.status}</span>
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>Billing Ref</th>
+                      <th>Date</th>
+                      <th className={styles.numCell}>Retention Deducted</th>
+                      <th className={styles.numCell}>Released &amp; Collected</th>
+                      <th>Release Condition</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workspace.retentionRegister.entries.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                          No retention deductions recorded yet.
                         </td>
                       </tr>
+                    ) : (
+                      workspace.retentionRegister.entries.map((r) => (
+                        <tr key={r.billingId}>
+                          <td style={{ fontWeight: 700 }}>{r.billingNumber}</td>
+                          <td>{r.billingDate}</td>
+                          <td className={styles.numCell}>{fmtPhp(r.retentionDeducted)}</td>
+                          <td className={styles.numCell}>{fmtPhp(r.retentionReleasedCollected)}</td>
+                          <td>{r.releaseCondition || '—'}</td>
+                          <td>
+                            <span className={badgeTone(r.status)}>{r.status.replace(/_/g, ' ')}</span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 4C. Advances & Recoupment Register */}
+          {deductionsSubTab === 'advances' && (
+            <div className={styles.card}>
+              <div className={styles.cardHeader}>
+                <div>
+                  <h2 className={styles.cardTitle}>Advances &amp; Recoupment Register</h2>
+                  <p className={styles.cardSubtitle}>
+                    Downpayments and mobilization advances are tracked separately from progress revenue and capped at the unrecouped advance balance.
+                  </p>
+                </div>
+                <span className={`${styles.badge} ${styles.badgeCyan}`}>
+                  Unrecouped Balance: {fmtPhp(workspace.advanceRegister.remainingUnrecoupedBalance)}
+                </span>
+              </div>
+
+              <div className={styles.disclosureBox}>
+                <div className={styles.fieldLabel}>Request Downpayment or Mobilization Advance</div>
+                <div className={styles.formGrid4}>
+                  <select value={advProjectId} onChange={(e) => setAdvProjectId(e.target.value)}>
+                    {workspace.projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select value={advType} onChange={(e) => setAdvType(e.target.value as any)}>
+                    <option value="MOBILIZATION_ADVANCE">Mobilization Advance</option>
+                    <option value="DOWNPAYMENT">Downpayment</option>
+                  </select>
+                  <input type="number" step="0.01" placeholder="Gross Advance (PHP)" value={advGross} onChange={(e) => setAdvGross(e.target.value)} />
+                  <button
+                    type="button"
+                    disabled={busy || !workspace.actor.canManageBillings}
+                    onClick={async () => {
+                      const ok = await postAction(
+                        'CREATE_SPECIAL_BILLING',
+                        {
+                          projectId: advProjectId || defaultProjectId,
+                          billingType: advType,
+                          grossAmount: Number(advGross),
+                          creditableIncomeTaxWithheld: Number(advEwt || 0),
+                          creditableVatWithheld: Number(advVat || 0),
+                          approveImmediately: advApproveNow && workspace.actor.canVerifyCollection,
+                        },
+                        `Created ${advType.replace(/_/g, ' ')} request.`
+                      );
+                      if (ok) setAdvGross('');
+                    }}
+                    className={styles.btnPrimary}
+                  >
+                    + Request Advance
+                  </button>
+                </div>
+                <div className={styles.formGrid3}>
+                  <input type="number" step="0.01" placeholder="EWT Withheld (optional)" value={advEwt} onChange={(e) => setAdvEwt(e.target.value)} />
+                  <input type="number" step="0.01" placeholder="VAT Withheld (optional)" value={advVat} onChange={(e) => setAdvVat(e.target.value)} />
+                  {workspace.actor.canVerifyCollection && (
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem' }}>
+                      <input type="checkbox" checked={advApproveNow} onChange={(e) => setAdvApproveNow(e.target.checked)} />
+                      Approve immediately (authorized approver)
+                    </label>
+                  )}
+                </div>
+              </div>
+
+              <div className={styles.grid2}>
+                <div className={styles.disclosureBox}>
+                  <div className={styles.fieldLabel}>Advances Issued &amp; Collected ({workspace.advanceRegister.advanceBillings.length})</div>
+                  {workspace.advanceRegister.advanceBillings.length === 0 ? (
+                    <p className={styles.cardSubtitle}>No advance payment requests recorded yet.</p>
+                  ) : (
+                    workspace.advanceRegister.advanceBillings.map((a) => (
+                      <div key={a.billingId} className={styles.metricRow}>
+                        <span>
+                          <strong>{a.billingNumber}</strong> · {a.billingDate}
+                        </span>
+                        <span className={styles.metricValue}>
+                          {fmtPhp(a.actualAdvanceCollected)} / {fmtPhp(a.grossAdvanceAmount)}
+                        </span>
+                      </div>
                     ))
                   )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* 4C. Downpayment & Advance Recoupment Register */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex flex-wrap justify-between items-center border-b pb-3 gap-2">
-              <div>
-                <h2 className="text-lg font-bold">C. Downpayment & Advance Recoupment Register</h2>
-                <p className="text-xs text-slate-500">Tracks mobilization advances & downpayments separately from progress revenue and caps recoupments at the unrecouped balance.</p>
-              </div>
-              <div className="text-xs font-semibold text-cyan-900 bg-cyan-50 border border-cyan-200 px-3 py-1.5 rounded-lg">
-                Unrecouped Balance: {fmtPhp(workspace.advanceRegister.remainingUnrecoupedBalance)}
-              </div>
-            </div>
-
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-6 gap-2 text-xs">
-              <select value={advProjectId} onChange={(e) => setAdvProjectId(e.target.value)} className="rounded border px-2 py-2 bg-white">
-                {workspace.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              <select value={advType} onChange={(e) => setAdvType(e.target.value as any)} className="rounded border px-2 py-2 bg-white">
-                <option value="MOBILIZATION_ADVANCE">Mobilization Advance</option>
-                <option value="DOWNPAYMENT">Downpayment</option>
-              </select>
-              <input type="number" step="0.01" placeholder="Gross Advance (PHP)" value={advGross} onChange={(e) => setAdvGross(e.target.value)} className="rounded border px-2 py-2 bg-white" />
-              <input type="number" step="0.01" placeholder="EWT Withheld" value={advEwt} onChange={(e) => setAdvEwt(e.target.value)} className="rounded border px-2 py-2 bg-white" />
-              <input type="number" step="0.01" placeholder="VAT Withheld" value={advVat} onChange={(e) => setAdvVat(e.target.value)} className="rounded border px-2 py-2 bg-white" />
-              <button
-                type="button"
-                disabled={busy || !workspace.actor.canManageBillings}
-                onClick={async () => {
-                  const ok = await postAction(
-                    'CREATE_SPECIAL_BILLING',
-                    {
-                      projectId: advProjectId || defaultProjectId,
-                      billingType: advType,
-                      grossAmount: Number(advGross),
-                      creditableIncomeTaxWithheld: Number(advEwt || 0),
-                      creditableVatWithheld: Number(advVat || 0),
-                      approveImmediately: advApproveNow && workspace.actor.canVerifyCollection,
-                    },
-                    `Created ${advType.replace(/_/g, ' ')} request.`
-                  );
-                  if (ok) setAdvGross('');
-                }}
-                className="rounded-lg bg-cyan-700 hover:bg-cyan-800 text-white font-semibold px-3 py-2"
-              >
-                + Record Advance
-              </button>
-            </div>
-            {workspace.actor.canVerifyCollection && (
-              <label className="inline-flex items-center gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={advApproveNow} onChange={(e) => setAdvApproveNow(e.target.checked)} />
-                Approve advance payment request immediately (authorized approver)
-              </label>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="border rounded-lg p-3">
-                <div className="font-bold mb-2">Advances Issued & Collected ({workspace.advanceRegister.advanceBillings.length})</div>
-                {workspace.advanceRegister.advanceBillings.length === 0 ? (
-                  <p className="text-slate-500">No advance payment billings recorded.</p>
-                ) : (
-                  workspace.advanceRegister.advanceBillings.map((a) => (
-                    <div key={a.billingId} className="flex justify-between py-1.5 border-b last:border-0">
-                      <span><strong>{a.billingNumber}</strong> ({a.billingDate})</span>
-                      <span>Collected: <strong className="text-emerald-700">{fmtPhp(a.actualAdvanceCollected)}</strong> / {fmtPhp(a.grossAdvanceAmount)}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-              <div className="border rounded-lg p-3">
-                <div className="font-bold mb-2">Advance Recoupments Applied ({workspace.advanceRegister.recoupments.length})</div>
-                {workspace.advanceRegister.recoupments.length === 0 ? (
-                  <p className="text-slate-500">No advance recoupments recorded yet.</p>
-                ) : (
-                  workspace.advanceRegister.recoupments.map((r) => (
-                    <div key={r.billingId} className="flex justify-between py-1.5 border-b last:border-0">
-                      <span><strong>{r.billingNumber}</strong> ({r.billingDate})</span>
-                      <span className="font-semibold text-amber-800">-{fmtPhp(r.recoupmentAmount)}</span>
-                    </div>
-                  ))
-                )}
+                </div>
+                <div className={styles.disclosureBox}>
+                  <div className={styles.fieldLabel}>Recoupment History ({workspace.advanceRegister.recoupments.length})</div>
+                  {workspace.advanceRegister.recoupments.length === 0 ? (
+                    <p className={styles.cardSubtitle}>No advance recoupments applied yet.</p>
+                  ) : (
+                    workspace.advanceRegister.recoupments.map((r) => (
+                      <div key={r.billingId} className={styles.metricRow}>
+                        <span>
+                          <strong>{r.billingNumber}</strong> · {r.billingDate}
+                        </span>
+                        <span className={styles.metricValue} style={{ color: '#fbbf24' }}>
+                          −{fmtPhp(r.recoupmentAmount)}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </section>
       )}
 
       {/* ================================================================== */}
-      {/* TAB 5 — REPORTS & RECONCILIATION (ALL 8 ESSENTIAL REPORTS)         */}
+      {/* TAB 5 — REPORTS & RECONCILIATION (8 ESSENTIAL REPORTS + PREVIEW)   */}
       {/* ================================================================== */}
       {activeTab === 'reports' && (
-        <section className="space-y-5" data-testid="panel-reports">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+        <section className={styles.metricList} style={{ gap: '18px' }} data-testid="panel-reports">
+          <div className={styles.reportGrid}>
             {REPORT_DEFS.map((r) => (
               <button
                 key={r.key}
                 type="button"
                 onClick={() => setSelectedReport(r.key)}
-                className={`text-left p-4 rounded-xl border transition ${
-                  selectedReport === r.key
-                    ? 'border-slate-900 bg-slate-900 text-white shadow'
-                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-900'
-                }`}
+                className={`${styles.reportCard} ${selectedReport === r.key ? styles.reportCardActive : ''}`}
               >
-                <div className="text-xs font-bold">{r.label}</div>
-                <div className={`text-[11px] mt-1 ${selectedReport === r.key ? 'text-slate-300' : 'text-slate-500'}`}>
-                  {r.desc}
-                </div>
+                <span className={styles.reportCardTitle}>{r.label}</span>
+                <span className={styles.reportCardDesc}>{r.desc}</span>
               </button>
             ))}
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+          <div className={styles.card}>
+            <div className={styles.cardHeader}>
               <div>
-                <h2 className="text-base font-bold">{REPORT_DEFS.find((r) => r.key === selectedReport)?.label}</h2>
-                <p className="text-xs text-slate-500">
-                  Reconciled directly from authoritative posted records. Internal tax schedules require Finance validation prior to official BIR filing.
-                </p>
+                <h2 className={styles.cardTitle}>{reportSpec.title}</h2>
+                <p className={styles.cardSubtitle}>{reportSpec.subtitle}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className={styles.actionGroup}>
                 <input
                   type="text"
-                  placeholder="Filter client/agency..."
+                  placeholder="Filter client/agency…"
                   value={repClient}
                   onChange={(e) => setRepClient(e.target.value)}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  style={{ padding: '7px 10px', fontSize: '0.8rem' }}
                 />
-                <button type="button" onClick={() => window.print()} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">
+                <button type="button" onClick={() => window.print()} className={styles.btnGhost}>
                   Print
                 </button>
-                <a href={buildExportUrl('xlsx')} className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold">
+                <a href={buildExportUrl('xlsx')} className={styles.btnSecondary} style={{ padding: '8px 14px', fontSize: '0.8rem' }}>
                   Export Excel (.xlsx)
                 </a>
-                <a href={buildExportUrl('pdf')} className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
+                <a href={buildExportUrl('pdf')} className={styles.btnPrimary} style={{ padding: '8px 14px', fontSize: '0.8rem' }}>
                   Export PDF
                 </a>
               </div>
             </div>
 
-            {/* Live Reconciled Preview Snapshot */}
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
-              <div className="p-3 rounded-lg bg-slate-50"><div className="text-slate-500">Aging Current</div><div className="font-bold">{fmtPhp(workspace.aging.current)}</div></div>
-              <div className="p-3 rounded-lg bg-slate-50"><div className="text-slate-500">1–30 Days</div><div className="font-bold">{fmtPhp(workspace.aging.days1to30)}</div></div>
-              <div className="p-3 rounded-lg bg-slate-50"><div className="text-slate-500">31–60 Days</div><div className="font-bold">{fmtPhp(workspace.aging.days31to60)}</div></div>
-              <div className="p-3 rounded-lg bg-slate-50"><div className="text-slate-500">61–90 Days</div><div className="font-bold">{fmtPhp(workspace.aging.days61to90)}</div></div>
-              <div className="p-3 rounded-lg bg-rose-50"><div className="text-rose-700">90+ Days</div><div className="font-bold text-rose-900">{fmtPhp(workspace.aging.over90)}</div></div>
-            </div>
-
-            <div className="overflow-x-auto text-xs">
-              <table className="min-w-full divide-y divide-slate-200">
-                <thead className="bg-slate-50">
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
                   <tr>
-                    <th className="px-3 py-2 text-left">Period (YYYY-MM)</th>
-                    <th className="px-3 py-2 text-right">Open Billings</th>
-                    <th className="px-3 py-2 text-right">Expected Collections</th>
-                    <th className="px-3 py-2 text-right">Actual Cash Collected</th>
+                    {reportSpec.columns.map((c) => (
+                      <th key={c.label} className={c.align === 'right' ? styles.numCell : undefined}>
+                        {c.label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y">
-                  {workspace.cashFlowForecast.length === 0 ? (
-                    <tr><td colSpan={4} className="px-4 py-4 text-center text-slate-500">No cash flow forecast periods yet.</td></tr>
+                <tbody>
+                  {reportSpec.rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={reportSpec.columns.length} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                        No records match the current report filters.
+                      </td>
+                    </tr>
                   ) : (
-                    workspace.cashFlowForecast.map((row) => (
-                      <tr key={row.periodMonth}>
-                        <td className="px-3 py-2 font-semibold">{row.periodMonth}</td>
-                        <td className="px-3 py-2 text-right">{row.billingsCount}</td>
-                        <td className="px-3 py-2 text-right">{fmtPhp(row.expectedCollections)}</td>
-                        <td className="px-3 py-2 text-right font-semibold text-emerald-700">{fmtPhp(row.actualCashCollected)}</td>
+                    reportSpec.rows.map((row, rIdx) => (
+                      <tr key={rIdx}>
+                        {row.map((cell, cIdx) => (
+                          <td key={cIdx} className={reportSpec.columns[cIdx]?.align === 'right' ? styles.numCell : undefined}>
+                            {cell}
+                          </td>
+                        ))}
                       </tr>
                     ))
+                  )}
+                  {reportSpec.totalsRow && (
+                    <tr className={styles.totalsRow}>
+                      {reportSpec.totalsRow.map((cell, cIdx) => (
+                        <td key={cIdx} className={reportSpec.columns[cIdx]?.align === 'right' ? styles.numCell : undefined}>
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
                   )}
                 </tbody>
               </table>
             </div>
+
+            <p className={styles.cardSubtitle} style={{ fontStyle: 'italic' }}>
+              {reportSpec.disclaimer}
+            </p>
           </div>
         </section>
       )}
-    </div>
-  );
-}
-
-function KpiTile({ label, value, accent = 'text-slate-900', sub }: { label: string; value: string; accent?: string; sub?: string }) {
-  return (
-    <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-      <div className="text-xs font-medium text-slate-500">{label}</div>
-      <div className={`text-xl font-bold mt-1 ${accent}`}>{value}</div>
-      {sub && <div className="text-[11px] text-slate-500 mt-1">{sub}</div>}
     </div>
   );
 }

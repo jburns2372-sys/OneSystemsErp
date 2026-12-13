@@ -164,7 +164,12 @@ async function resolveAuthorizedProjectIds(
   actor: CollectionActorContext,
   requestedProjectId?: string | null,
   scope?: 'PROJECT' | 'COMPANY'
-): Promise<{ projectIds: string[]; resolvedScope: 'PROJECT' | 'COMPANY'; selectedProjectId: string | null }> {
+): Promise<{
+  projectIds: string[];
+  resolvedScope: 'PROJECT' | 'COMPANY';
+  selectedProjectId: string | null;
+  discoveryStatus: string;
+}> {
   const sessionVersion = actor.sessionVersion ?? 0;
   const explicit =
     requestedProjectId && requestedProjectId !== 'ALL'
@@ -175,20 +180,27 @@ async function resolveAuthorizedProjectIds(
           ? actor.activeProjectId.trim()
           : null;
 
-  if (scope !== 'COMPANY' && explicit) {
-    return { projectIds: [explicit], resolvedScope: 'PROJECT', selectedProjectId: explicit };
-  }
-
   const discovered = await listAuthorizedProjectsBasic(
     prisma,
     { userId: actor.userId, sessionVersion },
     { previewRecent: true, fallbackActiveProjectId: explicit }
   );
-  const ids = [...new Set(discovered.projects.map((p) => p.id))];
+  const discoveredIds = [...new Set(discovered.projects.map((p) => p.id))];
+
+  if (scope !== 'COMPANY' && explicit) {
+    return {
+      projectIds: [explicit],
+      resolvedScope: 'PROJECT',
+      selectedProjectId: explicit,
+      discoveryStatus: discovered.status,
+    };
+  }
+
   return {
-    projectIds: ids,
-    resolvedScope: scope === 'COMPANY' || ids.length > 1 ? 'COMPANY' : 'PROJECT',
-    selectedProjectId: scope === 'COMPANY' ? null : (ids[0] ?? null),
+    projectIds: discoveredIds,
+    resolvedScope: scope === 'COMPANY' || discoveredIds.length > 1 ? 'COMPANY' : 'PROJECT',
+    selectedProjectId: scope === 'COMPANY' ? null : (discoveredIds[0] ?? null),
+    discoveryStatus: discovered.status,
   };
 }
 
@@ -250,7 +262,7 @@ export async function loadCollectionsWorkspace(
   await assertCollectionViewAuthority(actor);
 
   const sessionVersion = actor.sessionVersion ?? 0;
-  const { projectIds, resolvedScope, selectedProjectId } = await resolveAuthorizedProjectIds(
+  const { projectIds, resolvedScope, selectedProjectId, discoveryStatus } = await resolveAuthorizedProjectIds(
     actor,
     options?.projectId,
     options?.scope
@@ -439,10 +451,19 @@ export async function loadCollectionsWorkspace(
 
   const roleUpper = actor.role.toUpperCase();
 
+  const coverageComplete = discoveryStatus === 'OK';
   return {
     scope: resolvedScope,
     selectedProjectId,
     generatedAt: new Date().toISOString(),
+    companyCoverage: {
+      complete: coverageComplete,
+      discoveryStatus,
+      discoveredProjectCount: computed.projectOptions.length,
+      disclosureMessage: coverageComplete
+        ? null
+        : `Partial company coverage (${computed.projectOptions.length} active/recent project shown): full multi-project discovery awaits authorized DBA execution of phase9_list_authorized_project_ids.`,
+    },
     actor: {
       userId: actor.userId,
       role: actor.role,

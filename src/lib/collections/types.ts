@@ -334,10 +334,18 @@ export interface CashFlowForecastRow {
   readonly billingsCount: number;
 }
 
+export interface CompanyCoverageStatus {
+  readonly complete: boolean;
+  readonly discoveryStatus: string;
+  readonly discoveredProjectCount: number;
+  readonly disclosureMessage: string | null;
+}
+
 export interface CollectionsWorkspacePayload {
   readonly scope: 'PROJECT' | 'COMPANY';
   readonly selectedProjectId: string | null;
   readonly generatedAt: string;
+  readonly companyCoverage: CompanyCoverageStatus;
   readonly actor: {
     readonly userId: string;
     readonly role: string;
