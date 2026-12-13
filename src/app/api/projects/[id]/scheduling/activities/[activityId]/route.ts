@@ -1,3 +1,4 @@
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { assertScheduleEditable } from '@/lib/scheduling/scheduleWorkflow';
@@ -6,7 +7,7 @@ import { checkUserAccess } from '@/lib/accessControl';
 
 // PUT: Update an activity
 // DELETE: Delete an activity
-export async function PUT(req: Request, { params }: { params: Promise<any> }) {
+async function _rls_PUT(req: Request, { params }: { params: Promise<any> }) {
   try {
     const { activityId } = await params;
     const body = await req.json();
@@ -69,7 +70,7 @@ export async function PUT(req: Request, { params }: { params: Promise<any> }) {
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string; activityId: string }> }) {
+async function _rls_DELETE(req: Request, { params }: { params: Promise<{ id: string; activityId: string }> }) {
   const session = await verifyApiSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -103,4 +104,35 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     console.error('Error deleting activity:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+}
+
+
+export async function PUT(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_PUT(req, context);
+  }
+  return withUboqRlsContext(
+    { userId: __rlsSession.id, sessionVersion: __rlsSession.sessionVersion, projectId: __rlsParams.id },
+    () => _rls_PUT(req, context)
+  );
+}
+
+export async function DELETE(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_DELETE(req, context);
+  }
+  return withUboqRlsContext(
+    { userId: __rlsSession.id, sessionVersion: __rlsSession.sessionVersion, projectId: __rlsParams.id },
+    () => _rls_DELETE(req, context)
+  );
 }

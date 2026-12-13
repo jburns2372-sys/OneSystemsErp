@@ -4,7 +4,7 @@ import ExcelJS from "exceljs";
 import path from "path";
 import fs from "fs";
 import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Adjust path to prisma client as needed for AWS environment
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 const router = Router();
 

@@ -3,7 +3,7 @@ import { invokeH02ProjectMutation } from '../lib/h02ProjectMutation';
 import { Router, Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { backendPrisma } from '../lib/prismaRls';
-const prisma = new PrismaClient(); // Assuming prisma is accessible like this in an AWS context
+const prisma = backendPrisma;
 
 const router = Router();
 

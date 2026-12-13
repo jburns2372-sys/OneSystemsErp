@@ -1,3 +1,4 @@
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { wouldCreateCycle } from '@/lib/cpm-engine';
@@ -7,7 +8,7 @@ import { checkUserAccess } from '@/lib/accessControl';
 
 // POST: Create a dependency
 // DELETE: Delete a dependency (pass id in body)
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function _rls_POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await verifyApiSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -90,7 +91,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function _rls_DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await verifyApiSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -129,4 +130,35 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     console.error('Error deleting dependency:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+}
+
+
+export async function POST(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_POST(req, context);
+  }
+  return withUboqRlsContext(
+    { userId: __rlsSession.id, sessionVersion: __rlsSession.sessionVersion, projectId: __rlsParams.id },
+    () => _rls_POST(req, context)
+  );
+}
+
+export async function DELETE(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_DELETE(req, context);
+  }
+  return withUboqRlsContext(
+    { userId: __rlsSession.id, sessionVersion: __rlsSession.sessionVersion, projectId: __rlsParams.id },
+    () => _rls_DELETE(req, context)
+  );
 }

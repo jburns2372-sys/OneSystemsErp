@@ -2,23 +2,29 @@ import styles from '../../page.module.css';
 import { prisma } from '@/lib/prisma';
 import PayrollPeriodClient from './PayrollPeriodClient';
 import { notFound } from 'next/navigation';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export default async function PayrollPeriodPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  
-  const period = await prisma.payrollPeriod.findUnique({
-    where: { id },
-    include: {
-      dtrs: {
-        include: { worker: true }
+
+  const [resolved] = await prisma.$queryRaw<Array<{ p: string | null }>>`SELECT public.uboq_resolve_payroll_period_project(${id}::text) AS p`.catch(() => [{ p: null }]);
+  const scope = await getActiveProjectScope(resolved?.p ?? null);
+  if (!scope) return notFound();
+
+  const { period, boqItems } = await scope.run(async () => {
+    const p = await prisma.payrollPeriod.findUnique({
+      where: { id },
+      include: {
+        dtrs: { include: { worker: true } },
+        payrolls: { include: { worker: true } },
+        fundingRequests: { include: { destinationAccount: true } },
       },
-      payrolls: {
-        include: { worker: true }
-      },
-      fundingRequests: {
-        include: { destinationAccount: true }
-      }
-    }
+    });
+    const b = await prisma.awardedBOQItem.findMany({
+      where: { projectId: scope.projectId, itemCode: 'Site Management Work' },
+      orderBy: { description: 'asc' },
+    });
+    return { period: p, boqItems: b };
   });
 
   if (!period) return notFound();
@@ -28,11 +34,6 @@ export default async function PayrollPeriodPage({ params }: { params: Promise<{ 
   });
 
   workers = workers.filter(w => w.employmentStatus === 'ACTIVE' && w.subjectToPayrollCutoff === true);
-
-  const boqItems = await prisma.awardedBOQItem.findMany({
-    where: { itemCode: 'Site Management Work' },
-    orderBy: { description: 'asc' }
-  });
 
   const bankAccounts = await prisma.payrollBankAccount.findMany({
     where: { status: 'ACTIVE' },

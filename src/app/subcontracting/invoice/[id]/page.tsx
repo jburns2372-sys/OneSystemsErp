@@ -1,21 +1,27 @@
 import React from 'react';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
 export default async function InvoicePage({ params }: { params: { id: string } }) {
   const { id } = await params;
-  
-  const billing = await prisma.subcontractBilling.findUnique({
-    where: { id },
-    include: {
-      project: true,
-      subcontractor: true,
-      package: true,
-      jobOrder: true
-    }
-  });
+  const scope = await getActiveProjectScope();
+
+  const billing = scope
+    ? await scope.run(() =>
+        prisma.subcontractBilling.findUnique({
+          where: { id },
+          include: {
+            project: true,
+            subcontractor: true,
+            package: true,
+            jobOrder: true
+          }
+        })
+      )
+    : null;
 
   if (!billing) {
     return (

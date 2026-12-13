@@ -3,6 +3,7 @@ import React from 'react';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export default async function ReportViewerPage({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
   const params = await searchParams;
@@ -12,18 +13,23 @@ export default async function ReportViewerPage({ searchParams }: { searchParams:
     return notFound();
   }
 
-  // Fetch the accomplishment from the database
-  const accomplishment = await prisma.subcontractAccomplishment.findUnique({
-    where: { id: accomplishmentId },
-    include: {
-      package: {
-        include: {
-          subcontractor: true,
-          project: true
-        }
-      }
-    }
-  });
+  // Fetch the accomplishment from the database under signed RLS scope
+  const scope = await getActiveProjectScope();
+  const accomplishment = scope
+    ? await scope.run(() =>
+        prisma.subcontractAccomplishment.findUnique({
+          where: { id: accomplishmentId },
+          include: {
+            package: {
+              include: {
+                subcontractor: true,
+                project: true
+              }
+            }
+          }
+        })
+      )
+    : null;
 
   if (!accomplishment) {
     return (

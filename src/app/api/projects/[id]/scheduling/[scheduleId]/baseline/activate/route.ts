@@ -1,10 +1,11 @@
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { activateScheduleBaseline, AuthorizationError } from '@/lib/services/schedule-workflow.service';
 import { getSessionActor } from '@/lib/scheduling/authUtils';
 import { verifyApiSession } from '@/lib/dal/auth';
 import { checkUserAccess } from '@/lib/accessControl';
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string, scheduleId: string }> }) {
+async function _rls_POST(req: Request, { params }: { params: Promise<{ id: string, scheduleId: string }> }) {
   const session = await verifyApiSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -65,4 +66,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     console.error('Error activating baseline:', error);
     return NextResponse.json({ error: msg }, { status: 500 });
   }
+}
+
+
+export async function POST(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_POST(req, context);
+  }
+  return withUboqRlsContext(
+    { userId: __rlsSession.id, sessionVersion: __rlsSession.sessionVersion, projectId: __rlsParams.id },
+    () => _rls_POST(req, context)
+  );
 }

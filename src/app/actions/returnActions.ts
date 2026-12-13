@@ -50,6 +50,7 @@ export async function processMaterialReturn(returnId: string, warehousemanId: st
     if (result.success) {
       revalidatePath('/material-issuance');
       revalidatePath('/inventory');
+      revalidatePath('/inventory/stocks');
     }
     return result;
   } catch (error: any) {

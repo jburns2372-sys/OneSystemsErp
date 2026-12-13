@@ -4,7 +4,7 @@ import { Router } from 'express';
 import * as express from 'express'; // Required for express.json()
 import { PrismaClient } from '@prisma/client';
 import { backendPrisma } from '../lib/prismaRls';
-const prisma = new PrismaClient();
+const prisma = backendPrisma;
 
 const router = Router();
 

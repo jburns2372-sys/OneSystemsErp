@@ -975,6 +975,7 @@ function backendStatsFixture(realRole, simulatedRole, activeProjectId = 'unassig
   };
   load('apps/aws-backend/src/routes/projects.ts', {
     '../lib/h02ProjectMutation': { invokeH02ProjectMutation: async () => {} },
+    '../lib/prismaRls': { backendPrisma: db },
     'express': { Router: () => router },
     '@prisma/client': { PrismaClient: class { constructor() { return db; } } },
   });

@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { notFound } from 'next/navigation';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<{ type: string }> }) {
   const { type } = await searchParams;
@@ -12,14 +13,20 @@ export default async function PrintPayrollPage({ params, searchParams }: { param
   const { id } = await params;
   const { type } = await searchParams;
 
-  const period = await prisma.payrollPeriod.findUnique({
-    where: { id },
-    include: {
-      payrolls: {
-        include: { worker: true }
-      }
-    }
-  });
+  const [resolved] = await prisma.$queryRaw<Array<{ p: string | null }>>`SELECT public.uboq_resolve_payroll_period_project(${id}::text) AS p`.catch(() => [{ p: null }]);
+  const scope = await getActiveProjectScope(resolved?.p ?? null);
+  const period = scope
+    ? await scope.run(() =>
+        prisma.payrollPeriod.findUnique({
+          where: { id },
+          include: {
+            payrolls: {
+              include: { worker: true }
+            }
+          }
+        })
+      )
+    : null;
 
   if (!period) return notFound();
 

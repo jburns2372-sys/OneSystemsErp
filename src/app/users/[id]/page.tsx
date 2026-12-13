@@ -1,5 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { notFound } from 'next/navigation';
+import { cookies } from 'next/headers';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 import { getSystemRoles } from '@/app/actions/user';
 import EditUserClient from './EditUserClient';
 import UserTabs from './UserTabs';
@@ -10,6 +13,8 @@ export const dynamic = 'force-dynamic';
 export default async function EditUserPage({ params }: { params: { id: string } }) {
   // Await params to avoid Next.js 15 sync access warnings
   const { id } = await params;
+  const actor = await verifyOperationalSession();
+  const activeProjectId = (await cookies()).get('activeProjectId')?.value || null;
 
   const user = await prisma.user.findUnique({
     where: { id },
@@ -28,13 +33,18 @@ export default async function EditUserPage({ params }: { params: { id: string } 
   }
 
   const roles = await getSystemRoles();
-  
-  // Fetch active projects for assignment dropdown
-  const availableProjects = await prisma.project.findMany({
-    where: { status: { notIn: ['COMPLETED', 'ARCHIVED'] } },
-    select: { id: true, name: true },
-    orderBy: { createdAt: 'desc' }
-  });
+
+  // Fetch active projects via signed RLS discovery for assignment dropdown
+  const discovered = actor
+    ? await listAuthorizedProjectsBasic(
+        prisma,
+        { userId: actor.userId, sessionVersion: actor.sessionVersion },
+        { fallbackActiveProjectId: activeProjectId, orderByName: true }
+      )
+    : { projects: [] };
+  const availableProjects = discovered.projects
+    .filter((p) => !['COMPLETED', 'ARCHIVED'].includes(String(p.status || '').toUpperCase()))
+    .map((p) => ({ id: p.id, name: p.name }));
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto', padding: '20px' }}>

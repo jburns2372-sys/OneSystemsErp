@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { AuthenticatedRequest } from '../middleware/auth';
 
-const prisma = new PrismaClient();
+import { backendPrisma as prisma } from '../lib/prismaRls';
 const router = Router();
 
 function validatePasswordPolicy(password: string, emailOrUsername?: string): { valid: boolean; error?: string } {

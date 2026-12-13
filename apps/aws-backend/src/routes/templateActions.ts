@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Assuming prisma is available in the AWS environment, adjust path as needed
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 const router = Router();
 

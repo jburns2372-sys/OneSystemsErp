@@ -6,7 +6,7 @@ import { generateText } from 'ai';
 import { google } from '@ai-sdk/google';
 
 const router = Router();
-const prisma = new PrismaClient();
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 function getPbacContext(req: any) {
   return {

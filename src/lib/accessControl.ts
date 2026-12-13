@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { getUserPermissions } from "./permissions";
 import { isSystemAdminRole, resolveAuthorizationAction } from './authorizationActions';
+import { withUboqRlsContext } from './uboq/project-ownership';
 
 export type AccessCheckResult = {
   allowed: boolean;
@@ -27,7 +28,7 @@ export async function checkUserAccess(
     // 1. Check if user exists and is active
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, role: true, status: true, name: true, lockedUntil: true }
+      select: { id: true, role: true, status: true, name: true, lockedUntil: true, sessionVersion: true }
     });
 
     if (!user) {
@@ -53,8 +54,14 @@ export async function checkUserAccess(
 
     // The current database is the tenant boundary. Even a system admin cannot
     // authorize a project that is absent from this tenant's database.
-    if (projectId && !await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } })) {
-      return logAndReturnDenial(userId, user.role, projectId, moduleName, action, 'Project does not exist in this tenant', requestIp, deviceInfo);
+    if (projectId) {
+      const existsInTenant = await withUboqRlsContext(
+        { userId, sessionVersion: user.sessionVersion ?? 0, projectId },
+        () => prisma.project.findUnique({ where: { id: projectId }, select: { id: true } })
+      );
+      if (!existsInTenant) {
+        return logAndReturnDenial(userId, user.role, projectId, moduleName, action, 'Project does not exist in this tenant', requestIp, deviceInfo);
+      }
     }
 
     // 3. Admin / Executive Override Logic (if applicable)
@@ -85,15 +92,19 @@ export async function checkUserAccess(
       return logAndReturnDenial(userId, user.role, projectId, moduleName, action, "Access Denied: Please select an active project before continuing.", requestIp, deviceInfo);
     }
 
-    // 5. Check Project User Assignment
-    const assignment = await prisma.projectUserAssignment.findUnique({
-      where: {
-        userId_projectId: {
-          userId,
-          projectId
-        }
-      }
-    });
+    // 5. Check Project User Assignment under signed RLS scope
+    const assignment = await withUboqRlsContext(
+      { userId, sessionVersion: user.sessionVersion ?? 0, projectId },
+      () =>
+        prisma.projectUserAssignment.findUnique({
+          where: {
+            userId_projectId: {
+              userId,
+              projectId
+            }
+          }
+        })
+    );
 
     if (!assignment) {
       return logAndReturnDenial(userId, user.role, projectId, moduleName, action, "Access Denied: You are not assigned to this project.", requestIp, deviceInfo);

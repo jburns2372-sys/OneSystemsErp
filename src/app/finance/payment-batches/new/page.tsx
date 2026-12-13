@@ -1,13 +1,16 @@
 import { prisma } from '@/lib/prisma';
 import BatchGeneratorClient from './BatchGeneratorClient';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
 export default async function NewBatchPage() {
-  const lockedPeriods = await prisma.payrollPeriod.findMany({
-    where: { isLocked: true },
-    orderBy: { endDate: 'desc' }
-  });
+  const { items: lockedPeriods } = await runAcrossAuthorizedProjectScope((pid) =>
+    prisma.payrollPeriod.findMany({
+      where: { projectId: pid, isLocked: true },
+      orderBy: { endDate: 'desc' }
+    })
+  );
 
   const accounts = await prisma.payrollBankAccount.findMany({
     where: { status: 'ACTIVE' }

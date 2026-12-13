@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Adjust path as per your AWS backend structure
+import { backendPrisma as prisma } from '../lib/prismaRls';
 import { SimulationEngine, SimulationMode } from '../../../../src/lib/simulationEngine'; // Adjust path as per your AWS backend structure
 
 const router = Router();

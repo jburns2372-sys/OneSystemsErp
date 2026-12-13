@@ -6,32 +6,43 @@ import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
 
 import PayrollSubNav from '@/components/PayrollSubNav';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 
 export default async function PayrollPage() {
   const cookieStore = await cookies();
   const __session = await verifySession();
   const sessionId = __session?.id || '';
   const currentUserId = sessionId || 'demo-user-id';
+  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
 
   const permissions = await getUserPermissions(currentUserId);
 
-  const periods = await prisma.payrollPeriod.findMany({
-    include: {
-      _count: {
-        select: { payrolls: true, dtrs: true }
-      }
-    },
-    orderBy: { startDate: 'desc' }
-  });
+  const { items: periods } = await runAcrossAuthorizedProjectScope(
+    (pid) =>
+      prisma.payrollPeriod.findMany({
+        where: { projectId: pid },
+        include: {
+          _count: {
+            select: { payrolls: true, dtrs: true }
+          }
+        },
+        orderBy: { startDate: 'desc' }
+      }),
+    activeProjectId
+  );
+  periods.sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
 
   const workers = await prisma.worker.findMany({
     orderBy: { lastName: 'asc' }
   });
 
-  const projects = await prisma.project.findMany({
-    orderBy: { name: 'asc' },
-    select: { id: true, name: true }
-  });
+  const discoveredProjects = await listAuthorizedProjectsBasic(
+    prisma,
+    { userId: sessionId, sessionVersion: __session?.sessionVersion ?? 0 },
+    { fallbackActiveProjectId: activeProjectId, orderByName: true }
+  );
+  const projects = discoveredProjects.projects.map((p) => ({ id: p.id, name: p.name }));
 
   return (
     <div className={styles.pageContainer}>
