@@ -228,13 +228,23 @@ export const APPROVED_LEVEL4_SCENARIO_CATALOG: ReadonlyArray<SocSimulationScenar
 ];
 
 export function isPgPermissionDenied(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  if (
+    msg.startsWith('UNAUTHORIZED:') ||
+    msg.startsWith('FORBIDDEN:') ||
+    msg.startsWith('INVALID_') ||
+    msg.startsWith('NOT_FOUND:') ||
+    msg.startsWith('ARCHIVE_REQUIRED:')
+  ) {
+    return false;
+  }
   const raw = err instanceof Error ? `${err.message} ${String((err as { code?: unknown }).code || '')}` : String(err || '');
   const lower = raw.toLowerCase();
   return (
     lower.includes('42501') ||
     lower.includes('permission denied') ||
     lower.includes('insufficient privilege') ||
-    lower.includes('does not exist') && lower.includes('phase9_soc_archive_and_cleanup_synthetic')
+    (lower.includes('does not exist') && lower.includes('phase9_soc_archive_and_cleanup_synthetic'))
   );
 }
 

@@ -48,6 +48,10 @@ test('SOC error classifier distinguishes 42501 DBA custody pending and sanitizes
   assert.equal(isPgPermissionDenied(pg42501), true);
   assert.match(sanitizeSocError(pg42501, 'SecurityIncident'), /20261214050000/);
 
+  const forbiddenErr = new Error('FORBIDDEN: Insufficient privileges to access the Security Operations Center.');
+  assert.equal(isPgPermissionDenied(forbiddenErr), false, 'App-level FORBIDDEN error must never be misclassified as PG 42501');
+  assert.equal(sanitizeSocError(forbiddenErr, 'SOC').startsWith('FORBIDDEN:'), true);
+
   const rawDbErr = new Error('connect ECONNREFUSED postgres://secret:pass@host/db');
   const sanitized = sanitizeSocError(rawDbErr, 'SOC telemetry');
   assert.equal(sanitized.includes('secret'), false, 'Must never leak connection strings or raw errors');
