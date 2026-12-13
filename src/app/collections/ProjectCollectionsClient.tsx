@@ -483,7 +483,9 @@ export default function ProjectCollectionsClient({
           </p>
           <div className={styles.metaRow}>
             {activeProject?.contractNumber && <span>Contract Ref: {activeProject.contractNumber}</span>}
-            <span>Last refreshed: {new Date(workspace.generatedAt).toLocaleString()}</span>
+            <span suppressHydrationWarning>
+              Last refreshed: {workspace.generatedAt ? `${workspace.generatedAt.slice(0, 16).replace('T', ' ')} UTC` : '—'}
+            </span>
           </div>
         </div>
 
@@ -1967,7 +1969,11 @@ export default function ProjectCollectionsClient({
                 </div>
 
                 {certLines.map((line, i) => (
-                  <div key={i} className={styles.formGrid4} style={{ gridTemplateColumns: '1fr 1.4fr 1fr 0.8fr 1fr' }}>
+                  <div
+                    key={i}
+                    className={styles.formGrid4}
+                    style={{ gridTemplateColumns: 'minmax(0, 0.85fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.75fr) minmax(0, 1fr)' }}
+                  >
                     <input type="text" value={line.atcCode} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, atcCode: e.target.value } : r)))} placeholder="ATC" />
                     <select value={line.taxClassification} onChange={(e) => setCertLines((p) => p.map((r, j) => (j === i ? { ...r, taxClassification: e.target.value as WithholdingTaxClassification } : r)))}>
                       <option value="EWT_INCOME_TAX">Creditable Income Tax (EWT)</option>
