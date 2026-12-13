@@ -22,7 +22,7 @@ DECLARE
   v_user_id text := NULLIF(BTRIM(COALESCE(current_setting('app.current_user_id', true), '')), '');
   v_sv text := NULLIF(BTRIM(COALESCE(current_setting('app.current_session_version', true), '')), '');
   v_scope text := COALESCE(NULLIF(BTRIM(COALESCE(current_setting('app.current_project_id', true), '')), ''), '__PROJECT_DISCOVERY__');
-  v_proof text := NULLIF(BTRIM(COALESCE(current_setting('app.rls_proof', true), '')), '');
+  v_proof text := NULLIF(BTRIM(COALESCE(current_setting('app.current_rls_proof', true), '')), '');
   v_user record;
 BEGIN
   IF v_user_id IS NULL OR v_sv IS NULL OR v_proof IS NULL THEN
@@ -278,7 +278,7 @@ BEGIN
     EXECUTE format('DROP POLICY IF EXISTS rls_restrictive_payroll_child ON public.%I', v_tbl);
     EXECUTE format('CREATE POLICY rls_permissive_app_access ON public.%I AS PERMISSIVE FOR ALL TO oserp_compat_app USING (true) WITH CHECK (true)', v_tbl);
     EXECUTE format(
-      'CREATE POLICY rls_restrictive_payroll_child ON public.%I AS RESTRICTIVE FOR ALL TO PUBLIC USING (EXISTS (SELECT 1 FROM public."Payroll" pr WHERE pr.id = "payrollId" AND ((pr."projectId" IS NOT NULL AND public.uboq_check_tenant_rls(pr."projectId") AND public.uboq_actor_has_finance_payroll_access(''PAYMENT_BATCH'', pr."employerId")) OR (pr."projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access(''PAYMENT_BATCH'', pr."employerId"))))) WITH CHECK (EXISTS (SELECT 1 FROM public."Payroll" pr WHERE pr.id = "payrollId" AND ((pr."projectId" IS NOT NULL AND public.uboq_check_tenant_rls(pr."projectId") AND public.uboq_actor_has_finance_payroll_access(''PAYMENT_BATCH'', pr."employerId")) OR (pr."projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access(''PAYMENT_BATCH'', pr."employerId")))))',
+      'CREATE POLICY rls_restrictive_payroll_child ON public.%I AS RESTRICTIVE FOR ALL TO PUBLIC USING (EXISTS (SELECT 1 FROM public."Payroll" pr LEFT JOIN public."PayrollPeriod" pp ON pp.id = pr."payrollPeriodId" WHERE pr.id = "payrollId" AND ((COALESCE(pr."projectId", pp."projectId") IS NOT NULL AND public.uboq_check_tenant_rls(COALESCE(pr."projectId", pp."projectId")) AND public.uboq_actor_has_finance_payroll_access(''PAYMENT_BATCH'', pp."employerId")) OR (COALESCE(pr."projectId", pp."projectId") IS NULL AND public.uboq_actor_has_finance_payroll_access(''PAYMENT_BATCH'', pp."employerId"))))) WITH CHECK (EXISTS (SELECT 1 FROM public."Payroll" pr LEFT JOIN public."PayrollPeriod" pp ON pp.id = pr."payrollPeriodId" WHERE pr.id = "payrollId" AND ((COALESCE(pr."projectId", pp."projectId") IS NOT NULL AND public.uboq_check_tenant_rls(COALESCE(pr."projectId", pp."projectId")) AND public.uboq_actor_has_finance_payroll_access(''PAYMENT_BATCH'', pp."employerId")) OR (COALESCE(pr."projectId", pp."projectId") IS NULL AND public.uboq_actor_has_finance_payroll_access(''PAYMENT_BATCH'', pp."employerId")))))',
       v_tbl
     );
     EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', v_tbl);
@@ -299,18 +299,20 @@ CREATE POLICY rls_restrictive_payment_exception ON public."PaymentException"
   USING (
     ("payrollId" IS NOT NULL AND EXISTS (
       SELECT 1 FROM public."Payroll" pr
+      LEFT JOIN public."PayrollPeriod" pp ON pp.id = pr."payrollPeriodId"
       WHERE pr.id = "payrollId"
-        AND ((pr."projectId" IS NOT NULL AND public.uboq_check_tenant_rls(pr."projectId") AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pr."employerId"))
-             OR (pr."projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pr."employerId")))
+        AND ((COALESCE(pr."projectId", pp."projectId") IS NOT NULL AND public.uboq_check_tenant_rls(COALESCE(pr."projectId", pp."projectId")) AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pp."employerId"))
+             OR (COALESCE(pr."projectId", pp."projectId") IS NULL AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pp."employerId")))
     ))
     OR ("payrollId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH') AND EXISTS (SELECT 1 FROM public."Worker" w WHERE w.id = "workerId"))
   )
   WITH CHECK (
     ("payrollId" IS NOT NULL AND EXISTS (
       SELECT 1 FROM public."Payroll" pr
+      LEFT JOIN public."PayrollPeriod" pp ON pp.id = pr."payrollPeriodId"
       WHERE pr.id = "payrollId"
-        AND ((pr."projectId" IS NOT NULL AND public.uboq_check_tenant_rls(pr."projectId") AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pr."employerId"))
-             OR (pr."projectId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pr."employerId")))
+        AND ((COALESCE(pr."projectId", pp."projectId") IS NOT NULL AND public.uboq_check_tenant_rls(COALESCE(pr."projectId", pp."projectId")) AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pp."employerId"))
+             OR (COALESCE(pr."projectId", pp."projectId") IS NULL AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH', pp."employerId")))
     ))
     OR ("payrollId" IS NULL AND public.uboq_actor_has_finance_payroll_access('PAYMENT_BATCH') AND EXISTS (SELECT 1 FROM public."Worker" w WHERE w.id = "workerId"))
   );

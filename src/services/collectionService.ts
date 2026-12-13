@@ -648,6 +648,11 @@ export async function approveProjectBilling(
       if (['REJECTED', 'CANCELLED'].includes(billing.status)) {
         throw new Error(`Cannot approve billing with status ${billing.status}.`);
       }
+      const roleUpper = actor.role.toUpperCase();
+      const canSingleActorOverride = ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'FINANCE_DIRECTOR', 'FINANCE_MANAGER'].includes(roleUpper);
+      if (!canSingleActorOverride && billing.preparedById && billing.preparedById === actor.userId) {
+        throw new Error('FORBIDDEN_SOD: Maker-checker violation — preparer cannot self-approve their own billing.');
+      }
       return await tx.billing.update({
         where: { id: billingId },
         data: { status: 'APPROVED', approvedById: actor.userId },
@@ -1455,6 +1460,11 @@ export async function recordOrUpdateBir2307Certificate(
 
       // Duplicate & zero-withholding tax-credit guard across linked billings
       if (['VERIFIED', 'UTILIZED'].includes(input.verificationStatus)) {
+        const roleUpper = actor.role.toUpperCase();
+        const canSingleActorOverride = ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'FINANCE_DIRECTOR', 'FINANCE_MANAGER'].includes(roleUpper);
+        if (!canSingleActorOverride && existing?.createdById && existing.createdById === actor.userId) {
+          throw new Error('FORBIDDEN_SOD: Maker-checker violation — preparer cannot self-verify their own BIR Form 2307 certificate.');
+        }
         const totalWithheldAcrossLinkedBillingsCents = validBillings.reduce(
           (sum, b) => sum + toCents(b.deductions[0]?.withholdingTax ?? 0) + toCents(b.deductions[0]?.vat ?? 0),
           0
@@ -1783,6 +1793,7 @@ export async function recordCollection(
   }
 
   await assertCollectionPostingAuthority(actor);
+  await assertCollectionVerificationAuthority(actor);
 
   const sessionVersion = actor.sessionVersion ?? 0;
   let billingHeader: { id: string; projectId: string } | null = null;
