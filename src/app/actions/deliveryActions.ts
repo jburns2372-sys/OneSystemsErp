@@ -51,6 +51,8 @@ export async function approveDelivery(deliveryId: string) {
   });
 
   if (result.success) {
+    revalidatePath('/inventory/stocks');
+    revalidatePath('/supplier-payables');
     revalidatePath(`/deliveries/${deliveryId}`);
     revalidatePath('/deliveries');
     revalidatePath('/inventory');
