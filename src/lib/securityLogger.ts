@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { enrichIpAddress } from './geoip';
 
@@ -39,8 +40,12 @@ export async function logFullSecurityEvent(data: FullSecurityEventParams) {
   try {
     const geoData = await enrichIpAddress(data.sourceIp);
 
-    const event = await prisma.securityEvent.create({
-      data: {
+    // Use createMany (no PostgreSQL RETURNING clause) so unauthenticated/non-admin telemetry INSERTs
+    // never fail SecurityEvent's restrictive SELECT RLS policy once Step 5 FORCE RLS is active!
+    const eventId = `secev_${crypto.randomBytes(12).toString('hex')}`;
+    await prisma.securityEvent.createMany({
+      data: [{
+        id: eventId,
         userId: data.userId,
         userEmail: data.userEmail,
         userRole: data.userRole,
@@ -81,33 +86,38 @@ export async function logFullSecurityEvent(data: FullSecurityEventParams) {
         simulated: data.simulated || false,
         environment: data.environment || process.env.NODE_ENV || 'development',
         blocked: data.status === 'BLOCKED'
-      }
+      }]
     });
+    const event = { id: eventId };
 
-    // Update or create ThreatIp if it's a public IP
+    // Update or create ThreatIp if it's a public IP (isolated catch so pending ThreatIp DBA custody never drops SecurityEvent)
     if (data.sourceIp && data.sourceIp !== 'unknown' && geoData.country !== 'Localhost' && geoData.country !== 'Internal') {
-      await prisma.threatIp.upsert({
-        where: { ipAddress: data.sourceIp },
-        create: {
-          ipAddress: data.sourceIp,
-          country: geoData.country,
-          city: geoData.city,
-          region: geoData.region,
-          latitude: geoData.latitude,
-          longitude: geoData.longitude,
-          isp: geoData.isp,
-          asn: geoData.asn,
-          organization: geoData.organization,
-          attemptCount: 1,
-          severity: data.severity,
-          status: data.status === 'BLOCKED' ? 'Watching' : 'New',
-        },
-        update: {
-          attemptCount: { increment: 1 },
-          lastSeen: new Date(),
-          severity: data.severity === 'CRITICAL' ? 'CRITICAL' : undefined, // Escalate if critical
-        }
-      });
+      try {
+        await prisma.threatIp.upsert({
+          where: { ipAddress: data.sourceIp },
+          create: {
+            ipAddress: data.sourceIp,
+            country: geoData.country,
+            city: geoData.city,
+            region: geoData.region,
+            latitude: geoData.latitude,
+            longitude: geoData.longitude,
+            isp: geoData.isp,
+            asn: geoData.asn,
+            organization: geoData.organization,
+            attemptCount: 1,
+            severity: data.severity,
+            status: data.status === 'BLOCKED' ? 'Watching' : 'New',
+          },
+          update: {
+            attemptCount: { increment: 1 },
+            lastSeen: new Date(),
+            severity: data.severity === 'CRITICAL' ? 'CRITICAL' : undefined,
+          }
+        });
+      } catch (threatIpErr) {
+        console.warn('ThreatIp upsert skipped (table restricted or unavailable):', threatIpErr instanceof Error ? threatIpErr.message : 'unknown');
+      }
     }
 
     return event;

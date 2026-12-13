@@ -1,148 +1,172 @@
 'use server';
-import { prisma } from '@/lib/prisma';
-import { getUserPermissions } from '@/lib/permissions';
 
-export async function checkSocAccess(userId: string) {
+import {
+  clearAuthorizedSyntheticSimulations,
+  createAuthorizedIncidentFromEvent,
+  getAuthorizedEventDetails,
+  loadSocWorkspace,
+  requireSocSession,
+  revokeAuthorizedTargetUserSessions,
+  runAuthorizedSimulation,
+  sanitizeSocError,
+  toggleAuthorizedSecurityRule,
+  updateAuthorizedIncidentStatus,
+  updateAuthorizedThreatIp,
+} from '@/lib/soc/socService';
+import type { SocWorkspacePayload } from '@/lib/soc/types';
+
+export async function checkSocAccess(): Promise<boolean> {
   try {
-    if (!userId) throw new Error('userId is required');
-    const permissions = await getUserPermissions(userId);
-    const hasAccess = !!(permissions as any).IS_ADMIN || !!(permissions as any).SYSTEM_SETTINGS?.canView;
-    return hasAccess;
-  } catch (error: any) {
-    console.error('Error in checkSocAccess:', error);
+    await requireSocSession('VIEW');
+    return true;
+  } catch {
     return false;
   }
 }
 
+export async function getSocWorkspaceAction(includeSimulated: boolean = true): Promise<SocWorkspacePayload> {
+  const actor = await requireSocSession('VIEW');
+  return loadSocWorkspace(actor, { includeSimulated, feedLimit: 50 });
+}
+
 export async function getSocDashboardStats(includeSimulated: boolean = true) {
-  try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const whereClause: any = includeSimulated ? {} : { simulated: false };
-
-    const [
-      totalEvents,
-      blockedThreats,
-      criticalThreats,
-      failedLogins,
-      aiAttacks,
-      fileThreats,
-      activeIncidents,
-    ] = await Promise.all([
-      prisma.securityEvent.count({ where: { timestamp: { gte: today }, ...whereClause } }),
-      prisma.securityEvent.count({ where: { timestamp: { gte: today }, OR: [{ status: 'BLOCKED' }, { result: 'BLOCKED' }, { blocked: true }], ...whereClause } }),
-      prisma.securityEvent.count({ where: { timestamp: { gte: today }, severity: { in: ['CRITICAL', 'Critical'] }, ...whereClause } }),
-      prisma.securityEvent.count({ where: { timestamp: { gte: today }, OR: [{ threatType: 'UNAUTHENTICATED_ACCESS' }, { category: 'Authentication' }], ...whereClause } }),
-      prisma.securityEvent.count({ where: { timestamp: { gte: today }, category: 'AI', ...whereClause } }),
-      prisma.securityEvent.count({ where: { timestamp: { gte: today }, category: 'FILE', ...whereClause } }),
-      prisma.securityIncident.count({ where: { status: { notIn: ['Resolved', 'Closed'] } } }),
-    ]);
-
-    return {
-      totalEvents,
-      blockedThreats,
-      criticalThreats,
-      failedLogins,
-      aiAttacks,
-      fileThreats,
-      activeIncidents,
-    };
-  } catch (error: any) {
-    console.error('Error in getSocDashboardStats:', error);
-    return { totalEvents: 0, blockedThreats: 0, criticalThreats: 0, failedLogins: 0, aiAttacks: 0, fileThreats: 0, activeIncidents: 0 };
-  }
+  const actor = await requireSocSession('VIEW');
+  const ws = await loadSocWorkspace(actor, { includeSimulated, feedLimit: 1 });
+  return {
+    ...ws.stats,
+    monitoringHealth: ws.monitoringHealth,
+    healthSummary: ws.healthSummary,
+    liveSourceCount: ws.liveSourceCount,
+    totalSourceCount: ws.totalSourceCount,
+    sources: ws.sources,
+    generatedAt: ws.generatedAt,
+  };
 }
 
 export async function getLiveThreatFeed(limit: number = 50, includeSimulated: boolean = true) {
-  try {
-    const whereClause: any = includeSimulated ? {} : { simulated: false };
-    const data = await prisma.securityEvent.findMany({
-      take: limit,
-      where: whereClause,
-      orderBy: { timestamp: 'desc' },
-      select: {
-        id: true,
-        timestamp: true,
-        severity: true,
-        threatType: true,
-        sourceIp: true,
-        country: true,
-        city: true,
-        userEmail: true,
-        userRole: true,
-        module: true,
-        systemResponse: true,
-        result: true,
-        status: true,
-        simulated: true,
-        simulationRunId: true,
-        expectedResponse: true,
-        actualResponse: true,
-      }
-    });
-    return data;
-  } catch (error: any) {
-    console.error('Error in getLiveThreatFeed:', error);
-    return [];
-  }
+  const actor = await requireSocSession('VIEW');
+  const ws = await loadSocWorkspace(actor, { includeSimulated, feedLimit: limit });
+  return ws.feed;
 }
 
 export async function getEventDetails(eventId: string) {
-  try {
-    if (!eventId) throw new Error('eventId is required');
-    const data = await prisma.securityEvent.findUnique({
-      where: { id: eventId },
-      include: {
-        incident: true,
-      }
-    });
-    return data;
-  } catch (error: any) {
-    console.error('Error in getEventDetails:', error);
-    return null;
-  }
+  const actor = await requireSocSession('VIEW');
+  return getAuthorizedEventDetails(actor, eventId);
 }
 
 export async function getThreatMapData(includeSimulated: boolean = true) {
-  try {
-    const whereClause: any = includeSimulated
-      ? { latitude: { not: null }, longitude: { not: null } }
-      : { latitude: { not: null }, longitude: { not: null }, simulated: false };
+  const actor = await requireSocSession('VIEW');
+  const ws = await loadSocWorkspace(actor, { includeSimulated, feedLimit: 100 });
+  return ws.mapData;
+}
 
-    const recentEvents = await prisma.securityEvent.findMany({
-      take: 100,
-      orderBy: { timestamp: 'desc' },
-      where: whereClause,
-      select: {
-        id: true,
-        sourceIp: true,
-        latitude: true,
-        longitude: true,
-        severity: true,
-        status: true,
-        threatType: true,
-        country: true,
-        city: true,
-        simulated: true,
-      }
-    });
-    return recentEvents;
-  } catch (error: any) {
-    console.error('Error in getThreatMapData:', error);
-    return [];
+export async function getCountermeasuresData() {
+  const actor = await requireSocSession('VIEW');
+  const ws = await loadSocWorkspace(actor, { includeSimulated: true, feedLimit: 10 });
+  return ws.countermeasures;
+}
+
+export async function runSocSimulationAction(scenarioId: string): Promise<
+  | { success: true; runId: string; message: string }
+  | { success: false; error: string }
+> {
+  try {
+    const actor = await requireSocSession('OPERATE');
+    const result = await runAuthorizedSimulation(actor, scenarioId, 'EVENT_ONLY');
+    return { success: true as const, runId: result.runId, message: result.message };
+  } catch (err) {
+    return { success: false as const, error: sanitizeSocError(err, 'Simulation execution') };
   }
 }
 
-export async function getCountermeasuresData(limit: number = 20) {
+export async function clearSocSimulationsAction(input: {
+  scope: 'RUN' | 'ALL';
+  runId?: string | null;
+  archiveBeforeClear: boolean;
+  confirmationPhrase: string;
+}): Promise<
+  | {
+      success: true;
+      archiveId: string;
+      archiveNumber: string;
+      eventsCleared: number;
+      incidentsCleared: number;
+      countermeasuresCleared: number;
+      runsCleared: number;
+      message: string;
+    }
+  | { success: false; error: string }
+> {
   try {
-    const data = await prisma.countermeasureLog.findMany({
-      take: limit,
-      orderBy: { timestamp: 'desc' },
-    });
-    return data;
-  } catch (error: any) {
-    console.error('Error in getCountermeasuresData:', error);
-    return [];
+    const actor = await requireSocSession('MAINTENANCE');
+    const result = await clearAuthorizedSyntheticSimulations(actor, input);
+    return { success: true as const, ...result };
+  } catch (err) {
+    return { success: false as const, error: sanitizeSocError(err, 'Synthetic simulation cleanup') };
+  }
+}
+
+export async function createIncidentFromEventAction(eventId: string) {
+  try {
+    const actor = await requireSocSession('OPERATE');
+    const incident = await createAuthorizedIncidentFromEvent(actor, eventId);
+    return { success: true, incident };
+  } catch (err) {
+    return { success: false, error: sanitizeSocError(err, 'Incident creation') };
+  }
+}
+
+export async function updateIncidentStatusAction(input: {
+  incidentId: string;
+  status: 'OPEN' | 'INVESTIGATING' | 'MITIGATED' | 'RESOLVED' | 'CLOSED';
+  rootCause?: string | null;
+  resolutionNotes?: string | null;
+}) {
+  try {
+    const actor = await requireSocSession('OPERATE');
+    const incident = await updateAuthorizedIncidentStatus(actor, input);
+    return { success: true, incident };
+  } catch (err) {
+    return { success: false, error: sanitizeSocError(err, 'Incident status update') };
+  }
+}
+
+export async function updateThreatIpAction(input: {
+  ipAddress: string;
+  status: 'Watching' | 'Blocked' | 'Cleared';
+  notes?: string | null;
+}) {
+  try {
+    const actor = await requireSocSession('OPERATE');
+    const threatIp = await updateAuthorizedThreatIp(actor, input);
+    return { success: true, threatIp };
+  } catch (err) {
+    return { success: false, error: sanitizeSocError(err, 'Threat IP update') };
+  }
+}
+
+export async function toggleSecurityRuleAction(ruleId: string, enabled: boolean) {
+  try {
+    const actor = await requireSocSession('MAINTENANCE');
+    const rule = await toggleAuthorizedSecurityRule(actor, ruleId, enabled);
+    return { success: true, rule };
+  } catch (err) {
+    return { success: false, error: sanitizeSocError(err, 'Security rule update') };
+  }
+}
+
+export async function revokeUserSessionsAction(
+  targetUserId: string,
+  reason: string
+): Promise<
+  | { success: true; userId: string; newSessionVersion: number }
+  | { success: false; error: string }
+> {
+  try {
+    const actor = await requireSocSession('MAINTENANCE');
+    const res = await revokeAuthorizedTargetUserSessions(actor, targetUserId, reason);
+    return { success: true as const, ...res };
+  } catch (err) {
+    return { success: false as const, error: sanitizeSocError(err, 'Session revocation') };
   }
 }

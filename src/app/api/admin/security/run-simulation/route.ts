@@ -1,33 +1,31 @@
-import { verifySession } from '@/lib/dal/auth';
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import { SimulationEngine } from '@/lib/simulationEngine';
-import { cookies } from 'next/headers';
+import { requireSocSession, runAuthorizedSimulation, sanitizeSocError } from '@/lib/soc/socService';
 
-// POST: Run a specific simulation scenario
+export const dynamic = 'force-dynamic';
+
+function mapSocStatus(msg: string): number {
+  if (msg.startsWith('UNAUTHORIZED:')) return 401;
+  if (msg.startsWith('FORBIDDEN:')) return 403;
+  if (msg.startsWith('INVALID_') || msg.startsWith('NOT_FOUND:')) return 400;
+  if (msg.startsWith('DBA_CUSTODY_PENDING:')) return 503;
+  return 500;
+}
+
 export async function POST(req: Request) {
   try {
-    const cookieStore = await cookies();
-    const __session = await verifySession();
-  const userId = __session?.id || '';
+    const actor = await requireSocSession('OPERATE');
+    const body = await req.json().catch(() => ({}));
+    const scenarioId = String(body?.scenarioId || '').trim();
+    const mode = (body?.mode || 'EVENT_ONLY') as 'EVENT_ONLY' | 'CONTROLLED_NEGATIVE' | 'CAMPAIGN';
 
-    const user = userId
-      ? await prisma.user.findUnique({ where: { id: userId } })
-      : await prisma.user.findFirst();
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const { scenarioId, mode } = await req.json();
     if (!scenarioId) {
-      return NextResponse.json({ error: 'scenarioId is required' }, { status: 400 });
+      return NextResponse.json({ error: 'INVALID_SCENARIO: scenarioId is required.' }, { status: 400 });
     }
 
-    const result = await SimulationEngine.runScenario(scenarioId, mode || 'EVENT_ONLY', user.id);
-    return NextResponse.json(result);
-  } catch (error: any) {
-    console.error('Error running simulation:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    const result = await runAuthorizedSimulation(actor, scenarioId, mode);
+    return NextResponse.json(result, { status: 200 });
+  } catch (err) {
+    const msg = sanitizeSocError(err, 'Simulation execution');
+    return NextResponse.json({ success: false, error: msg }, { status: mapSocStatus(msg) });
   }
 }
