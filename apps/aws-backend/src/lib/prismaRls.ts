@@ -171,7 +171,7 @@ export async function resolveBackendRequestProjectContext(
   } else if ((m = relPath.match(/^procurement\/po\/([^/?#]+)\/(approve|submit)/i))) {
     const poId = decodeURIComponent(m[1]);
     addCandidate(await querySingleProjectResolver(Prisma.sql`SELECT uboq_resolve_po_id_project(${poId}::text) AS proj`));
-  } else if (relPath.startsWith('procurement/po/from-mrf') && typeof req.body?.mrId === 'string') {
+  } else if ((relPath.startsWith('procurement/po/from-mrf') || (req.method === 'POST' && /^canvass[/]?$/.test(relPath))) && typeof req.body?.mrId === 'string') {
     addCandidate(
       await querySingleProjectResolver(Prisma.sql`SELECT uboq_resolve_mr_project(${req.body.mrId}::text) AS proj`)
     );
@@ -266,3 +266,4 @@ export async function resolveBackendRequestProjectContext(
   const primaryProjectId = allCandidateProjectIds[0] ?? null;
   return { allCandidateProjectIds, primaryProjectId };
 }
+

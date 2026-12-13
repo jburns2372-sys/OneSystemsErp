@@ -1,3 +1,4 @@
+import { previewProjects } from '../PreviewProjects';
 import React from 'react';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
@@ -16,6 +17,8 @@ async function getGeneratedReports() {
 }
 
 export default async function AIReportsPage() {
+  const preview = await previewProjects('reports');
+  if (preview) return preview;
   const reports = await getGeneratedReports();
 
   const getStatusColor = (status: string) => {
@@ -106,3 +109,4 @@ export default async function AIReportsPage() {
     </div>
   );
 }
+

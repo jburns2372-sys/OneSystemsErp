@@ -1,3 +1,6 @@
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { getUserPermissions } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import CanvassClientTabs from './CanvassClientTabs';
@@ -5,8 +8,18 @@ import CanvassClientTabs from './CanvassClientTabs';
 export default async function CanvassDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   
-  const canvass = await prisma.canvassForm.findUnique({
-    where: { id },
+  const actor = await verifyOperationalSession();
+  if (!actor) return <Link href="/login">Sign in</Link>;
+  const permissions = await getUserPermissions(actor.userId);
+  if (!permissions.IS_ADMIN && !(permissions.PROCUREMENT as {canView?:boolean}|undefined)?.canView) return <p>Access restricted.</p>;
+  const load = async () => {
+    const [ref] = await prisma.$queryRaw<Array<{proj:string|null}>>`SELECT public.uboq_resolve_canvass_project(${id}::text) AS proj`;
+    const projectId = ref?.proj;
+    if (!projectId) return null;
+    return withUboqRlsContext({projectId,userId:actor.userId,sessionVersion:actor.sessionVersion},async()=>{
+      await assertProjectGraphOwnership(prisma,{userId:actor.userId,userRole:actor.role,projectId,canvassFormId:id});
+      return prisma.canvassForm.findFirst({
+    where: { id, projectId, mr:{projectId} },
     include: {
       mr: true,
       project: true,
@@ -22,7 +35,10 @@ export default async function CanvassDetailsPage({ params }: { params: Promise<{
     }
   });
 
-  if (!canvass) return <div>Canvass not found</div>;
+    });
+  };
+  const canvass = await load().catch(()=>null);
+  if (!canvass) return <Link href="/procurement/canvassing">Unable to open this form. Return to Canvassing</Link>;
 
   const suppliers = await prisma.supplier.findMany();
 
@@ -55,3 +71,4 @@ export default async function CanvassDetailsPage({ params }: { params: Promise<{
     </div>
   );
 }
+
