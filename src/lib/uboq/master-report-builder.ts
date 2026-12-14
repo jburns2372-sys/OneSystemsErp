@@ -227,8 +227,8 @@ export interface MasterBoqDataset {
   readonly payItemCount: number;
   readonly headingAndNoteCount: number;
   readonly discrepancyCount: number;
-  readonly calculationCheck: 'PASS' | 'FAIL';
-  readonly formulaCheck: 'PASS' | 'FAIL' | 'NO_FORMULAS';
+  readonly calculationCheck: AwardedBoqVerificationReport['calculationCheck'];
+  readonly formulaCheck: AwardedBoqVerificationReport['formulaCheck'];
   readonly sections: ReadonlyArray<string>;
   readonly availableColumns: ReadonlyArray<MasterReportColumnDef>;
   readonly rows: ReadonlyArray<MasterBoqRow>;
