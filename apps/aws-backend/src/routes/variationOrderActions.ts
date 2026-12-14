@@ -5,21 +5,19 @@ import { backendPrisma } from '../lib/prismaRls';
 const prisma = backendPrisma;
 
 // ---------------------------------------------------------------------------
-// Variation Order authorization helpers (verified signed actor + project scope)
+// Variation Order authorization, allowlist & workflow helpers
 // ---------------------------------------------------------------------------
-const VO_SERVER_CONTROLLED_FIELDS = [
-  'id',
-  'voNumber',
-  'currentStatus',
-  'requestedById',
-  'approvedForImplementation',
-  'approvedForProcurement',
-  'approvedForSubcontracting',
-  'approvedForJobOrder',
-  'approvedForBilling',
-  'createdAt',
-  'updatedAt',
-];
+const GLOBAL_VO_ADMIN_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+]);
+const VO_SOD_OVERRIDE_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+]);
 const VO_FINAL_APPROVAL_ROLES = new Set([
   'SUPER_ADMIN',
   'SYSTEM_ADMIN',
@@ -28,6 +26,49 @@ const VO_FINAL_APPROVAL_ROLES = new Set([
   'EXECUTIVE',
   'PROJECT_DIRECTOR',
 ]);
+const VO_MUTATION_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'EXECUTIVE',
+  'PROJECT_DIRECTOR',
+  'PROJECT_MANAGER',
+  'PROJECT_ENGINEER',
+  'SITE_ENGINEER',
+  'COST_ENGINEER',
+  'QUANTITY_SURVEYOR',
+  'PROCUREMENT_MANAGER',
+  'PURCHASING_OFFICER',
+]);
+const VO_DELETE_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'PROJECT_DIRECTOR',
+  'PROJECT_MANAGER',
+]);
+const VO_STAGE_ALLOWED_ROLES: Record<string, ReadonlySet<string>> = {
+  TECHNICAL_REVIEW: new Set([
+    'SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS',
+    'PROJECT_DIRECTOR', 'PROJECT_MANAGER', 'PROJECT_ENGINEER', 'SITE_ENGINEER', 'QA_QC_ENGINEER',
+  ]),
+  COST_REVIEW: new Set([
+    'SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS',
+    'PROJECT_DIRECTOR', 'PROJECT_MANAGER', 'COST_ENGINEER', 'QUANTITY_SURVEYOR',
+    'FINANCE_DIRECTOR', 'FINANCE_MANAGER', 'ACCOUNTANT',
+  ]),
+  PM_REVIEW: new Set([
+    'SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS',
+    'PROJECT_DIRECTOR', 'PROJECT_MANAGER',
+  ]),
+  FINANCE_REVIEW: new Set([
+    'SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS',
+    'PROJECT_DIRECTOR', 'FINANCE_DIRECTOR', 'FINANCE_MANAGER', 'FINANCE_OFFICER', 'ACCOUNTANT',
+  ]),
+  PD_APPROVAL: VO_FINAL_APPROVAL_ROLES,
+};
 const VO_STAGE_EXPECTED_STATUS: Record<string, string> = {
   TECHNICAL_REVIEW: 'SUBMITTED',
   COST_REVIEW: 'FOR_COSTING',
@@ -35,7 +76,7 @@ const VO_STAGE_EXPECTED_STATUS: Record<string, string> = {
   FINANCE_REVIEW: 'FOR_FINANCE_REVIEW',
   PD_APPROVAL: 'FOR_PD_APPROVAL',
 };
-const VO_LOCKED_STATUSES = new Set(['APPROVED', 'REJECTED']);
+const VO_EDITABLE_STATUSES = new Set(['DRAFT', 'FOR_REVISION']);
 
 class VoAccessError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -43,37 +84,161 @@ class VoAccessError extends Error {
   }
 }
 
-function requireVerifiedVoActor(req: any): { userId: string; role: string } {
-  const userId = req?.user?.id;
-  const role = String(req?.user?.role || '').trim().toUpperCase();
-  if (!userId) throw new VoAccessError('VO_UNAUTHORIZED', 401);
-  return { userId, role };
+interface VerifiedVoActor {
+  readonly userId: string;
+  readonly role: string;
+  readonly isSimulating: boolean;
+  readonly isGlobalAdmin: boolean;
 }
 
-async function assertVoProjectAccessForActor(actor: { userId: string; role: string }, voId: string) {
-  if (!voId) throw new VoAccessError('VO_ID_REQUIRED', 400);
+function requireVerifiedVoActor(req: any, opts: { requireWrite?: boolean } = {}): VerifiedVoActor {
+  const userId = req?.user?.id;
+  const rawRole = String(req?.user?.role || '').trim().toUpperCase();
+  const simulatedRole = String(req?.pbacContext?.simulatedRole || '').trim().toUpperCase();
+  if (!userId) throw new VoAccessError('VO_UNAUTHORIZED', 401);
+  const isSimulating = Boolean(simulatedRole && simulatedRole !== rawRole);
+  if (opts.requireWrite && isSimulating) {
+    throw new VoAccessError('SIMULATION_WRITE_BLOCKED: Variation order mutations are blocked during role simulation', 403);
+  }
+  const effectiveRole = isSimulating ? simulatedRole : rawRole;
+  return {
+    userId,
+    role: effectiveRole,
+    isSimulating,
+    isGlobalAdmin: GLOBAL_VO_ADMIN_ROLES.has(effectiveRole) && !isSimulating,
+  };
+}
+
+async function resolveAuthorizedProjectScopeForRead(
+  actor: VerifiedVoActor,
+  requestedProjectId?: string | null
+): Promise<Record<string, unknown>> {
+  const pid = typeof requestedProjectId === 'string' && requestedProjectId.trim() ? requestedProjectId.trim() : null;
+  if (pid) {
+    await assertBackendProjectAccess(prisma, actor.userId, actor.role, pid);
+    return { projectId: pid };
+  }
+  if (actor.isGlobalAdmin) return {};
+  const [managed, assigned] = await Promise.all([
+    prisma.project.findMany({ where: { managerId: actor.userId }, select: { id: true } }),
+    prisma.projectUserAssignment.findMany({
+      where: { userId: actor.userId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+      select: { projectId: true },
+    }),
+  ]);
+  const allowedIds = Array.from(new Set([...managed.map((p) => p.id), ...assigned.map((a) => a.projectId)]));
+  return { projectId: { in: allowedIds } };
+}
+
+async function assertVoProjectAccessForActor(actor: VerifiedVoActor, voId: string) {
+  if (!voId || typeof voId !== 'string') throw new VoAccessError('VO_ID_REQUIRED', 400);
   const vo = await prisma.variationOrder.findUnique({
     where: { id: voId },
-    select: { id: true, projectId: true, currentStatus: true, requestedById: true },
+    select: { id: true, projectId: true, currentStatus: true, requestedById: true, variationCategory: true },
   });
   if (!vo) throw new VoAccessError('VO_NOT_FOUND', 404);
   await assertBackendProjectAccess(prisma, actor.userId, actor.role, vo.projectId);
   return vo;
 }
 
-async function assertEditableVoForActor(actor: { userId: string; role: string }, voId: string) {
+async function assertEditableVoForActor(actor: VerifiedVoActor, voId: string) {
   const vo = await assertVoProjectAccessForActor(actor, voId);
-  if (VO_LOCKED_STATUSES.has(String(vo.currentStatus))) {
-    throw new VoAccessError(`VO_LOCKED: ${vo.currentStatus} variation orders cannot be modified`, 409);
+  if (!VO_EDITABLE_STATUSES.has(String(vo.currentStatus))) {
+    throw new VoAccessError(`VO_NOT_EDITABLE: Variation order in status ${vo.currentStatus} cannot be modified`, 409);
   }
   return vo;
+}
+
+function asOptionalString(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  return typeof v === 'string' ? v : String(v);
+}
+
+function asOptionalNumber(v: unknown): number | undefined {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function pickVoHeaderCreateInput(raw: Record<string, unknown>) {
+  return {
+    variationType: typeof raw.variationType === 'string' && raw.variationType.trim() ? raw.variationType.trim() : 'Change Order',
+    variationCategory: asOptionalString(raw.variationCategory) ?? 'MAIN_CONTRACT',
+    requestingDepartment: asOptionalString(raw.requestingDepartment) ?? undefined,
+    sourceOfVariation: asOptionalString(raw.sourceOfVariation) ?? undefined,
+    reasonForVariation: asOptionalString(raw.reasonForVariation) ?? undefined,
+    detailedDescription: asOptionalString(raw.detailedDescription) ?? undefined,
+    affectedLocation: asOptionalString(raw.affectedLocation) ?? undefined,
+    affectedFloorZone: asOptionalString(raw.affectedFloorZone) ?? undefined,
+    timeImpact: typeof raw.timeImpact === 'string' && raw.timeImpact.trim() ? raw.timeImpact.trim() : 'TO_BE_EVALUATED',
+    additionalCalendarDaysRequested: Math.max(0, Math.trunc(asOptionalNumber(raw.additionalCalendarDaysRequested) ?? 0)),
+    technicalJustification: asOptionalString(raw.technicalJustification) ?? undefined,
+  };
+}
+
+function pickVoHeaderUpdateInput(raw: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  const strFields = [
+    'variationType',
+    'requestingDepartment',
+    'sourceOfVariation',
+    'reasonForVariation',
+    'detailedDescription',
+    'affectedLocation',
+    'affectedFloorZone',
+    'timeImpact',
+    'technicalJustification',
+  ] as const;
+  for (const k of strFields) {
+    const val = asOptionalString(raw[k]);
+    if (val !== undefined) out[k] = val;
+  }
+  const days = asOptionalNumber(raw.additionalCalendarDaysRequested);
+  if (days !== undefined) out.additionalCalendarDaysRequested = Math.max(0, Math.trunc(days));
+  return out;
+}
+
+function pickVoItemCreateInput(raw: Record<string, unknown>) {
+  const num = (k: string, fallback = 0) => asOptionalNumber(raw[k]) ?? fallback;
+  return {
+    voItemNumber: asOptionalString(raw.voItemNumber) ?? null,
+    itemClassification: typeof raw.itemClassification === 'string' && raw.itemClassification.trim()
+      ? raw.itemClassification.trim()
+      : 'ADDITIONAL_WORKS',
+    description: typeof raw.description === 'string' && raw.description.trim()
+      ? raw.description.trim()
+      : 'New Work Item',
+    unit: typeof raw.unit === 'string' && raw.unit.trim() ? raw.unit.trim() : 'lot',
+    originalQuantity: num('originalQuantity', 0),
+    currentProposedQuantity: num('currentProposedQuantity', 0),
+    revisedQuantity: num('revisedQuantity', 0),
+    originalUnitCost: num('originalUnitCost', 0),
+    proposedUnitCost: num('proposedUnitCost', 0),
+    approvedUnitCost: num('approvedUnitCost', num('proposedUnitCost', 0)),
+    originalAmount: num('originalAmount', 0),
+    additionalAmount: Math.max(0, num('additionalAmount', 0)),
+    deductiveAmount: Math.max(0, num('deductiveAmount', 0)),
+    netAmount: num('netAmount', 0),
+    originalBoqItemId: typeof raw.originalBoqItemId === 'string' && raw.originalBoqItemId.trim()
+      ? raw.originalBoqItemId.trim()
+      : null,
+    materialCost: num('materialCost', 0),
+    laborCost: num('laborCost', 0),
+    equipmentCost: num('equipmentCost', 0),
+    subcontractCost: num('subcontractCost', 0),
+    otherDirectCost: num('otherDirectCost', 0),
+    overhead: num('overhead', 0),
+    profit: num('profit', 0),
+    vat: num('vat', 0),
+  };
 }
 
 function voErrorStatus(error: any): number {
   if (error instanceof VoAccessError) return error.status;
   const msg = String(error?.message || '');
-  if (/UBOQ_PBAC_UNAUTHORIZED|ACCESS_DENIED|not assigned|forbidden/i.test(msg)) return 403;
-  if (/UBOQ_PROJECT_NOT_FOUND/i.test(msg)) return 404;
+  if (/UBOQ_PBAC_UNAUTHORIZED|UBOQ_PBAC_PROJECT_ACCESS_DENIED|ACCESS_DENIED|not assigned|forbidden/i.test(msg)) return 403;
+  if (/UBOQ_PROJECT_NOT_FOUND|not found/i.test(msg)) return 404;
   return 500;
 }
 import {
@@ -463,7 +628,10 @@ async function applyVariationOrderToAwardedBOQ(voId: string) {
 
 router.post('/getAllVariationOrders', async (req, res) => {
   try {
+    const actor = requireVerifiedVoActor(req);
+    const scope = await resolveAuthorizedProjectScopeForRead(actor, req.body?.projectId ?? req.body?.activeProjectId);
     const vos = await prisma.variationOrder.findMany({
+      where: scope,
       include: {
         items: true,
         project: true
@@ -472,16 +640,18 @@ router.post('/getAllVariationOrders', async (req, res) => {
     });
     res.json({ success: true, data: vos });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/getAllClientVariationOrders', async (req, res) => {
   try {
-    const { activeProjectId } = req.body;
+    const actor = requireVerifiedVoActor(req);
+    const { activeProjectId } = req.body ?? {};
+    const scope = await resolveAuthorizedProjectScopeForRead(actor, activeProjectId);
     const vos = await prisma.variationOrder.findMany({
       where: {
-        ...(activeProjectId ? { projectId: activeProjectId } : {}),
+        ...scope,
         OR: [
           { variationCategory: null },
           { variationCategory: '' },
@@ -497,17 +667,19 @@ router.post('/getAllClientVariationOrders', async (req, res) => {
     });
     res.json({ success: true, data: vos });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/getAllSubcontractorVariationOrders', async (req, res) => {
   try {
-    const { projectId, activeProjectId } = req.body;
+    const actor = requireVerifiedVoActor(req);
+    const { projectId, activeProjectId } = req.body ?? {};
+    const scope = await resolveAuthorizedProjectScopeForRead(actor, projectId || activeProjectId);
     const vos = await prisma.variationOrder.findMany({
       where: {
         variationCategory: 'SUBCONTRACTOR',
-        ...((projectId || activeProjectId) ? { projectId: projectId || activeProjectId } : {})
+        ...scope
       },
       include: {
         items: true,
@@ -517,15 +689,17 @@ router.post('/getAllSubcontractorVariationOrders', async (req, res) => {
     });
     res.json({ success: true, data: vos });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/getVariationOrders', async (req, res) => {
   try {
-    const { projectId } = req.body;
+    const actor = requireVerifiedVoActor(req);
+    const { projectId } = req.body ?? {};
+    const scope = await resolveAuthorizedProjectScopeForRead(actor, projectId);
     const vos = await prisma.variationOrder.findMany({
-      where: { projectId },
+      where: scope,
       include: {
         items: true,
         documents: true,
@@ -536,13 +710,15 @@ router.post('/getVariationOrders', async (req, res) => {
     });
     res.json({ success: true, data: vos });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/getVariationOrderById', async (req, res) => {
   try {
-    const { id } = req.body;
+    const actor = requireVerifiedVoActor(req);
+    const { id } = req.body ?? {};
+    await assertVoProjectAccessForActor(actor, id);
     const vo = await prisma.variationOrder.findUnique({
       where: { id },
       include: {
@@ -555,66 +731,88 @@ router.post('/getVariationOrderById', async (req, res) => {
     });
     res.json({ success: true, data: vo });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/getProjectAwardedBOQItems', async (req, res) => {
   try {
-    const { projectId } = req.body;
+    const actor = requireVerifiedVoActor(req);
+    const { projectId } = req.body ?? {};
+    if (typeof projectId !== 'string' || !projectId) {
+      return res.status(400).json({ success: false, error: 'VO_PROJECT_REQUIRED' });
+    }
+    await assertBackendProjectAccess(prisma, actor.userId, actor.role, projectId);
     const items = await prisma.awardedBOQItem.findMany({
       where: { projectId },
       orderBy: { itemCode: 'asc' }
     });
     res.json({ success: true, data: items });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/createVariationOrder', async (req, res) => {
   try {
-    const actor = requireVerifiedVoActor(req);
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_MUTATION_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_CREATE_FORBIDDEN' });
+    }
     const rawData = (req.body?.data ?? {}) as Record<string, unknown>;
-    // Server-controlled lifecycle/identity fields must never be supplied by the client.
-    const data: Record<string, any> = { ...rawData };
-    for (const field of VO_SERVER_CONTROLLED_FIELDS) delete data[field];
-    if (typeof data.projectId !== 'string' || !data.projectId) {
+    const projectId = typeof rawData.projectId === 'string' ? rawData.projectId.trim() : '';
+    if (!projectId) {
       return res.status(400).json({ success: false, error: 'VO_PROJECT_REQUIRED' });
     }
-    await assertBackendProjectAccess(prisma, actor.userId, actor.role, data.projectId);
-    data.requestedById = actor.userId;
-    data.currentStatus = 'DRAFT';
-    if (data.variationCategory === 'SUBCONTRACTOR' && data.subcontractPackageId) {
-       const existingActiveVO = await prisma.variationOrder.findFirst({
-         where: {
-           subcontractPackageId: data.subcontractPackageId,
-           currentStatus: { notIn: ['APPROVED', 'REJECTED'] }
-         }
-       });
-       if (existingActiveVO) {
-         throw new Error(`Package already has an active variation order (${existingActiveVO.voNumber}) that is currently ${existingActiveVO.currentStatus}. Please finalize it before creating a new one.`);
-       }
+    await assertBackendProjectAccess(prisma, actor.userId, actor.role, projectId);
+
+    const safeHeader = pickVoHeaderCreateInput(rawData);
+    const subcontractPackageId =
+      safeHeader.variationCategory === 'SUBCONTRACTOR' &&
+      typeof rawData.subcontractPackageId === 'string' &&
+      rawData.subcontractPackageId.trim()
+        ? rawData.subcontractPackageId.trim()
+        : null;
+
+    if (subcontractPackageId) {
+      const pkg = await prisma.subcontractPackage.findUnique({ where: { id: subcontractPackageId } });
+      if (!pkg) return res.status(404).json({ success: false, error: 'VO_SUBCONTRACT_PACKAGE_NOT_FOUND' });
+      if (pkg.projectId !== projectId) {
+        return res.status(403).json({ success: false, error: 'VO_CROSS_PROJECT_SUBCONTRACT_PACKAGE' });
+      }
+      const existingActiveVO = await prisma.variationOrder.findFirst({
+        where: {
+          projectId,
+          subcontractPackageId,
+          currentStatus: { notIn: ['APPROVED', 'REJECTED'] }
+        }
+      });
+      if (existingActiveVO) {
+        return res.status(409).json({
+          success: false,
+          error: `Package already has an active variation order (${existingActiveVO.voNumber}) that is currently ${existingActiveVO.currentStatus}. Please finalize it before creating a new one.`
+        });
+      }
     }
 
+    const project = await prisma.project.findUnique({ where: { id: projectId } });
+    if (!project) return res.status(404).json({ success: false, error: 'Project not found' });
+
     const count = await prisma.variationOrder.count({
-      where: { projectId: data.projectId, createdAt: { gte: new Date(new Date().getFullYear(), 0, 1) } }
+      where: { projectId, createdAt: { gte: new Date(new Date().getFullYear(), 0, 1) } }
     });
 
-    const project = await prisma.project.findUnique({ where: { id: data.projectId } });
-    if (!project) throw new Error('Project not found');
-
     let originalContractAmount = project.contractAmount || 0;
-    if (data.variationCategory === 'SUBCONTRACTOR' && data.subcontractPackageId) {
-      const pkg = await prisma.subcontractPackage.findUnique({ where: { id: data.subcontractPackageId } });
-      if (pkg) originalContractAmount = pkg.contractAmount;
+    if (subcontractPackageId) {
+      const pkg = await prisma.subcontractPackage.findUnique({ where: { id: subcontractPackageId } });
+      if (pkg && pkg.projectId === projectId) originalContractAmount = pkg.contractAmount;
     }
 
     const year = new Date().getFullYear();
     const sequence = String(count + 1).padStart(4, '0');
     let prefix = 'VO';
 
-    switch(data.variationType) {
+    switch (safeHeader.variationType) {
       case 'Change Order': prefix = 'CO'; break;
       case 'Extra Work Order': prefix = 'EWO'; break;
       case 'Deductive Variation': prefix = 'DVO'; break;
@@ -626,10 +824,18 @@ router.post('/createVariationOrder', async (req, res) => {
 
     const newVo = await prisma.variationOrder.create({
       data: {
-        ...data,
-        subcontractPackageId: data.subcontractPackageId || null,
+        ...safeHeader,
+        projectId,
+        subcontractPackageId,
+        requestedById: actor.userId,
+        currentStatus: 'DRAFT',
         voNumber,
         originalContractAmount,
+        currentRevisedContractAmount: originalContractAmount,
+        additionalAmount: 0,
+        deductiveAmount: 0,
+        netVariationAmount: 0,
+        percentageImpact: 0,
       }
     });
     res.json({ success: true, data: newVo });
@@ -640,12 +846,25 @@ router.post('/createVariationOrder', async (req, res) => {
 
 router.post('/addVariationOrderItem', async (req, res) => {
   try {
-    const actor = requireVerifiedVoActor(req);
-    const { voId, data } = req.body;
-    await assertEditableVoForActor(actor, voId);
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_MUTATION_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_EDIT_FORBIDDEN' });
+    }
+    const { voId, data } = req.body ?? {};
+    const vo = await assertEditableVoForActor(actor, voId);
+    const safeItem = pickVoItemCreateInput((data ?? {}) as Record<string, unknown>);
+    if (safeItem.originalBoqItemId) {
+      const [awardedRef, consRef] = await Promise.all([
+        prisma.awardedBOQItem.findFirst({ where: { id: safeItem.originalBoqItemId, projectId: vo.projectId }, select: { id: true } }),
+        prisma.consolidatedBOQItem.findFirst({ where: { id: safeItem.originalBoqItemId, projectId: vo.projectId }, select: { id: true } }),
+      ]);
+      if (!awardedRef && !consRef) {
+        return res.status(403).json({ success: false, error: 'VO_CROSS_PROJECT_BOQ_ITEM' });
+      }
+    }
     const item = await prisma.variationOrderItem.create({
       data: {
-        ...data,
+        ...safeItem,
         variationOrderId: voId
       }
     });
@@ -658,8 +877,11 @@ router.post('/addVariationOrderItem', async (req, res) => {
 
 router.post('/deleteVariationOrderItem', async (req, res) => {
   try {
-    const actor = requireVerifiedVoActor(req);
-    const { itemId, voId } = req.body;
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_MUTATION_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_EDIT_FORBIDDEN' });
+    }
+    const { itemId, voId } = req.body ?? {};
     await assertEditableVoForActor(actor, voId);
     const existing = await prisma.variationOrderItem.findFirst({ where: { id: itemId, variationOrderId: voId }, select: { id: true } });
     if (!existing) return res.status(404).json({ success: false, error: 'VO_ITEM_NOT_FOUND' });
@@ -675,9 +897,9 @@ router.post('/deleteVariationOrderItem', async (req, res) => {
 
 router.post('/recalculateVariationOrderTotals', async (req, res) => {
   try {
-    const actor = requireVerifiedVoActor(req);
-    const { voId } = req.body;
-    await assertVoProjectAccessForActor(actor, voId);
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    const { voId } = req.body ?? {};
+    await assertEditableVoForActor(actor, voId);
     await recalculateVariationOrderTotals(voId);
     res.json({ success: true });
   } catch (error: any) {
@@ -687,13 +909,20 @@ router.post('/recalculateVariationOrderTotals', async (req, res) => {
 
 router.post('/submitVariationOrder', async (req, res) => {
   try {
-    const actor = requireVerifiedVoActor(req);
-    const { id } = req.body;
-    await assertEditableVoForActor(actor, id);
-    const updated = await prisma.variationOrder.update({
-      where: { id },
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_MUTATION_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_SUBMIT_FORBIDDEN' });
+    }
+    const { id } = req.body ?? {};
+    const current = await assertEditableVoForActor(actor, id);
+    const claimed = await prisma.variationOrder.updateMany({
+      where: { id, currentStatus: current.currentStatus },
       data: { currentStatus: 'SUBMITTED' }
     });
+    if (claimed.count !== 1) {
+      return res.status(409).json({ success: false, error: 'VO_CONCURRENT_STATE_CONFLICT' });
+    }
+    const updated = await prisma.variationOrder.findUnique({ where: { id } });
     res.json({ success: true, data: updated });
   } catch (error: any) {
     res.status(voErrorStatus(error)).json({ success: false, error: error.message });
@@ -702,44 +931,52 @@ router.post('/submitVariationOrder', async (req, res) => {
 
 router.post('/approveVariationOrderStage', async (req, res) => {
   try {
-    const actor = requireVerifiedVoActor(req);
-    const { voId, stage, action, remarks } = req.body;
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    const { voId, stage, action, remarks } = req.body ?? {};
     const current = await assertVoProjectAccessForActor(actor, voId);
-    const expectedStatus = VO_STAGE_EXPECTED_STATUS[String(stage)];
+    const stageKey = String(stage || '');
+    const actionKey = String(action || '');
+    const expectedStatus = VO_STAGE_EXPECTED_STATUS[stageKey];
     if (!expectedStatus) {
       return res.status(400).json({ success: false, error: 'VO_INVALID_STAGE' });
     }
-    if (!['APPROVED', 'REJECTED', 'RETURNED'].includes(String(action))) {
+    if (!['APPROVED', 'REJECTED', 'RETURNED'].includes(actionKey)) {
       return res.status(400).json({ success: false, error: 'VO_INVALID_ACTION' });
+    }
+    const allowedStageRoles = VO_STAGE_ALLOWED_ROLES[stageKey];
+    if (!allowedStageRoles || !allowedStageRoles.has(actor.role)) {
+      return res.status(403).json({
+        success: false,
+        error: stageKey === 'PD_APPROVAL' ? 'VO_FINAL_APPROVAL_FORBIDDEN' : 'VO_STAGE_ROLE_FORBIDDEN',
+      });
+    }
+    if (
+      stageKey === 'PD_APPROVAL' &&
+      actionKey === 'APPROVED' &&
+      current.requestedById &&
+      current.requestedById === actor.userId &&
+      !VO_SOD_OVERRIDE_ROLES.has(actor.role)
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: 'VO_SELF_APPROVAL_FORBIDDEN: Final approver must be distinct from requester',
+      });
     }
     if (current.currentStatus !== expectedStatus) {
       return res.status(409).json({
         success: false,
-        error: `VO_STAGE_OUT_OF_SEQUENCE: ${stage} requires status ${expectedStatus}, found ${current.currentStatus}`,
+        error: `VO_STAGE_OUT_OF_SEQUENCE: ${stageKey} requires status ${expectedStatus}, found ${current.currentStatus}`,
       });
     }
-    if (stage === 'PD_APPROVAL' && !VO_FINAL_APPROVAL_ROLES.has(actor.role)) {
-      return res.status(403).json({ success: false, error: 'VO_FINAL_APPROVAL_FORBIDDEN' });
-    }
-    await prisma.variationOrderApproval.create({
-      data: {
-        variationOrderId: voId,
-        stage,
-        action,
-        // Approver identity always comes from the verified signed session, never the request body.
-        actionById: actor.userId,
-        remarks
-      }
-    });
 
     let nextStatus = 'PENDING';
-    if (stage === 'TECHNICAL_REVIEW' && action === 'APPROVED') nextStatus = 'FOR_COSTING';
-    if (stage === 'COST_REVIEW' && action === 'APPROVED') nextStatus = 'FOR_PM_REVIEW';
-    if (stage === 'PM_REVIEW' && action === 'APPROVED') nextStatus = 'FOR_FINANCE_REVIEW';
-    if (stage === 'FINANCE_REVIEW' && action === 'APPROVED') nextStatus = 'FOR_PD_APPROVAL';
-    if (stage === 'PD_APPROVAL' && action === 'APPROVED') nextStatus = 'APPROVED';
-    if (action === 'REJECTED') nextStatus = 'REJECTED';
-    if (action === 'RETURNED') nextStatus = 'FOR_REVISION';
+    if (stageKey === 'TECHNICAL_REVIEW' && actionKey === 'APPROVED') nextStatus = 'FOR_COSTING';
+    if (stageKey === 'COST_REVIEW' && actionKey === 'APPROVED') nextStatus = 'FOR_PM_REVIEW';
+    if (stageKey === 'PM_REVIEW' && actionKey === 'APPROVED') nextStatus = 'FOR_FINANCE_REVIEW';
+    if (stageKey === 'FINANCE_REVIEW' && actionKey === 'APPROVED') nextStatus = 'FOR_PD_APPROVAL';
+    if (stageKey === 'PD_APPROVAL' && actionKey === 'APPROVED') nextStatus = 'APPROVED';
+    if (actionKey === 'REJECTED') nextStatus = 'REJECTED';
+    if (actionKey === 'RETURNED') nextStatus = 'FOR_REVISION';
 
     const updateData: any = { currentStatus: nextStatus };
     if (nextStatus === 'APPROVED') {
@@ -750,22 +987,38 @@ router.post('/approveVariationOrderStage', async (req, res) => {
       updateData.approvedForBilling = true;
     }
 
-    const updated = await prisma.variationOrder.update({
-      where: { id: voId },
-      data: updateData
+    // Atomic compare-and-swap claim prevents concurrent double-approval races.
+    const updated = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.variationOrder.updateMany({
+        where: { id: voId, currentStatus: expectedStatus },
+        data: updateData,
+      });
+      if (claimed.count !== 1) {
+        throw new VoAccessError('VO_CONCURRENT_STAGE_CONFLICT: Variation order stage was already processed', 409);
+      }
+      await tx.variationOrderApproval.create({
+        data: {
+          variationOrderId: voId,
+          stage: stageKey,
+          action: actionKey,
+          actionById: actor.userId,
+          remarks: typeof remarks === 'string' ? remarks.slice(0, 1000) : null,
+        }
+      });
+      return tx.variationOrder.findUnique({ where: { id: voId } });
     });
 
     if (nextStatus === 'APPROVED') {
-       await recalculateVariationOrderTotals(voId);
-       const vo = await prisma.variationOrder.findUnique({ where: { id: voId } });
-       if (vo?.variationCategory === 'SUBCONTRACTOR') {
-         await applyVariationOrderToSubcontractPackage(voId);
-         await applyVariationOrderToConsolidatedBOQ(voId);
-       } else {
-         await applyVariationOrderToConsolidatedBOQ(voId);
-         await applyVariationOrderToAwardedBOQ(voId);
-         await applyVariationOrderToSchedule(voId);
-       }
+      await recalculateVariationOrderTotals(voId);
+      const vo = await prisma.variationOrder.findUnique({ where: { id: voId } });
+      if (vo?.variationCategory === 'SUBCONTRACTOR') {
+        await applyVariationOrderToSubcontractPackage(voId);
+        await applyVariationOrderToConsolidatedBOQ(voId);
+      } else {
+        await applyVariationOrderToConsolidatedBOQ(voId);
+        await applyVariationOrderToAwardedBOQ(voId);
+        await applyVariationOrderToSchedule(voId);
+      }
     }
     res.json({ success: true, data: updated });
   } catch (error: any) {
@@ -775,16 +1028,18 @@ router.post('/approveVariationOrderStage', async (req, res) => {
 
 router.post('/createMRFFromVO', async (req, res) => {
   try {
-    const { voId, itemIds, userId, resourceSelections } = req.body;
-    const actorUserId = (req as any).user?.id || userId;
-    const actorRole = (req as any).user?.role || '';
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_MUTATION_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_MRF_CREATE_FORBIDDEN' });
+    }
+    const { voId, itemIds, resourceSelections } = req.body ?? {};
     const vo = await prisma.variationOrder.findUnique({
       where: { id: voId },
       include: { items: true, project: true }
     });
     if (!vo) return res.status(404).json({ success: false, error: 'VO not found' });
 
-    await assertBackendProjectAccess(prisma, actorUserId, actorRole, vo.projectId);
+    await assertBackendProjectAccess(prisma, actor.userId, actor.role, vo.projectId);
     if (!vo.approvedForProcurement) {
       return res.status(400).json({ success: false, error: 'VO is not approved for procurement' });
     }
@@ -843,10 +1098,16 @@ router.post('/createMRFFromVO', async (req, res) => {
       for (const item of selectedVoItems) {
         let consId = item.originalBoqItemId || '';
         if (consId) {
-          const directCons = await prisma.consolidatedBOQItem.findUnique({ where: { id: consId } });
+          const directCons = await prisma.consolidatedBOQItem.findFirst({
+            where: { id: consId, projectId: vo.projectId },
+            select: { id: true }
+          });
           if (!directCons) {
-            const mapping = await prisma.bOQMapping.findFirst({ where: { awardedBoqItemId: consId } });
-            if (mapping) consId = mapping.consolidatedBoqItemId;
+            const mapping = await prisma.bOQMapping.findFirst({
+              where: { awardedBoqItemId: consId, awardedBoqItem: { projectId: vo.projectId } },
+              select: { consolidatedBoqItemId: true }
+            });
+            consId = mapping ? mapping.consolidatedBoqItemId : '';
           }
         }
         createLines.push({
@@ -863,7 +1124,7 @@ router.post('/createMRFFromVO', async (req, res) => {
       data: {
         mrNumber,
         projectId: vo.projectId,
-        requesterId: actorUserId,
+        requesterId: actor.userId,
         status: 'DRAFT',
         purpose: `Materials for Variation Order: ${vo.voNumber}`,
         remarks: 'Auto-generated from Approved Variation Order',
@@ -873,106 +1134,63 @@ router.post('/createMRFFromVO', async (req, res) => {
     });
     res.json({ success: true, data: mr });
   } catch (error: any) {
-    const status = String(error.message || '').includes('UBOQ_PBAC') ? 403 : 500;
-    res.status(status).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/createSubcontractFromVO', async (req, res) => {
   try {
-    const { voId, itemIds } = req.body;
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_MUTATION_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_SUBCONTRACT_CREATE_FORBIDDEN' });
+    }
+    const { voId, itemIds } = req.body ?? {};
     const vo = await prisma.variationOrder.findUnique({
       where: { id: voId },
       include: { items: true, project: true }
     });
-    if (!vo) throw new Error('VO not found');
-    if (!vo.approvedForSubcontracting) throw new Error('VO is not approved for subcontracting');
+    if (!vo) return res.status(404).json({ success: false, error: 'VO not found' });
+    await assertBackendProjectAccess(prisma, actor.userId, actor.role, vo.projectId);
+    if (!vo.approvedForSubcontracting) {
+      return res.status(400).json({ success: false, error: 'VO is not approved for subcontracting' });
+    }
 
     const pkg = await prisma.subcontractPackage.create({
       data: {
         packageNumber: `VO-${vo.voNumber}`,
         projectId: vo.projectId,
-        contractAmount: vo.items.filter(i => itemIds.includes(i.id)).reduce((acc, i) => acc + i.subcontractCost, 0),
+        contractAmount: vo.items.filter((i: any) => Array.isArray(itemIds) && itemIds.includes(i.id)).reduce((acc: number, i: any) => acc + i.subcontractCost, 0),
         status: 'DRAFT',
         scopeOfWork: 'Auto-generated from Variation Order'
       } as any
     });
     res.json({ success: true, data: pkg });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/deleteVariationOrder', async (req, res) => {
   try {
-    const { id } = req.body;
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_DELETE_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_DELETE_FORBIDDEN' });
+    }
+    const { id } = req.body ?? {};
     const vo = await prisma.variationOrder.findUnique({
       where: { id },
       include: { items: true, project: { select: { id: true, uboqGovernanceEnabled: true } } }
     });
     if (!vo) return res.status(404).json({ success: false, error: 'Variation Order not found' });
 
-    await assertBackendProjectAccess(prisma, (req as any).user?.id, (req as any).user?.role, vo.projectId);
-    if (vo.project?.uboqGovernanceEnabled && vo.currentStatus === 'APPROVED') {
+    await assertBackendProjectAccess(prisma, actor.userId, actor.role, vo.projectId);
+    // Preserve immutable approval history: APPROVED variation orders cannot be destructively deleted.
+    if (vo.currentStatus === 'APPROVED') {
       return res.status(409).json({
         success: false,
-        code: 'UBOQ_VO_DELETE_BLOCKED',
-        error: 'Approved Variation Orders on UBOQ-governed projects cannot be destructively deleted; issue a deductive Variation Order instead.'
+        code: 'VO_APPROVED_DELETE_BLOCKED',
+        error: 'Approved Variation Orders cannot be destructively deleted; issue a deductive Variation Order instead.'
       });
-    }
-
-    if (vo.currentStatus === 'APPROVED') {
-      if (vo.variationCategory === 'SUBCONTRACTOR' && vo.subcontractPackageId) {
-        const pkg = await prisma.subcontractPackage.findUnique({ where: { id: vo.subcontractPackageId } });
-        if (pkg) {
-          await prisma.subcontractPackage.update({
-            where: { id: pkg.id },
-            data: { contractAmount: pkg.contractAmount - (vo.netVariationAmount || 0) }
-          });
-        }
-      } else {
-        const relatedBoqItems = await prisma.consolidatedBOQItem.findMany({
-          where: {
-            projectId: vo.projectId,
-            sourceVoNumber: { contains: vo.voNumber }
-          }
-        });
-
-        for (const boqItem of relatedBoqItems) {
-          if (boqItem.isVariationItem && boqItem.sourceVoNumber === vo.voNumber) {
-            await prisma.consolidatedBOQItem.delete({ where: { id: boqItem.id } });
-          } else {
-            const matchingVoItem = vo.items.find((i: any) =>
-               boqItem.description.includes(i.description.trim().substring(0, 30))
-            );
-
-            if (matchingVoItem) {
-              const addQty = matchingVoItem.additionalAmount > 0 ? (matchingVoItem.revisedQuantity - matchingVoItem.originalQuantity) : 0;
-              const dedQty = matchingVoItem.deductiveAmount > 0 ? (matchingVoItem.originalQuantity - matchingVoItem.revisedQuantity) : 0;
-
-              const revertedAdditiveQty = Math.max(0, boqItem.voAdditiveQty - addQty);
-              const revertedDeductiveQty = Math.max(0, boqItem.voDeductiveQty - dedQty);
-              const revertedRevisedQty = boqItem.quantity + revertedAdditiveQty - revertedDeductiveQty;
-              const revertedRevisedCost = revertedRevisedQty * boqItem.unitCost;
-
-              const cleanSource = boqItem.sourceVoNumber?.split(', ').filter((s: string) => s !== vo.voNumber).join(', ') || null;
-
-              await prisma.consolidatedBOQItem.update({
-                where: { id: boqItem.id },
-                data: {
-                  voAdditiveQty: revertedAdditiveQty,
-                  voDeductiveQty: revertedDeductiveQty,
-                  revisedQuantity: revertedRevisedQty,
-                  voAdditiveCost: Math.max(0, boqItem.voAdditiveCost - matchingVoItem.additionalAmount),
-                  voDeductiveCost: Math.max(0, boqItem.voDeductiveCost - matchingVoItem.deductiveAmount),
-                  revisedTotalCost: revertedRevisedCost,
-                  sourceVoNumber: cleanSource
-                }
-              });
-            }
-          }
-        }
-      }
     }
 
     await prisma.variationOrderItem.deleteMany({ where: { variationOrderId: id } });
@@ -985,20 +1203,29 @@ router.post('/deleteVariationOrder', async (req, res) => {
     });
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/updateVariationOrderDetails', async (req, res) => {
   try {
-    const { id, data } = req.body;
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_MUTATION_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_UPDATE_FORBIDDEN' });
+    }
+    const { id, data } = req.body ?? {};
+    await assertEditableVoForActor(actor, id);
+    const safeUpdate = pickVoHeaderUpdateInput((data ?? {}) as Record<string, unknown>);
+    if (Object.keys(safeUpdate).length === 0) {
+      return res.status(400).json({ success: false, error: 'VO_NO_EDITABLE_FIELDS' });
+    }
     const updated = await prisma.variationOrder.update({
       where: { id },
-      data
+      data: safeUpdate
     });
     res.json({ success: true, data: updated });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
