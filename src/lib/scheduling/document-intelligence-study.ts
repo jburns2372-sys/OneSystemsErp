@@ -375,7 +375,7 @@ export async function studyProjectDocumentsForScheduling(
   prisma: SchedulingPrismaClient,
   projectId: string
 ): Promise<ProjectSchedulingStudy> {
-  const [project, awardedItems, benchmarkItems, lockedBoqVersion, sourceDocs, programOfWorksRows] = await Promise.all([
+  const [project, awardedItems, benchmarkItems, approvedSnapshot, sourceDocs, programOfWorksRows] = await Promise.all([
     prisma.project.findUnique({
       where: { id: projectId },
       include: {
@@ -390,12 +390,15 @@ export async function studyProjectDocumentsForScheduling(
       where: { projectId },
       orderBy: [{ itemCode: 'asc' }],
     }),
-    prisma.projectBOQVersion
-      .findFirst({
-        where: { projectId, status: 'LOCKED' },
-        orderBy: { versionNumber: 'desc' },
-      })
-      .catch(() => null),
+    prisma.uboqOperationalSnapshot.findFirst({
+      where: { projectId, status: 'APPROVED', approvedAt: { not: null }, approvedById: { not: null } },
+      orderBy: { versionNumber: 'desc' },
+      select: {
+        id: true,
+        canonicalHash: true,
+        phaseLines: { orderBy: [{ phaseCode: 'asc' }, { itemCode: 'asc' }, { id: 'asc' }] },
+      },
+    }),
     prisma.uboqSourceDocument
       .findMany({
         where: { projectId },
@@ -462,10 +465,22 @@ export async function studyProjectDocumentsForScheduling(
 
   const contractSummary = buildProjectContractExtractionSummary(sourceDocs, overlays);
 
-  // Build authoritative BOQ list (Approved Working BOQ / AwardedBOQItem takes precedence)
+  // Use snapshot values for scheduling and operative item IDs for allocation relations.
   const boqItems: SchedulingBoqSourceItem[] =
-    awardedItems.length > 0
-      ? awardedItems
+    approvedSnapshot
+      ? approvedSnapshot.phaseLines.map((line) => ({
+          id: line.awardedBoqItemId ?? line.id,
+          itemCode: sanitizeUntrustedText(`${line.phaseCode}:${line.itemCode}`, 60) || 'ITEM',
+          description: sanitizeUntrustedText(line.workDescription, 260) || 'Work Item',
+          unit: sanitizeUntrustedText(line.unitNormalized, 32) || 'lot',
+          quantity: Number(line.approvedQty),
+          unitCost: Number(line.contractUnitRate),
+          totalCost: Number(line.contractLineAmount),
+          sectionName: sanitizeUntrustedText(line.phaseCode, 120) || null,
+          sourceType: line.awardedBoqItemId ? 'AWARDED_BOQ_ITEM' : 'PROCUREMENT_BENCHMARK',
+        }))
+      : awardedItems.length > 0
+        ? awardedItems
           .filter((i) => Number(i.totalCost || 0) > 0 || Number(i.quantity || 0) > 0)
           .map((i) => ({
             id: i.id,
@@ -478,7 +493,7 @@ export async function studyProjectDocumentsForScheduling(
             sectionName: sanitizeUntrustedText((i as any).category || (i as any).phase || '', 120) || null,
             sourceType: 'AWARDED_BOQ_ITEM' as const,
           }))
-      : benchmarkItems
+        : benchmarkItems
           .filter((i) => Number(i.totalCost || 0) > 0 || Number(i.quantity || 0) > 0)
           .map((i) => ({
             id: i.id,
@@ -869,9 +884,9 @@ export async function studyProjectDocumentsForScheduling(
       ? 'APPROVED_PROJECT_INFO'
       : 'ESTIMATED_ASSUMPTION',
     awardedContractAmount: Number(project.contractAmount || 0),
-    boqLocked: Boolean(project.boqLocked || lockedBoqVersion),
-    lockedBoqVersionId: lockedBoqVersion?.id ?? null,
-    lockedBoqChecksum: lockedBoqVersion?.checksum ?? null,
+    boqLocked: Boolean(project.boqLocked || approvedSnapshot),
+    lockedBoqVersionId: approvedSnapshot?.id ?? null,
+    lockedBoqChecksum: approvedSnapshot?.canonicalHash ?? null,
     boqItems,
     boqTotalAmount,
     classification,

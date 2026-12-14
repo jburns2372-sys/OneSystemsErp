@@ -680,19 +680,23 @@ export async function executeBaselineActivationMutation({
        throw new Error('Missing Turnover / Acceptance phase');
     }
 
-    // 7. Dynamic Locked BOQ checksum validation (matches THIS project's locked BOQ version, never hardcoded to PGH!)
-    const activeBoqVersion = await tx.projectBOQVersion
-      .findFirst({
-        where: { projectId, status: 'LOCKED' },
-        orderBy: { versionNumber: 'desc' },
-        select: { id: true, checksum: true },
-      })
-      .catch(() => null);
-    if (!schedule.lockedBOQChecksum || schedule.lockedBOQChecksum.trim().length < 16) {
-      throw new Error('Schedule is missing a verified locked BOQ checksum');
+    // Hold the approved snapshot through activation so concurrent approval cannot supersede it.
+    const [approvedSnapshot] = await tx.$queryRaw<Array<{ id: string; canonicalHash: string }>>`
+      SELECT id, "canonicalHash"
+      FROM "UboqOperationalSnapshot"
+      WHERE "projectId" = ${projectId} AND status = 'APPROVED'
+        AND "approvedAt" IS NOT NULL AND "approvedById" IS NOT NULL
+      ORDER BY "versionNumber" DESC
+      LIMIT 1
+      FOR SHARE
+    `;
+    if (!approvedSnapshot || !schedule.lockedBOQVersionId) {
+      throw new Error('Official baseline activation requires an approved Universal BOQ snapshot');
     }
-    if (activeBoqVersion?.checksum && schedule.lockedBOQChecksum !== activeBoqVersion.checksum) {
-      throw new Error('Locked BOQ checksum does not match the project active locked BOQ version');
+    if (schedule.lockedBOQVersionId !== approvedSnapshot.id ||
+        !/^[a-f0-9]{64}$/.test(approvedSnapshot.canonicalHash) ||
+        schedule.lockedBOQChecksum !== approvedSnapshot.canonicalHash) {
+      throw new Error('Schedule BOQ reference does not match the project current approved Universal BOQ snapshot');
     }
 
     // 8. Determine codes
@@ -739,6 +743,7 @@ export async function executeBaselineActivationMutation({
       projectId,
       scheduleId,
       reviewRound: schedule.reviewRound,
+      lockedBOQVersionId: schedule.lockedBOQVersionId,
       lockedBOQChecksum: schedule.lockedBOQChecksum,
       awardedContractAmount: schedule.awardedContractAmount?.toString(),
       scheduledAmount: schedule.scheduledAmount?.toString(),
