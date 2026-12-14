@@ -1,20 +1,6 @@
-/**
- * Automatic Event-Driven Live Schedule Synchronization Orchestrator
- *
- * Provides transaction-aware, idempotent, project-concurrency-guarded schedule
- * recalculation and freshness tracking when operational ERP transactions commit:
- *  - Accomplishment approval / rejection / reversal
- *  - Variation Order approval
- *  - Project timeline updates
- *  - Purchase Order issuance, Delivery acceptance, Material Issuance & Returns
- *
- * Strictly NEVER mutates locked Original or Current Approved Baselines.
- * Stores freshness metadata cleanly in-process (per project) and triggers Next.js
- * cache revalidation so the Live Working Schedule reflects committed transactions
- * automatically without manual recalculation clicks.
- */
-
+import { createHash } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
+import type { prisma } from '@/lib/prisma';
 
 export type ScheduleImpactEventType =
   | 'ACCOMPLISHMENT_APPROVED'
@@ -37,6 +23,7 @@ export interface ScheduleImpactEventInput {
 }
 
 export interface ProjectScheduleFreshnessState {
+  sourceDigest?: string;
   status: 'FRESH' | 'STALE';
   lastImpactEvent: ScheduleImpactEventType | null;
   lastImpactSourceId: string | null;
@@ -51,199 +38,81 @@ export interface ProjectScheduleFreshnessState {
   }>;
 }
 
-interface InternalProjectSyncState {
-  lastImpactEvent: ScheduleImpactEventType | null;
-  lastImpactSourceId: string | null;
-  lastImpactAtMs: number | null;
-  lastSyncedAtMs: number | null;
-  pendingEventCount: number;
-  seenKeys: Set<string>;
-  recentEvents: Array<{
-    idempotencyKey: string;
-    eventType: ScheduleImpactEventType;
-    sourceId: string;
-    occurredAt: string;
-  }>;
-  inFlight: Promise<void> | null;
+type Store = Pick<typeof prisma, 'auditLog'>;
+const moduleName = 'LIVE_SCHEDULE_SYNC';
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+export function staleSchedule(): ProjectScheduleFreshnessState {
+  return { status: 'STALE', lastImpactEvent: null, lastImpactSourceId: null,
+    lastImpactAt: null, lastSyncedAt: null, pendingEventCount: 0, recentEvents: [] };
 }
 
-const MAX_PROJECTS_TRACKED = 500;
-const MAX_SEEN_KEYS_PER_PROJECT = 200;
-
-const globalForScheduleSync = globalThis as unknown as {
-  __oserpScheduleSyncState?: Map<string, InternalProjectSyncState>;
-};
-
-function getSyncMap(): Map<string, InternalProjectSyncState> {
-  if (!globalForScheduleSync.__oserpScheduleSyncState) {
-    globalForScheduleSync.__oserpScheduleSyncState = new Map<string, InternalProjectSyncState>();
+// Notifications are hints. The worker always scans authoritative inputs, including
+// commits whose request died before this post-commit hook could run.
+export async function notifyProjectScheduleImpact(input: ScheduleImpactEventInput,
+  options?: { skipRevalidate?: boolean; store?: Store }) {
+  const freshness = staleSchedule();
+  let accepted = false;
+  let duplicate = false;
+  const projectId = input.projectId.trim();
+  if (!projectId || !input.sourceId) return { accepted, duplicate, freshness };
+  try {
+    const db = options?.store ?? (await import('@/lib/prisma')).prisma;
+    const key = digest([projectId, input.eventType, input.sourceId, input.idempotencyKey ?? input.occurredAt]);
+    await db.auditLog.create({ data: {
+      id: 'impact-' + key, moduleName, transactionId: projectId, actionType: 'IMPACT',
+      newValue: JSON.stringify({ eventType: input.eventType, sourceId: input.sourceId }),
+    } });
+    accepted = true;
+    freshness.lastImpactEvent = input.eventType;
+    freshness.pendingEventCount = 1;
+  } catch (e) {
+    duplicate = (e as { code?: string })?.code === 'P2002';
   }
-  return globalForScheduleSync.__oserpScheduleSyncState;
-}
-
-function getOrCreateState(projectId: string): InternalProjectSyncState {
-  const map = getSyncMap();
-  let state = map.get(projectId);
-  if (!state) {
-    if (map.size >= MAX_PROJECTS_TRACKED) {
-      const oldestKey = map.keys().next().value;
-      if (oldestKey) map.delete(oldestKey);
-    }
-    state = {
-      lastImpactEvent: null,
-      lastImpactSourceId: null,
-      lastImpactAtMs: null,
-      lastSyncedAtMs: null,
-      pendingEventCount: 0,
-      seenKeys: new Set<string>(),
-      recentEvents: [],
-      inFlight: null,
-    };
-    map.set(projectId, state);
-  }
-  return state;
-}
-
-/**
- * Records a committed operational impact event idempotently, queues a safe
- * concurrency-guarded cache revalidation for the project's Live Working Schedule,
- * and marks projection freshness cleanly. Never throws back into business transactions.
- */
-export async function notifyProjectScheduleImpact(
-  input: ScheduleImpactEventInput,
-  options?: { skipRevalidate?: boolean; onSync?: () => Promise<void> }
-): Promise<{ accepted: boolean; duplicate: boolean; freshness: ProjectScheduleFreshnessState }> {
-  const projectId = String(input.projectId || '').trim();
-  if (!projectId) {
-    return {
-      accepted: false,
-      duplicate: false,
-      freshness: {
-        status: 'FRESH',
-        lastImpactEvent: null,
-        lastImpactSourceId: null,
-        lastImpactAt: null,
-        lastSyncedAt: null,
-        pendingEventCount: 0,
-        recentEvents: [],
-      },
-    };
-  }
-
-  const state = getOrCreateState(projectId);
-  const occurredDate = input.occurredAt ? new Date(input.occurredAt) : new Date();
-  const occurredMs = Number.isNaN(occurredDate.getTime()) ? Date.now() : occurredDate.getTime();
-  const idempotencyKey =
-    input.idempotencyKey || `${input.eventType}:${input.sourceId}:${Math.floor(occurredMs / 1000)}`;
-
-  if (state.seenKeys.has(idempotencyKey)) {
-    return {
-      accepted: false,
-      duplicate: true,
-      freshness: getProjectScheduleFreshness(projectId),
-    };
-  }
-
-  if (state.seenKeys.size >= MAX_SEEN_KEYS_PER_PROJECT) {
-    const first = state.seenKeys.values().next().value;
-    if (first) state.seenKeys.delete(first);
-  }
-  state.seenKeys.add(idempotencyKey);
-  state.lastImpactEvent = input.eventType;
-  state.lastImpactSourceId = input.sourceId;
-  state.lastImpactAtMs = occurredMs;
-  state.pendingEventCount += 1;
-  state.recentEvents = [
-    {
-      idempotencyKey,
-      eventType: input.eventType,
-      sourceId: input.sourceId,
-      occurredAt: new Date(occurredMs).toISOString(),
-    },
-    ...state.recentEvents,
-  ].slice(0, 10);
-
-  // Project-level concurrency guard: serialize async sync callbacks for the same project
-  const runSync = async () => {
+  if (!options?.skipRevalidate) {
     try {
-      if (options?.onSync) {
-        await options.onSync();
-        markProjectScheduleSynced(projectId);
-      }
-      if (!options?.skipRevalidate) {
-        try {
-          revalidatePath(`/projects/${projectId}/scheduling`);
-          revalidatePath(`/projects/${projectId}`);
-        } catch {
-          // Non-Next test / CLI runtime — safe to ignore
-        }
-      }
-    } catch {
-      // Leave status as STALE so the UI surfaces the pending refresh transparently
-    }
-  };
+      revalidatePath('/projects/' + projectId + '/scheduling');
+      revalidatePath('/projects/' + projectId);
+    } catch { /* periodic reconciliation is independent of Next's request cache */ }
+  }
+  return { accepted, duplicate, freshness };
+}
 
-  const next = (state.inFlight ?? Promise.resolve()).then(runSync).catch(() => {});
-  state.inFlight = next;
-  next.finally(() => {
-    if (state.inFlight === next) state.inFlight = null;
+// Only a completed worker calculation publishes an append-only receipt. A page
+// read must match its own authorized source snapshot, schedule and reporting day.
+export async function verifyProjection(db: Store, projectId: string, scheduleId: string,
+  inputs: unknown, workerId?: string): Promise<ProjectScheduleFreshnessState> {
+  const where = { moduleName, transactionId: projectId };
+  const state = staleSchedule();
+  const impacts = await db.auditLog.findMany({
+    where: { ...where, actionType: 'IMPACT' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 10, select: { id: true, newValue: true, createdAt: true },
   });
-
-  await next;
-  return {
-    accepted: true,
-    duplicate: false,
-    freshness: getProjectScheduleFreshness(projectId),
-  };
-}
-
-/**
- * Called whenever Live Working Schedule recalculates cleanly from authoritative DB records.
- */
-export function markProjectScheduleSynced(projectId: string, syncedAt: Date = new Date()): ProjectScheduleFreshnessState {
-  const state = getOrCreateState(projectId);
-  const nowMs = syncedAt.getTime();
-  state.lastSyncedAtMs = nowMs;
-  if (!state.lastImpactAtMs || nowMs >= state.lastImpactAtMs) {
-    state.pendingEventCount = 0;
+  state.recentEvents = impacts.map(row => {
+    const { eventType, sourceId } = JSON.parse(row.newValue ?? '{}');
+    return { idempotencyKey: row.id, eventType, sourceId, occurredAt: row.createdAt.toISOString() };
+  });
+  const last = state.recentEvents[0];
+  state.lastImpactEvent = last?.eventType ?? null;
+  state.lastImpactSourceId = last?.sourceId ?? null;
+  state.lastImpactAt = last?.occurredAt ?? null;
+  const actionType = 'VERIFIED:' + scheduleId;
+  const previous = await db.auditLog.findFirst({
+    where: { ...where, actionType }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, createdAt: true, newValue: true },
+  });
+  state.sourceDigest = digest([inputs, impacts.map(row => row.id)]);
+  let receipt = previous;
+  if (workerId && previous?.newValue !== state.sourceDigest) {
+    receipt = await db.auditLog.create({ data: {
+      ...where, actionType, userId: workerId, newValue: state.sourceDigest,
+      id: 'projection-' + digest([projectId, scheduleId, previous?.id, state.sourceDigest]),
+    } });
   }
-  return getProjectScheduleFreshness(projectId);
-}
-
-/**
- * Returns the live freshness/staleness state for a project's schedule projection.
- */
-export function getProjectScheduleFreshness(projectId: string): ProjectScheduleFreshnessState {
-  const state = getSyncMap().get(projectId);
-  if (!state) {
-    return {
-      status: 'FRESH',
-      lastImpactEvent: null,
-      lastImpactSourceId: null,
-      lastImpactAt: null,
-      lastSyncedAt: null,
-      pendingEventCount: 0,
-      recentEvents: [],
-    };
-  }
-  const isStale =
-    state.lastImpactAtMs !== null &&
-    (state.lastSyncedAtMs === null || state.lastImpactAtMs > state.lastSyncedAtMs);
-
-  return {
-    status: isStale ? 'STALE' : 'FRESH',
-    lastImpactEvent: state.lastImpactEvent,
-    lastImpactSourceId: state.lastImpactSourceId,
-    lastImpactAt: state.lastImpactAtMs ? new Date(state.lastImpactAtMs).toISOString() : null,
-    lastSyncedAt: state.lastSyncedAtMs ? new Date(state.lastSyncedAtMs).toISOString() : null,
-    pendingEventCount: isStale ? state.pendingEventCount : 0,
-    recentEvents: state.recentEvents,
-  };
-}
-
-/** Test-only helper to reset in-memory sync state deterministically */
-export function resetProjectScheduleSyncStateForTests(projectId?: string): void {
-  const map = getSyncMap();
-  if (projectId) map.delete(projectId);
-  else map.clear();
+  state.lastSyncedAt = receipt?.createdAt.toISOString() ?? null;
+  if (receipt && receipt.newValue === state.sourceDigest) state.status = 'FRESH';
+  else state.pendingEventCount = await db.auditLog.count({
+    where: { ...where, actionType: 'IMPACT', ...(previous && { createdAt: { gt: previous.createdAt } }) },
+  });
+  return state;
 }

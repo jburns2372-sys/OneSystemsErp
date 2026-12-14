@@ -49,7 +49,7 @@ export function buildSchedulingReport(
     scheduleVersion: `${live.baselineCode || 'DRAFT'} / ${live.revisionCode || 'REV-001'} (${live.scheduleName})`,
     approvalStatus: live.workflowStatus,
     reportingCutoff: live.reportingDate,
-    lastSyncedAt: live.lastSyncedAt,
+    lastSyncedAt: live.lastSyncedAt ?? 'Unverified',
     actualVsForecastDisclosure:
       'Actual progress is strictly derived from APPROVED/BILLED Accomplishments. Forecast completion and future billing are provisional projections and do not alter official contractual deadlines or ledgers.',
     assumptionsAndLimitations: [
