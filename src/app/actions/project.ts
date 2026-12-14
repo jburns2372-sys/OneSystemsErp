@@ -6,6 +6,7 @@ import {
   normalizeLiveDashboardStats,
 } from '@/lib/dashboardStatsState';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -100,6 +101,13 @@ export async function updateProjectDates(
     revalidatePath(`/projects/${projectId}`);
     revalidatePath(`/projects/${projectId}/scheduling`);
     revalidatePath('/projects');
+    if (res && (res as any).success !== false) {
+      await notifyProjectScheduleImpact({
+        projectId,
+        eventType: 'PROJECT_TIMELINE_UPDATED',
+        sourceId: `${projectId}:${startDateStr}:${durationDays ?? ''}`,
+      });
+    }
     return res;
   } catch (err: any) {
     console.error('Error updating project dates');

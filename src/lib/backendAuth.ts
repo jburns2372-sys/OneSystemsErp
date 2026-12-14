@@ -117,8 +117,13 @@ export async function buildAuthenticatedBackendRequest(
     ? /^\/api\/projects\/([a-zA-Z0-9_-]+)$/.exec(rawTarget)?.[1] : undefined;
   const projectActionTarget =
     init.method === 'POST'
-      ? /^\/api\/projects\/([a-zA-Z0-9_-]+)\/(?:assign-manager|dates)$/.exec(rawTarget)?.[1]
-      : undefined;
+      ? /^\/api\/(?:projects\/([a-zA-Z0-9_-]+)\/(?:assign-manager|dates)|consolidation\/([a-zA-Z0-9_-]+)\/(?:upload|auto-consolidate|download-template))$/.exec(
+          rawTarget
+        )
+      : init.method === 'DELETE'
+        ? /^\/api\/consolidation\/([a-zA-Z0-9_-]+)$/.exec(rawTarget)
+        : null;
+  const boundProjectActionTarget = projectActionTarget?.[1] || projectActionTarget?.[2];
   // A canvass URL carries a form ID. Bind the signed request to its verified owner.
   let formProject: string | undefined;
   const match = /^\/api\/canvass\/([a-zA-Z0-9_-]+)(?:\/|$)/.exec(rawTarget);
@@ -158,7 +163,7 @@ export async function buildAuthenticatedBackendRequest(
     await withUboqRlsContext(ctx,()=>assertProjectGraphOwnership(prisma,{...ctx,userRole:actor.role,poId:payload.poId}));
     formProject=ctx.projectId;
   }
-  const activeProjectId = formProject || deleteTarget || projectActionTarget || cookieStore.get('activeProjectId')?.value || undefined;
+  const activeProjectId = formProject || deleteTarget || boundProjectActionTarget || cookieStore.get('activeProjectId')?.value || undefined;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || undefined;
   const allowedSimulatedRole =
     rawSimulatedRole && PRIVILEGED_SIMULATION_ROLES.has(actor.role)

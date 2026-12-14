@@ -4,6 +4,7 @@ import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -56,6 +57,15 @@ export async function approveDelivery(deliveryId: string) {
     revalidatePath(`/deliveries/${deliveryId}`);
     revalidatePath('/deliveries');
     revalidatePath('/inventory');
+    const activeProjectId = result.projectId || (await cookies()).get('activeProjectId')?.value;
+    if (activeProjectId) {
+      await notifyProjectScheduleImpact({
+        projectId: activeProjectId,
+        eventType: 'DELIVERY_ACCEPTED',
+        sourceId: deliveryId,
+        idempotencyKey: `DELIVERY_ACCEPTED:${deliveryId}`,
+      });
+    }
   }
 
   return result;

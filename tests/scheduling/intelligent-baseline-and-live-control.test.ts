@@ -12,7 +12,16 @@ import {
   exportSchedulingReportToXlsx,
   SCHEDULING_REPORT_CATALOG,
 } from '../../src/lib/scheduling/report-generator';
-import type { ProjectSchedulingStudy } from '../../src/lib/scheduling/document-intelligence-study';
+import {
+  extractDocumentRequirementsFromContent,
+  type ProjectSchedulingStudy,
+} from '../../src/lib/scheduling/document-intelligence-study';
+import {
+  getProjectScheduleFreshness,
+  markProjectScheduleSynced,
+  notifyProjectScheduleImpact,
+  resetProjectScheduleSyncStateForTests,
+} from '../../src/lib/scheduling/live-sync-orchestrator';
 
 function makeStudy(overrides: Partial<ProjectSchedulingStudy>): ProjectSchedulingStudy {
   const baseName = overrides.projectName ?? 'General Office Building Construction';
@@ -63,6 +72,8 @@ function makeStudy(overrides: Partial<ProjectSchedulingStudy>): ProjectSchedulin
         extractedHighlights: ['Approved Working BOQ'],
       },
     ],
+    extractedRequirements: [],
+    detectedWorkAreas: [],
     conflicts: [],
     hasExistingExternalScheduleDocument: false,
     externalScheduleDocumentNames: [],
@@ -321,12 +332,19 @@ test('All 24 Standardized Scheduling Reports build cleanly and export formula-sa
     accomplishments: [],
   });
 
+  const seenColumnSignatures = new Map<string, string[]>();
   for (const item of SCHEDULING_REPORT_CATALOG) {
     const rep = buildSchedulingReport(item.id, live, study);
     assert.equal(rep.reportNumber, item.number);
     assert.ok(rep.columns.length >= 2);
     assert.equal(rep.metadata.projectName, study.projectName);
+    const sig = rep.columns.join('|');
+    const prev = seenColumnSignatures.get(sig) ?? [];
+    prev.push(item.id);
+    seenColumnSignatures.set(sig, prev);
   }
+  // Confirm every single report has genuine purpose-built schema (no generic catch-all fallback collapsing 8+ reports!)
+  assert.ok(seenColumnSignatures.size >= 22, `Expected >= 22 distinct report column schemas across 24 reports, got ${seenColumnSignatures.size}`);
 
   const xlsxBuf = await exportSchedulingReportToXlsx(
     buildSchedulingReport('consolidated-performance-report', live, study)
@@ -335,4 +353,275 @@ test('All 24 Standardized Scheduling Reports build cleanly and export formula-sa
   // ZIP PK signature
   assert.equal(xlsxBuf[0], 0x50);
   assert.equal(xlsxBuf[1], 0x4b);
+});
+
+test('§3 & §4 Deep Document Intelligence extracts POW/specs/gates/work areas and produces materially different schedules', () => {
+  const hospitalSpec = extractDocumentRequirementsFromContent({
+    documentId: 'doc-hosp-001',
+    fileName: 'Hospital_Technical_Specs_and_POW.pdf',
+    documentRole: 'TECHNICAL_SPECS',
+    textFragments: [
+      { sourceLocation: 'Page 4', text: 'Mandatory ICRA infection control clearance (10 working days) required before Level 3 Ward installation.' },
+      { sourceLocation: 'Page 12', text: 'Witnessed hydrostatic test and airflow balancing (TAB) required per ASHRAE 170 in North Wing and South Wing.' },
+      { sourceLocation: 'POW:Row 1', text: 'Chilled Water Risers Installation — Level 3 Ward', isPowOrScheduleRow: true, durationDays: 18 },
+      { sourceLocation: 'Page 29', text: 'Provide O&M Manuals and operator training prior to formal turnover.' },
+    ],
+  });
+  assert.ok(hospitalSpec.requirements.some((r) => r.category === 'APPROVAL_GATE' && r.authorityLevel === 'EXTRACTED_DOCUMENT_REQUIREMENT'));
+  assert.ok(hospitalSpec.requirements.some((r) => r.category === 'INSPECTION_TESTING'));
+  assert.ok(hospitalSpec.requirements.some((r) => r.category === 'POW_ACTIVITY' && r.durationHintDays === 18));
+  assert.ok(hospitalSpec.requirements.some((r) => r.category === 'TRAINING_TURNOVER'));
+  assert.ok(hospitalSpec.workAreas.length >= 2);
+
+  const planWithDocs = synthesizeMasterSchedulePlan(
+    makeStudy({
+      projectName: 'Hospital HVAC Retrofit',
+      extractedRequirements: hospitalSpec.requirements,
+      detectedWorkAreas: hospitalSpec.workAreas,
+    })
+  );
+  const extractedActs = planWithDocs.activities.filter((a) => a.sourceAuthority === 'EXTRACTED_DOCUMENT_REQUIREMENT');
+  assert.ok(extractedActs.length >= 4, `Expected >=4 extracted-document activities, got ${extractedActs.length}`);
+  assert.ok(extractedActs.every((a) => a.sourceTraceability?.documentId === 'doc-hosp-001'));
+
+  // Dynamic phase pruning: pure Testing & Commissioning contract must NOT be forced into 12 identical phases
+  const tncStudy = makeStudy({
+    projectName: 'Annual Chiller Plant Testing and Commissioning Audit',
+    boqItems: [
+      { id: 't1', itemCode: 'TNC-01', description: 'Chiller Plant Airflow & Hydronic Balancing Test', unit: 'lot', quantity: 1, unitCost: 250_000, totalCost: 250_000, sectionName: 'Testing & Commissioning', sourceType: 'AWARDED_BOQ_ITEM' },
+    ],
+  });
+  const tncPlan = synthesizeMasterSchedulePlan(tncStudy);
+  const tncPhases = new Set(tncPlan.wbsNodes.filter((n) => n.level === 2).map((n) => n.phaseCode));
+  assert.ok(!tncPhases.has('PH-05'), 'Pure T&C project must prune irrelevant PH-05 Enabling Works');
+  assert.ok(tncPhases.size < 12, `Expected dynamic phase pruning (<12 phases), got ${tncPhases.size}`);
+});
+
+test('§5 Activity-Specific Shared BOQ Attribution (100/50/50 -> 40 under Act A = 80% / 0% / 40% total, NO proportional auto-split)', () => {
+  const baseSchedule = {
+    id: 'sched-shared',
+    name: 'Shared BOQ Test',
+    workflowStatus: 'ACTIVE_BASELINE',
+    baselineCode: 'BL-001',
+    revisionCode: 'REV-001',
+    baselineStartDate: new Date('2027-01-01T00:00:00.000Z'),
+    baselineFinishDate: new Date('2027-03-31T00:00:00.000Z'),
+    currentStartDate: new Date('2027-01-01T00:00:00.000Z'),
+    currentFinishDate: new Date('2027-03-31T00:00:00.000Z'),
+    workDaysConfig: null,
+    holidays: null,
+    activities: [
+      {
+        id: 'act-A',
+        activityCode: 'ACT-A',
+        name: 'Zone A Ducting (50 units)',
+        wbsId: 'w1',
+        wbsName: 'PH-07',
+        discipline: 'HVAC',
+        activityType: 'TASK',
+        plannedWeight: 50,
+        allocatedAmount: 50_000,
+        plannedDuration: 10,
+        baselineStartDate: new Date('2027-01-05T00:00:00.000Z'),
+        baselineFinishDate: new Date('2027-01-20T00:00:00.000Z'),
+        plannedStartDate: new Date('2027-01-05T00:00:00.000Z'),
+        plannedFinishDate: new Date('2027-01-20T00:00:00.000Z'),
+        boqAllocations: [{ awardedBoqItemId: 'boq-shared', itemCode: 'DUCT-100', allocatedQuantity: 50, allocatedAmount: 50_000 }],
+      },
+      {
+        id: 'act-B',
+        activityCode: 'ACT-B',
+        name: 'Zone B Ducting (50 units)',
+        wbsId: 'w1',
+        wbsName: 'PH-07',
+        discipline: 'HVAC',
+        activityType: 'TASK',
+        plannedWeight: 50,
+        allocatedAmount: 50_000,
+        plannedDuration: 10,
+        baselineStartDate: new Date('2027-02-01T00:00:00.000Z'),
+        baselineFinishDate: new Date('2027-02-15T00:00:00.000Z'),
+        plannedStartDate: new Date('2027-02-01T00:00:00.000Z'),
+        plannedFinishDate: new Date('2027-02-15T00:00:00.000Z'),
+        boqAllocations: [{ awardedBoqItemId: 'boq-shared', itemCode: 'DUCT-100', allocatedQuantity: 50, allocatedAmount: 50_000 }],
+      },
+    ],
+    dependencies: [],
+  };
+
+  // Case 1: Verified accomplishment confirms 40 units specifically under Activity A
+  const attributed = calculatePureLiveWorkingSchedule({
+    projectId: 'proj-shared',
+    reportingDate: new Date('2027-01-15T00:00:00.000Z'),
+    contractualStartDate: new Date('2027-01-01T00:00:00.000Z'),
+    originalContractDurationDays: 90,
+    originalContractualCompletionDate: new Date('2027-03-31T00:00:00.000Z'),
+    revisedContractualCompletionDate: null,
+    awardedContractAmount: 100_000,
+    schedule: baseSchedule,
+    accomplishments: [
+      {
+        id: 'acc-shared-1',
+        status: 'APPROVED',
+        accomplishmentDate: new Date('2027-01-12T00:00:00.000Z'),
+        items: [{ boqItemId: 'boq-shared', currentQuantity: 40, previousQuantity: 0, activityId: 'act-A' }],
+      },
+    ],
+  });
+  const actA1 = attributed.activities.find((a) => a.activityId === 'act-A')!;
+  const actB1 = attributed.activities.find((a) => a.activityId === 'act-B')!;
+  assert.equal(actA1.systemDerivedProgressPct, 80);
+  assert.equal(actB1.systemDerivedProgressPct, 0);
+  assert.equal(attributed.actualApprovedProgressPct, 40);
+  assert.equal(attributed.earnedValueAmount, 40_000);
+  assert.equal(attributed.constraints.filter((c) => c.category === 'UNRESOLVED_ACTIVITY_ALLOCATION').length, 0);
+
+  // Case 2: Approved 40 units WITHOUT activity attribution -> preserve 40% total BOQ progress, keep Act A & B at 0%, emit UNRESOLVED_ACTIVITY_ALLOCATION!
+  const unattributed = calculatePureLiveWorkingSchedule({
+    projectId: 'proj-shared',
+    reportingDate: new Date('2027-01-15T00:00:00.000Z'),
+    contractualStartDate: new Date('2027-01-01T00:00:00.000Z'),
+    originalContractDurationDays: 90,
+    originalContractualCompletionDate: new Date('2027-03-31T00:00:00.000Z'),
+    revisedContractualCompletionDate: null,
+    awardedContractAmount: 100_000,
+    schedule: baseSchedule,
+    accomplishments: [
+      {
+        id: 'acc-shared-unattr',
+        status: 'APPROVED',
+        accomplishmentDate: new Date('2027-01-12T00:00:00.000Z'),
+        items: [{ boqItemId: 'boq-shared', currentQuantity: 40, previousQuantity: 0 }],
+      },
+    ],
+  });
+  assert.equal(unattributed.activities.find((a) => a.activityId === 'act-A')!.systemDerivedProgressPct, 0);
+  assert.equal(unattributed.activities.find((a) => a.activityId === 'act-B')!.systemDerivedProgressPct, 0);
+  assert.equal(unattributed.actualApprovedProgressPct, 40);
+  assert.equal(unattributed.unattributedSharedBoqEarnedValue, 40_000);
+  assert.ok(unattributed.constraints.some((c) => c.category === 'UNRESOLVED_ACTIVITY_ALLOCATION'));
+});
+
+test('§6, §7 & §9 Uncapped Ahead-of-Schedule Historical S-Curve, Independent Original vs Current Baseline, Productivity Remaining Duration (60/5=12d) & Provisional Terms Disclosure', () => {
+  const live = calculatePureLiveWorkingSchedule({
+    projectId: 'proj-scurve',
+    reportingDate: new Date('2027-01-31T00:00:00.000Z'),
+    contractualStartDate: new Date('2027-01-01T00:00:00.000Z'),
+    originalContractDurationDays: 90,
+    originalContractualCompletionDate: new Date('2027-03-31T00:00:00.000Z'),
+    revisedContractualCompletionDate: null,
+    awardedContractAmount: 100_000,
+    // Omit retentionPct & withholdingTaxPct to verify explicit PROVISIONAL_ASSUMPTION disclosure!
+    originalBaselineCode: 'BL-001',
+    originalBaselineActivities: [
+      {
+        id: 'orig-1',
+        plannedWeight: 100,
+        allocatedAmount: 100_000,
+        baselineStartDate: new Date('2027-01-01T00:00:00.000Z'),
+        baselineFinishDate: new Date('2027-02-28T00:00:00.000Z'),
+      },
+    ],
+    schedule: {
+      id: 'sched-rev2',
+      name: 'BL-002 Revised Baseline',
+      workflowStatus: 'ACTIVE_BASELINE',
+      baselineCode: 'BL-002',
+      revisionCode: 'REV-002',
+      baselineStartDate: new Date('2027-01-01T00:00:00.000Z'),
+      baselineFinishDate: new Date('2027-03-31T00:00:00.000Z'),
+      currentStartDate: new Date('2027-01-01T00:00:00.000Z'),
+      currentFinishDate: new Date('2027-03-31T00:00:00.000Z'),
+      workDaysConfig: null,
+      holidays: null,
+      activities: [
+        {
+          id: 'act-1',
+          activityCode: 'PROD-01',
+          name: 'Pipe Installation (100 units)',
+          wbsId: 'w1',
+          wbsName: 'PH-07',
+          discipline: 'MECH',
+          activityType: 'TASK',
+          plannedWeight: 100,
+          allocatedAmount: 100_000,
+          plannedDuration: 40,
+          verifiedDailyProductivity: 5, // 60 remaining / 5 per day = 12 working days!
+          baselineStartDate: new Date('2027-01-01T00:00:00.000Z'),
+          baselineFinishDate: new Date('2027-03-31T00:00:00.000Z'),
+          plannedStartDate: new Date('2027-01-01T00:00:00.000Z'),
+          plannedFinishDate: new Date('2027-03-31T00:00:00.000Z'),
+          boqAllocations: [{ awardedBoqItemId: 'boq-pipe', itemCode: 'PIPE-01', allocatedQuantity: 100, allocatedAmount: 100_000 }],
+        },
+      ],
+      dependencies: [],
+    },
+    accomplishments: [
+      // Jan: 50 units installed, then 10-unit reversal -> net 40 units (40%) ahead of Current Baseline (~34.44% in Jan)!
+      {
+        id: 'acc-jan-1',
+        status: 'APPROVED',
+        accomplishmentDate: new Date('2027-01-15T00:00:00.000Z'),
+        items: [{ boqItemId: 'boq-pipe', currentQuantity: 50, previousQuantity: 0 }],
+      },
+      {
+        id: 'acc-jan-rev',
+        status: 'APPROVED',
+        accomplishmentDate: new Date('2027-01-25T00:00:00.000Z'),
+        items: [{ boqItemId: 'boq-pipe', currentQuantity: -10, previousQuantity: 50 }],
+      },
+    ],
+    actualProjectCostToDate: 31_500,
+  });
+
+  // §7 Productivity remaining duration: 60 remaining units / 5 units/day = 12 working days!
+  assert.equal(live.activities[0].remainingDurationDays, 12);
+  assert.equal(live.activities[0].remainingDurationBasis, 'SUPPORTED_PRODUCTIVITY_FORECAST');
+
+  // §6 Independent Original vs Current Baseline S-Curves & UNCAPPED ahead-of-schedule actuals in Jan!
+  const janPt = live.sCurve.find((p) => p.periodStart === '2027-01-01')!;
+  assert.ok(janPt.originalBaselineCumulativePct > janPt.currentBaselineCumulativePct, 'Original BL-001 (Jan-Feb) must differ from Current BL-002 (Jan-Mar)');
+  assert.equal(janPt.actualVerifiedCumulativePct, 40, 'Net 40% actual must NOT be capped to current baseline (~34.44%)!');
+  assert.ok(janPt.actualVerifiedCumulativePct! > janPt.currentBaselineCumulativePct, 'Ahead-of-schedule work must show positive variance!');
+
+  // §9 Explicit PROVISIONAL_ASSUMPTION financial terms disclosure & separate actual cost
+  assert.equal(live.financialTermsStatus, 'PROVISIONAL_ASSUMPTION');
+  assert.equal(live.actualProjectCostToDate, 31_500);
+  assert.equal(live.earnedValueAmount, 40_000);
+});
+
+test('§8 Event-Driven Live Sync Orchestrator enforces idempotency, staleness & fresh sync transitions', async () => {
+  resetProjectScheduleSyncStateForTests('proj-sync-test');
+  const first = await notifyProjectScheduleImpact(
+    {
+      projectId: 'proj-sync-test',
+      eventType: 'ACCOMPLISHMENT_APPROVED',
+      sourceId: 'acc-99',
+      idempotencyKey: 'ACCOMPLISHMENT_APPROVED:acc-99',
+    },
+    { skipRevalidate: true }
+  );
+  assert.equal(first.accepted, true);
+  assert.equal(first.duplicate, false);
+  assert.equal(first.freshness.status, 'STALE');
+  assert.equal(first.freshness.lastImpactEvent, 'ACCOMPLISHMENT_APPROVED');
+
+  // Duplicate event replay must be deduplicated cleanly
+  const dup = await notifyProjectScheduleImpact(
+    {
+      projectId: 'proj-sync-test',
+      eventType: 'ACCOMPLISHMENT_APPROVED',
+      sourceId: 'acc-99',
+      idempotencyKey: 'ACCOMPLISHMENT_APPROVED:acc-99',
+    },
+    { skipRevalidate: true }
+  );
+  assert.equal(dup.accepted, false);
+  assert.equal(dup.duplicate, true);
+
+  // Syncing transitions projection freshness back to FRESH
+  const synced = markProjectScheduleSynced('proj-sync-test', new Date(Date.now() + 1000));
+  assert.equal(synced.status, 'FRESH');
+  assert.equal(getProjectScheduleFreshness('proj-sync-test').pendingEventCount, 0);
+  resetProjectScheduleSyncStateForTests('proj-sync-test');
 });

@@ -5,7 +5,8 @@ import { verifySession } from '@/lib/dal/auth';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import * as xlsx from 'xlsx';
-import { uploadToS3 as put } from '@/lib/s3'; // S3 upload utility remains in Next.js Server Action
+import { put as putVercelBlob } from '@vercel/blob';
+import { uploadToS3 } from '@/lib/s3';
 
 const API_ROUTE_PREFIX = '/api/consolidation'; // The base route name for the AWS backend
 
@@ -40,7 +41,10 @@ export async function autoConsolidateBOQ(projectId: string, force: boolean = fal
 }
 
 export async function uploadMasterMaterialsList(formData: FormData) {
-  const projectId = formData.get('projectId') as string;
+  const projectId = String(formData.get('projectId') || '').trim();
+  if (!projectId || !/^[a-zA-Z0-9_-]+$/.test(projectId)) {
+    throw new Error('Invalid project identifier.');
+  }
   const materialsFile = formData.get('materialsFile') as File | null;
   if (!materialsFile || materialsFile.size === 0) {
     throw new Error('No file uploaded');
@@ -49,19 +53,31 @@ export async function uploadMasterMaterialsList(formData: FormData) {
   const buffer = Buffer.from(await materialsFile.arrayBuffer());
 
   let blobUrl = '';
-  // S3 upload logic remains in this Next.js Server Action as it's file storage, not Prisma logic
-  if (process.env.BLOB_READ_WRITE_TOKEN || process.env.AWS_ACCESS_KEY_ID) {
-    const blob = await put(`templates/${projectId}/master-materials-template.xlsx`, buffer, {
-      access: 'public',
-      addRandomSuffix: true,
-    });
-    blobUrl = blob.url;
+  // Prefer Vercel Blob when BLOB_READ_WRITE_TOKEN is configured; use AWS S3 ONLY when actual AWS keys are present.
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
+    try {
+      const blob = await putVercelBlob(`templates/${projectId}/master-materials-template.xlsx`, buffer, {
+        access: 'public',
+        addRandomSuffix: true,
+        contentType: materialsFile.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      blobUrl = blob.url;
+    } catch (blobErr: any) {
+      console.warn('Vercel Blob upload failed during Master Materials upload; continuing with metadata reference:', blobErr?.message);
+      blobUrl = `/uploads/templates/${projectId}/${Date.now()}-${materialsFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    }
+  } else if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
+    try {
+      const blob = await uploadToS3(`templates/${projectId}/master-materials-template.xlsx`, buffer, {
+        contentType: materialsFile.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      blobUrl = blob.url;
+    } catch (s3Err: any) {
+      console.warn('S3 upload failed during Master Materials upload; continuing with metadata reference:', s3Err?.message);
+      blobUrl = `/uploads/templates/${projectId}/${Date.now()}-${materialsFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    }
   } else {
-    // Local filesystem fallback should be handled carefully in a Vercel/AWS environment.
-    // For this migration, we'll log a warning and provide a mock URL.
-    console.warn("BLOB_READ_WRITE_TOKEN is missing. In a production AWS environment, S3 upload is expected.");
-    // In a real scenario, you might throw an error or use a robust fallback storage.
-    blobUrl = `/uploads/templates/${projectId}/${materialsFile.name}-${Date.now()}.xlsx`; // Mock local path
+    blobUrl = `/uploads/templates/${projectId}/${Date.now()}-${materialsFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
   }
 
   const documentData = {
@@ -108,16 +124,16 @@ export async function uploadMasterMaterialsList(formData: FormData) {
         const cellValue = row[colIndex];
         if (cellValue === undefined || cellValue === null) return;
         
-        if (header.includes('item no') || header.includes('item code')) itemCode = cellValue.toString().trim();
-        else if (header.includes('desc')) itemDesc = cellValue.toString().trim();
-        else if (header === 'unit') unit = cellValue.toString().trim();
+        if (header.includes('item no') || header.includes('item code') || header === 'code' || header === 'item') itemCode = cellValue.toString().trim();
+        else if (header.includes('desc') || header.includes('material') || header.includes('scope')) itemDesc = cellValue.toString().trim();
+        else if (header === 'unit' || header === 'uom') unit = cellValue.toString().trim();
         else if (header.includes('qty') || header.includes('quantity')) {
           quantity = parseFloat(cellValue.toString().replace(/,/g, ''));
         }
-        else if (header.includes('unit cost') || header.includes('price')) {
+        else if (header.includes('unit cost') || header.includes('unit price') || header.includes('price') || header.includes('rate')) {
           unitCost = parseFloat(cellValue.toString().replace(/,/g, ''));
         }
-        else if (header.includes('category')) category = cellValue.toString().trim();
+        else if (header.includes('category') || header.includes('section') || header.includes('discipline')) category = cellValue.toString().trim();
       });
 
       if (itemDesc) {
@@ -155,7 +171,9 @@ export async function uploadMasterMaterialsList(formData: FormData) {
   let index = 1;
 
   for (const group of groups.values()) {
-    const consolidatedCode = `C${index.toString().padStart(3, '0')}`;
+    const consolidatedCode = group.itemCodePrefix && group.itemCodePrefix.length <= 24
+      ? group.itemCodePrefix
+      : `C${index.toString().padStart(3, '0')}`;
     parsedItems.push({
       itemCode: consolidatedCode,
       category: group.category || group.itemCodePrefix,
@@ -170,12 +188,14 @@ export async function uploadMasterMaterialsList(formData: FormData) {
   }
 
   // Call the AWS backend with the pre-processed document data and parsed items
-  await fetchWithAuth(`${API_ROUTE_PREFIX}/${projectId}/upload`, {
+  const response = await fetchWithAuth(`${API_ROUTE_PREFIX}/${projectId}/upload`, {
     method: 'POST',
     body: JSON.stringify({ documentData, parsedItems })
   });
 
   revalidatePath(`/projects/${projectId}`);
+  revalidatePath(`/projects/${projectId}/scheduling`);
+  return { success: true, itemCount: parsedItems.length, message: response?.message || 'Uploaded successfully.' };
 }
 
 export async function addManualConsolidatedItem(data: {

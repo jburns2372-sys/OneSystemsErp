@@ -247,6 +247,18 @@ export default function SchedulingHubClient({
             <span>
               Status: <strong style={{ color: '#34d399' }}>{schedule?.workflowStatus || 'NO SCHEDULE YET'}</strong>
             </span>
+            {liveProjection?.freshness && (
+              <>
+                <span>·</span>
+                <span data-testid="schedule-freshness-badge">
+                  Sync:{' '}
+                  <strong style={{ color: liveProjection.freshness.status === 'FRESH' ? '#34d399' : '#fbbf24' }}>
+                    {liveProjection.freshness.status}
+                  </strong>
+                  {liveProjection.freshness.lastImpactEvent ? ` (${liveProjection.freshness.lastImpactEvent})` : ''}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -973,7 +985,16 @@ export default function SchedulingHubClient({
                     {formatMoney(liveProjection.actualCollectedAmount)}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '3px' }}>
-                    Committed Project Collections module
+                    {liveProjection.collectionsReconciliationSource}
+                  </div>
+                </div>
+                <div style={{ padding: '16px', borderRadius: '10px', background: 'rgba(15, 23, 42, 0.85)', border: '1px solid #334155' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Actual Project Costs</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#f59e0b', marginTop: '4px' }}>
+                    {formatMoney(liveProjection.actualProjectCostToDate)}
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '3px' }}>
+                    Expenses ledger (distinct from Earned Value)
                   </div>
                 </div>
               </div>
@@ -984,13 +1005,14 @@ export default function SchedulingHubClient({
                   Planned vs Actual S-Curve &amp; Provisional Billing / Cash-Flow Forecast
                 </h3>
                 <p style={{ margin: '0 0 12px', fontSize: '0.78rem', color: '#94a3b8' }}>
-                  Forecast billing &amp; net collectible cash flows are provisional projections based on remaining schedule work and contractual terms — they do not alter official ledgers.
+                  {liveProjection.financialAssumptionsDisclosure}
                 </p>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                   <thead>
                     <tr style={{ borderBottom: '1px solid #334155', color: '#94a3b8', textAlign: 'right' }}>
                       <th style={{ padding: '8px 10px', textAlign: 'left' }}>Period</th>
-                      <th style={{ padding: '8px 10px' }}>Baseline Planned %</th>
+                      <th style={{ padding: '8px 10px' }}>Original Baseline %</th>
+                      <th style={{ padding: '8px 10px' }}>Current Baseline %</th>
                       <th style={{ padding: '8px 10px' }}>Actual Verified %</th>
                       <th style={{ padding: '8px 10px' }}>Forecast Remaining %</th>
                       <th style={{ padding: '8px 10px' }}>Planned Financial</th>
@@ -1003,6 +1025,7 @@ export default function SchedulingHubClient({
                       <tr key={pt.periodStart} style={{ borderBottom: '1px solid rgba(51,65,85,0.5)' }}>
                         <td style={{ padding: '8px 10px', textAlign: 'left', fontWeight: 600 }}>{pt.periodLabel}</td>
                         <td style={{ padding: '8px 10px', textAlign: 'right' }}>{pt.originalBaselineCumulativePct.toFixed(1)}%</td>
+                        <td style={{ padding: '8px 10px', textAlign: 'right' }}>{pt.currentBaselineCumulativePct.toFixed(1)}%</td>
                         <td style={{ padding: '8px 10px', textAlign: 'right', color: '#22d3ee', fontWeight: 700 }}>
                           {pt.actualVerifiedCumulativePct !== null ? `${pt.actualVerifiedCumulativePct.toFixed(1)}%` : '—'}
                         </td>

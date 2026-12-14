@@ -4,6 +4,7 @@ import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -50,6 +51,15 @@ export async function processIssuanceSlip(issuanceId: string, warehousemanId: st
   if (result.success) {
     revalidatePath('/material-issuance');
     revalidatePath('/inventory/stocks');
+    const activeProjectId = result.projectId || (await cookies()).get('activeProjectId')?.value;
+    if (activeProjectId) {
+      await notifyProjectScheduleImpact({
+        projectId: activeProjectId,
+        eventType: 'MATERIAL_ISSUED',
+        sourceId: issuanceId,
+        idempotencyKey: `MATERIAL_ISSUED:${issuanceId}`,
+      });
+    }
   }
 
   return result;

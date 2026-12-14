@@ -67,6 +67,8 @@ export interface SynthesizedActivity {
   activityType: 'TASK' | 'MILESTONE' | 'ENABLING' | 'SUBMITTAL' | 'PROCUREMENT' | 'INSPECTION' | 'COMMISSIONING';
   durationDays: number;
   durationBasis: DurationSourceBasis;
+  sourceAuthority: 'EXTRACTED_DOCUMENT_REQUIREMENT' | 'APPROVED_PROJECT_INFO' | 'PROPOSED_INDUSTRY_ASSUMPTION';
+  sourceTraceability?: { documentId: string; fileName: string; sourceLocation: string } | null;
   crewCount: number;
   equipmentProfile: string[];
   workFront: string;
@@ -197,9 +199,31 @@ function classifyBoqPhase(item: SchedulingBoqSourceItem): CanonicalPhaseCode {
   return 'PH-07';
 }
 
-function buildWorkPackageKey(item: SchedulingBoqSourceItem, phase: CanonicalPhaseCode, disc: IndustryProjectType): string {
+function extractWorkAreaTag(item: SchedulingBoqSourceItem, detectedAreas: string[]): string | null {
+  const hay = `${item.sectionName ?? ''} ${item.description}`.toLowerCase();
+  for (const area of detectedAreas) {
+    if (area.length >= 4 && hay.includes(area.toLowerCase())) {
+      return area;
+    }
+  }
+  return null;
+}
+
+function buildWorkPackageKey(
+  item: SchedulingBoqSourceItem,
+  phase: CanonicalPhaseCode,
+  disc: IndustryProjectType,
+  detectedAreas: string[] = []
+): string {
+  const areaTag = extractWorkAreaTag(item, detectedAreas);
   if (item.sectionName && item.sectionName.trim().length >= 3) {
-    return `${phase}::${disc}::${item.sectionName.trim().slice(0, 48)}`;
+    const cleanSection = item.sectionName.trim().slice(0, 48);
+    return areaTag && !cleanSection.toLowerCase().includes(areaTag.toLowerCase())
+      ? `${phase}::${disc}::${areaTag} — ${cleanSection}`
+      : `${phase}::${disc}::${cleanSection}`;
+  }
+  if (areaTag) {
+    return `${phase}::${disc}::${areaTag}`;
   }
   // Group by item code prefix (e.g. DIV-23, PART-B, WBS-1) or discipline so 300+ BOQ rows form clean work packages
   const prefixMatch = /^([A-Za-z]+[-.\s]?\d+|\d+\.\d+|\d+|[IVXLC]+)\b/.exec(item.itemCode.trim());
@@ -227,7 +251,58 @@ export function synthesizeMasterSchedulePlan(
     study.startDate ??
     new Date(Date.UTC(referenceNow.getUTCFullYear(), referenceNow.getUTCMonth(), referenceNow.getUTCDate()));
 
-  const selectedPhases = study.classification.selectedPhases;
+  const extractedReqs = study.extractedRequirements ?? [];
+  const detectedWorkAreas = study.detectedWorkAreas ?? [];
+
+  // Dynamic Phase Pruning: do NOT force every project into 12 identical phases!
+  // Include phases genuinely required by detected disciplines, BOQ items, or extracted document requirements.
+  const boqPhasesPresent = new Set<CanonicalPhaseCode>(study.boqItems.map((b) => classifyBoqPhase(b)));
+  const extractedPhasesPresent = new Set<CanonicalPhaseCode>(extractedReqs.map((r) => r.suggestedPhase));
+  const hasConstructionBoqScope = boqPhasesPresent.has('PH-05') || boqPhasesPresent.has('PH-07');
+  const isNonConstructionServiceScope =
+    ((study.classification.primaryType === 'TESTING_COMMISSIONING' ||
+      study.classification.primaryType === 'MAINTENANCE_SERVICE') &&
+      !hasConstructionBoqScope) ||
+    (study.boqItems.length > 0 &&
+      !hasConstructionBoqScope &&
+      !boqPhasesPresent.has('PH-04') &&
+      !boqPhasesPresent.has('PH-06') &&
+      !extractedPhasesPresent.has('PH-05') &&
+      !extractedPhasesPresent.has('PH-07'));
+  const hasIntegrationDiscipline = study.classification.detectedDisciplines.some(
+    (d) => INDUSTRY_EXECUTION_METHODS[d].requiresSystemsIntegration
+  );
+  const hasLongLeadOrMaterialScope =
+    !isNonConstructionServiceScope &&
+    (study.longLeadIndicators.length > 0 ||
+      study.classification.detectedDisciplines.some((d) => INDUSTRY_EXECUTION_METHODS[d].requiresLongLeadProcurement) ||
+      boqPhasesPresent.has('PH-04') ||
+      extractedPhasesPresent.has('PH-04'));
+
+  const candidatePhases = new Set<CanonicalPhaseCode>(study.classification.selectedPhases);
+  for (const ph of boqPhasesPresent) candidatePhases.add(ph);
+  for (const ph of extractedPhasesPresent) candidatePhases.add(ph);
+
+  // Prune phases that are genuinely irrelevant to this project type & scope
+  if (isNonConstructionServiceScope && !hasLongLeadOrMaterialScope) {
+    candidatePhases.delete('PH-04');
+    candidatePhases.delete('PH-05');
+    candidatePhases.delete('PH-06');
+    candidatePhases.delete('PH-07');
+  }
+  if (
+    !hasIntegrationDiscipline &&
+    study.classification.detectedDisciplines.length <= 1 &&
+    !boqPhasesPresent.has('PH-08') &&
+    !extractedPhasesPresent.has('PH-08')
+  ) {
+    candidatePhases.delete('PH-08');
+  }
+
+  const selectedPhases = (Object.keys(CANONICAL_PHASES) as CanonicalPhaseCode[])
+    .filter((ph) => candidatePhases.has(ph))
+    .sort((a, b) => CANONICAL_PHASES[a].orderIndex - CANONICAL_PHASES[b].orderIndex);
+
   const wbsNodes: SynthesizedWbsNode[] = [];
   const activities: SynthesizedActivity[] = [];
   const dependencies: SynthesizedDependency[] = [];
@@ -269,6 +344,8 @@ export function synthesizeMasterSchedulePlan(
     act: Omit<
       SynthesizedActivity,
       | 'tempId'
+      | 'sourceAuthority'
+      | 'sourceTraceability'
       | 'plannedWeight'
       | 'plannedStartDate'
       | 'plannedFinishDate'
@@ -280,11 +357,18 @@ export function synthesizeMasterSchedulePlan(
       | 'freeFloat'
       | 'isCritical'
       | 'isNearCritical'
-    >
+    > & {
+      sourceAuthority?: SynthesizedActivity['sourceAuthority'];
+      sourceTraceability?: SynthesizedActivity['sourceTraceability'];
+    }
   ): SynthesizedActivity => {
     const tempId = `ACT-T-${actSeq++}`;
     const full: SynthesizedActivity = {
       ...act,
+      sourceAuthority:
+        act.sourceAuthority ??
+        (act.isBillable ? 'APPROVED_PROJECT_INFO' : 'PROPOSED_INDUSTRY_ASSUMPTION'),
+      sourceTraceability: act.sourceTraceability ?? null,
       tempId,
       plannedWeight: 0,
       plannedStartDate: null,
@@ -417,6 +501,85 @@ export function synthesizeMasterSchedulePlan(
     }
   }
 
+  // 3B) Materialize extracted document approval/submittal gates & POW activities (tagged EXTRACTED_DOCUMENT_REQUIREMENT)
+  const extractedApprovalGateIds: string[] = [];
+  let docReqSeq = 1;
+  for (const req of extractedReqs.filter((r) => r.category === 'APPROVAL_GATE').slice(0, 6)) {
+    const targetPhase: CanonicalPhaseCode = phaseWbsMap.has(req.suggestedPhase) ? req.suggestedPhase : 'PH-03';
+    if (!phaseWbsMap.has(targetPhase)) continue;
+    const gateAct = registerActivity({
+      wbsTempId: phaseWbsMap.get(targetPhase)!,
+      phaseCode: targetPhase,
+      activityCode: `DOC-APR-${String(docReqSeq++).padStart(2, '0')}`,
+      name: req.title.slice(0, 120),
+      discipline: 'ENGINEERING',
+      activityType: 'SUBMITTAL',
+      durationDays: req.durationHintDays && req.durationHintDays > 0 ? Math.min(30, req.durationHintDays) : 7,
+      durationBasis: req.durationHintDays ? 'VERIFIED_SOURCE_DURATION' : 'PROPOSED_INDUSTRY_ASSUMPTION',
+      sourceAuthority: 'EXTRACTED_DOCUMENT_REQUIREMENT',
+      sourceTraceability: {
+        documentId: req.documentId,
+        fileName: req.fileName,
+        sourceLocation: req.sourceLocation,
+      },
+      crewCount: 2,
+      equipmentProfile: ['Engineering & Submittal Documentation'],
+      workFront: req.workArea || 'Project Technical Office',
+      assumptionNote: `Extracted from ${req.fileName} (${req.sourceLocation}): ${req.detail.slice(0, 140)}`,
+      isBillable: false,
+      allocatedAmount: 0,
+      boqAllocations: [],
+    });
+    addDepSafe(kickoffAct.tempId, gateAct.tempId, 'FS', 0, `Document requirement (${req.sourceLocation})`);
+    extractedApprovalGateIds.push(gateAct.tempId);
+  }
+
+  const extractedPowActivityIds: string[] = [];
+  for (const req of extractedReqs.filter((r) => r.category === 'POW_ACTIVITY').slice(0, 12)) {
+    const targetPhase: CanonicalPhaseCode = phaseWbsMap.has(req.suggestedPhase)
+      ? req.suggestedPhase
+      : phaseWbsMap.has('PH-07')
+        ? 'PH-07'
+        : selectedPhases[selectedPhases.length - 1];
+    if (!phaseWbsMap.has(targetPhase)) continue;
+    const powAct = registerActivity({
+      wbsTempId: phaseWbsMap.get(targetPhase)!,
+      phaseCode: targetPhase,
+      activityCode: `DOC-POW-${String(docReqSeq++).padStart(2, '0')}`,
+      name: req.title.slice(0, 120),
+      discipline: INDUSTRY_EXECUTION_METHODS[activeDisciplines[0] ?? 'GENERAL_BUILDING'].disciplineCode,
+      activityType: targetPhase === 'PH-09' ? 'COMMISSIONING' : targetPhase === 'PH-03' ? 'SUBMITTAL' : 'TASK',
+      durationDays: req.durationHintDays && req.durationHintDays > 0 ? Math.min(60, req.durationHintDays) : 10,
+      durationBasis: req.durationHintDays ? 'VERIFIED_SOURCE_DURATION' : 'PROPOSED_INDUSTRY_ASSUMPTION',
+      sourceAuthority: 'EXTRACTED_DOCUMENT_REQUIREMENT',
+      sourceTraceability: {
+        documentId: req.documentId,
+        fileName: req.fileName,
+        sourceLocation: req.sourceLocation,
+      },
+      crewCount: INDUSTRY_EXECUTION_METHODS[activeDisciplines[0] ?? 'GENERAL_BUILDING'].defaultCrewSize,
+      equipmentProfile: INDUSTRY_EXECUTION_METHODS[activeDisciplines[0] ?? 'GENERAL_BUILDING'].defaultEquipmentProfile,
+      workFront: req.workArea || 'Program of Works Scope',
+      assumptionNote: `Extracted Program of Works item from ${req.fileName} (${req.sourceLocation}).`,
+      isBillable: false,
+      allocatedAmount: 0,
+      boqAllocations: [],
+    });
+    if (targetPhase === 'PH-02' || targetPhase === 'PH-03') {
+      addDepSafe(kickoffAct.tempId, powAct.tempId, 'FS', 0, 'Kickoff precedes POW activity');
+    } else if (targetPhase === 'PH-07') {
+      if (extractedApprovalGateIds.length > 0) {
+        addDepSafe(extractedApprovalGateIds[0], powAct.tempId, 'FS', 0, 'Extracted approval gate precedes POW execution');
+      } else {
+        addDepSafe(mobAct.tempId, powAct.tempId, 'FS', 0, 'Mobilization precedes POW execution');
+      }
+      if (extractedPowActivityIds.length > 0) {
+        addDepSafe(extractedPowActivityIds[extractedPowActivityIds.length - 1], powAct.tempId, 'SS', 3, 'Staggered POW execution progression');
+      }
+    }
+    extractedPowActivityIds.push(powAct.tempId);
+  }
+
   // Ensure PH-05 enabling works anchor if phase is selected
   let enablingActId: string | undefined;
   if (phaseWbsMap.has('PH-05') && (phaseActivityTempIds.get('PH-05')?.length ?? 0) === 0) {
@@ -443,13 +606,14 @@ export function synthesizeMasterSchedulePlan(
     enablingActId = phaseActivityTempIds.get('PH-05')?.[0];
   }
 
-  // 4) Group priced BOQ items into meaningful WBS Level 3 Work Packages & Level 5 Executable Activities
+  // 4) Group priced BOQ items into meaningful WBS Level 3 Work Packages & Level 5 Executable Activities (preserving work areas!)
   const packageGroups = new Map<
     string,
     {
       phase: CanonicalPhaseCode;
       discipline: IndustryProjectType;
       title: string;
+      workArea: string | null;
       items: SchedulingBoqSourceItem[];
       totalCost: number;
     }
@@ -461,7 +625,8 @@ export function synthesizeMasterSchedulePlan(
     if (!phaseWbsMap.has(phase)) phase = 'PH-07';
     if (!phaseWbsMap.has(phase)) phase = selectedPhases[selectedPhases.length - 1];
     const disc = inferBoqDiscipline(item, fallbackDisc);
-    const key = buildWorkPackageKey(item, phase, disc);
+    const areaTag = extractWorkAreaTag(item, detectedWorkAreas);
+    const key = buildWorkPackageKey(item, phase, disc, detectedWorkAreas);
     const existing = packageGroups.get(key);
     if (existing) {
       existing.items.push(item);
@@ -470,40 +635,47 @@ export function synthesizeMasterSchedulePlan(
       const labelTail = key.split('::')[2] || item.itemCode;
       const cleanTitle =
         item.sectionName && item.sectionName.trim().length >= 3
-          ? item.sectionName.trim()
-          : `${INDUSTRY_EXECUTION_METHODS[disc].label} — Package ${labelTail}`;
+          ? areaTag && !item.sectionName.toLowerCase().includes(areaTag.toLowerCase())
+            ? `${areaTag} — ${item.sectionName.trim()}`
+            : item.sectionName.trim()
+          : areaTag
+            ? `${INDUSTRY_EXECUTION_METHODS[disc].label} — ${areaTag}`
+            : `${INDUSTRY_EXECUTION_METHODS[disc].label} — Package ${labelTail}`;
       packageGroups.set(key, {
         phase,
         discipline: disc,
         title: cleanTitle,
+        workArea: areaTag,
         items: [item],
         totalCost: Number(item.totalCost.toFixed(2)),
       });
     }
   }
 
-  // Cap overly fragmented work packages to max 24 construction work packages while preserving 100% BOQ item traceability
+  // Preserve realistic work-package granularity up to 36 distinct packages while guaranteeing 100% BOQ traceability
   const groupedEntries = Array.from(packageGroups.values());
   const finalPackages: typeof groupedEntries = [];
-  if (groupedEntries.length <= 24) {
+  if (groupedEntries.length <= 36) {
     finalPackages.push(...groupedEntries);
   } else {
-    const mergedByPhaseDisc = new Map<string, (typeof groupedEntries)[number]>();
+    const mergedByPhaseDiscArea = new Map<string, (typeof groupedEntries)[number]>();
     for (const pkg of groupedEntries) {
-      const mKey = `${pkg.phase}::${pkg.discipline}`;
-      const existing = mergedByPhaseDisc.get(mKey);
+      const mKey = `${pkg.phase}::${pkg.discipline}::${pkg.workArea || 'GENERAL'}`;
+      const existing = mergedByPhaseDiscArea.get(mKey);
       if (existing) {
         existing.items.push(...pkg.items);
         existing.totalCost = Number((existing.totalCost + pkg.totalCost).toFixed(2));
       } else {
-        mergedByPhaseDisc.set(mKey, {
+        mergedByPhaseDiscArea.set(mKey, {
           ...pkg,
-          title: `${INDUSTRY_EXECUTION_METHODS[pkg.discipline].label} (${CANONICAL_PHASES[pkg.phase].name})`,
+          title: pkg.workArea
+            ? `${INDUSTRY_EXECUTION_METHODS[pkg.discipline].label} — ${pkg.workArea}`
+            : `${INDUSTRY_EXECUTION_METHODS[pkg.discipline].label} (${CANONICAL_PHASES[pkg.phase].name})`,
           items: [...pkg.items],
         });
       }
     }
-    finalPackages.push(...mergedByPhaseDisc.values());
+    finalPackages.push(...mergedByPhaseDiscArea.values());
   }
 
   let pkgIdx = 1;
@@ -580,10 +752,17 @@ export function synthesizeMasterSchedulePlan(
       } else if (pkg.phase === 'PH-07') {
         if (enablingActId) addDepSafe(enablingActId, created.tempId, 'FS', 0, 'Site preparation precedes installation');
         if (delGate) addDepSafe(delGate, created.tempId, 'FS', 0, 'Accepted materials delivery precedes installation');
-        if (!enablingActId && !delGate) addDepSafe(mobAct.tempId, created.tempId, 'FS', 0, 'Mobilization precedes installation');
+        for (const gateId of extractedApprovalGateIds.slice(0, 2)) {
+          addDepSafe(gateId, created.tempId, 'FS', 0, 'Extracted technical/safety approval gate precedes installation');
+        }
+        if (!enablingActId && !delGate && extractedApprovalGateIds.length === 0) {
+          addDepSafe(mobAct.tempId, created.tempId, 'FS', 0, 'Mobilization precedes installation');
+        }
 
-        // Parallel independent disciplines start concurrently; additional packages within the same discipline stagger realistically (SS + 40%)
-        const prevSameDisc = constructionActivityIdsByDisc.get(pkg.discipline) ?? [];
+        // Parallel independent disciplines AND distinct work areas run concurrently!
+        // Only stagger packages that share BOTH the same discipline AND same work area.
+        const discAreaKey = `${pkg.discipline}::${pkg.workArea || 'PRIMARY'}` as unknown as IndustryProjectType;
+        const prevSameDisc = constructionActivityIdsByDisc.get(discAreaKey) ?? [];
         if (prevSameDisc.length > 0) {
           const prevId = prevSameDisc[prevSameDisc.length - 1];
           const prevAct = activities.find((a) => a.tempId === prevId);
@@ -591,7 +770,7 @@ export function synthesizeMasterSchedulePlan(
           addDepSafe(prevId, created.tempId, 'SS', staggerLag, 'Staggered same-discipline crew progression');
         }
         prevSameDisc.push(created.tempId);
-        constructionActivityIdsByDisc.set(pkg.discipline, prevSameDisc);
+        constructionActivityIdsByDisc.set(discAreaKey, prevSameDisc);
       } else if (pkg.phase === 'PH-08' || pkg.phase === 'PH-09') {
         // Wired after PH-07 below
       }
@@ -657,10 +836,40 @@ export function synthesizeMasterSchedulePlan(
     }
   }
 
-  // 6) Phase 9 — Testing & Commissioning
+  // 6) Phase 9 — Testing & Commissioning (incorporating extracted inspection/testing/commissioning document requirements!)
   const preTestingAnchors = integrationAnchorId ? [integrationAnchorId] : ph7Ids.length > 0 ? ph7Ids : [mobAct.tempId];
   let testingAnchors = [...(phaseActivityTempIds.get('PH-09') ?? [])];
   if (phaseWbsMap.has('PH-09')) {
+    const extractedTestingReqs = extractedReqs
+      .filter((r) => r.category === 'INSPECTION_TESTING' || r.category === 'COMMISSIONING')
+      .slice(0, 6);
+    for (const req of extractedTestingReqs) {
+      const testAct = registerActivity({
+        wbsTempId: phaseWbsMap.get('PH-09')!,
+        phaseCode: 'PH-09',
+        activityCode: `DOC-TNC-${String(docReqSeq++).padStart(2, '0')}`,
+        name: req.title.slice(0, 120),
+        discipline: 'COMMISSIONING',
+        activityType: req.category === 'INSPECTION_TESTING' ? 'INSPECTION' : 'COMMISSIONING',
+        durationDays: req.durationHintDays && req.durationHintDays > 0 ? Math.min(25, req.durationHintDays) : 4,
+        durationBasis: req.durationHintDays ? 'VERIFIED_SOURCE_DURATION' : 'PROPOSED_INDUSTRY_ASSUMPTION',
+        sourceAuthority: 'EXTRACTED_DOCUMENT_REQUIREMENT',
+        sourceTraceability: {
+          documentId: req.documentId,
+          fileName: req.fileName,
+          sourceLocation: req.sourceLocation,
+        },
+        crewCount: 4,
+        equipmentProfile: ['Calibrated Testing & Commissioning Instruments'],
+        workFront: req.workArea || 'Installed Systems',
+        assumptionNote: `Extracted from ${req.fileName} (${req.sourceLocation}): ${req.detail.slice(0, 140)}`,
+        isBillable: false,
+        allocatedAmount: 0,
+        boqAllocations: [],
+      });
+      testingAnchors.push(testAct.tempId);
+    }
+
     if (testingAnchors.length === 0) {
       const tcAct = registerActivity({
         wbsTempId: phaseWbsMap.get('PH-09')!,
@@ -715,12 +924,44 @@ export function synthesizeMasterSchedulePlan(
     }
   }
 
-  // 8) Phase 11 — Turnover & Contractual Completion Milestone
+  // 8) Phase 11 — Extracted Training / Turnover Requirements & Contractual Completion Milestone
   const preTurnoverAnchors = punchAct
     ? [punchAct.tempId]
     : preInspectionAnchors.length > 0
       ? preInspectionAnchors
       : activities.filter((a) => a.isBillable).map((a) => a.tempId);
+
+  const extractedTurnoverIds: string[] = [];
+  for (const req of extractedReqs.filter((r) => r.category === 'TRAINING_TURNOVER').slice(0, 4)) {
+    const trAct = registerActivity({
+      wbsTempId: phaseWbsMap.get('PH-11') ?? rootWbsId,
+      phaseCode: 'PH-11',
+      activityCode: `DOC-TRN-${String(docReqSeq++).padStart(2, '0')}`,
+      name: req.title.slice(0, 120),
+      discipline: 'GENERAL',
+      activityType: 'ENABLING',
+      durationDays: req.durationHintDays && req.durationHintDays > 0 ? Math.min(14, req.durationHintDays) : 3,
+      durationBasis: req.durationHintDays ? 'VERIFIED_SOURCE_DURATION' : 'PROPOSED_INDUSTRY_ASSUMPTION',
+      sourceAuthority: 'EXTRACTED_DOCUMENT_REQUIREMENT',
+      sourceTraceability: {
+        documentId: req.documentId,
+        fileName: req.fileName,
+        sourceLocation: req.sourceLocation,
+      },
+      crewCount: 2,
+      equipmentProfile: ['Training & As-Built Turnover Package'],
+      workFront: 'Client Handover',
+      assumptionNote: `Extracted from ${req.fileName} (${req.sourceLocation}): ${req.detail.slice(0, 140)}`,
+      isBillable: false,
+      allocatedAmount: 0,
+      boqAllocations: [],
+    });
+    for (const anchor of preTurnoverAnchors) {
+      addDepSafe(anchor, trAct.tempId, 'FS', 0, 'Inspection precedes extracted training/turnover deliverable');
+    }
+    extractedTurnoverIds.push(trAct.tempId);
+  }
+
   const turnoverAct = registerActivity({
     wbsTempId: phaseWbsMap.get('PH-11') ?? rootWbsId,
     phaseCode: 'PH-11',
@@ -738,8 +979,8 @@ export function synthesizeMasterSchedulePlan(
     allocatedAmount: 0,
     boqAllocations: [],
   });
-  for (const anchor of preTurnoverAnchors) {
-    addDepSafe(anchor, turnoverAct.tempId, 'FS', 0, 'Final inspection & rectification precede formal turnover');
+  for (const anchor of extractedTurnoverIds.length > 0 ? extractedTurnoverIds : preTurnoverAnchors) {
+    addDepSafe(anchor, turnoverAct.tempId, 'FS', 0, 'Final inspection & turnover deliverables precede formal completion');
   }
   // Safety guarantee: every billable work package must finish before formal contractual turnover
   for (const billAct of activities.filter((a) => a.isBillable)) {
@@ -1116,6 +1357,8 @@ export async function generateAndPersistIntelligentMasterSchedule(input: {
                 nearCriticalCount: plan.nearCriticalCodes.length,
                 cpmWorkingDays: plan.cpmProjectDurationWorkingDays,
                 sourceDocumentCount: study.sourceDocuments.length,
+                extractedRequirementCount: (study.extractedRequirements ?? []).length,
+                detectedWorkAreas: study.detectedWorkAreas ?? [],
                 sourceConflicts: study.conflicts,
                 longLeadCount: study.longLeadIndicators.length,
                 planningAssumptions: study.planningAssumptions,
