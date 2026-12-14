@@ -24,6 +24,7 @@ const actor = { userId: 'synthetic-user', role: 'PROJECT_MANAGER', sessionVersio
 const rls = { withUboqRlsContext: (_ctx, fn) => fn(), applyProjectRlsSessionVars: async () => {}, uboqRlsStorage: { getStore: () => undefined } };
 const response = { NextResponse: Response };
 const taxEngine = () => load('src/lib/uboq/tax-engine.ts');
+const ownershipGuard = () => load('src/lib/uboq/document-ownership-guard.ts', { 'node:crypto': crypto });
 function intakeFixture(overrides = {}) {
   const calls = [];
   const approveCalls = [];
@@ -46,6 +47,7 @@ function intakeFixture(overrides = {}) {
       extractWorkbookIdentitySignals: () => ({ fileName: 'boq.csv', documentRole: 'CONTRACT_BOQ' }),
       classifyDocumentProjectRelevance: () => ({ status: 'BELONGS_TO_PROJECT', disposition: 'ATTACH_AND_PROCESS', confidence: 0.9, reason: 'ok', matchedSignals: [], conflictingSignals: [], extractedIdentifiers: {} }),
     },
+    '@/lib/uboq/document-ownership-guard': ownershipGuard(),
     '@/lib/uboq/adapters/snapshot-orchestrator': {
       ingestAndStageProjectUboqPackage: async (_db, p) => { calls.push(p); return { snapshot: { status: 'DRAFT' } }; },
       regenerateDraftSnapshotFromVerifiedDocument:async(_db,p)=>{calls.push(p);return {snapshot:{status:'DRAFT'}};},
@@ -153,6 +155,7 @@ function evidenceFixture() {
       classifyDocumentProjectRelevance: () => ({ status: 'BELONGS_TO_PROJECT', disposition: 'ATTACH_AND_PROCESS', confidence: 0.9, reason: 'ok', matchedSignals: [], conflictingSignals: [], extractedIdentifiers: {} }),
       classifyExtractedFieldRelevance: () => ({ usedFields: [], ignoredReferenceFields: [], excludedUnrelatedFields: [] }),
     },
+    '@/lib/uboq/document-ownership-guard': ownershipGuard(),
     '@/lib/uboq/storage/vault-storage': { resolveUboqVaultStorageProvider: () => vault },
     '@/lib/uboq/security/document-permissions': { requireProjectDocumentPermission: async () => {} } };
   return { db, vault, deps, counts: () => ({ deleted, writes, reads }), post: () => load('src/app/api/projects/[id]/documents/route.ts', deps).POST, context: { params: Promise.resolve({ id: 'synthetic-project' }) } };
@@ -374,7 +377,8 @@ function orchestratorFixture({ concurrent = false, pending = false } = {}) {
     '../field-catalog':{},'../uom-registry':{normalizeUom:()=>({normalizedCode:'m3',dimensionFamily:'VOLUME'})},
     '../validation-engine':{buildSafePhaseConsolidation:()=>({groups:[],issues:[]}),computeSpecSignatureHash:()=> 'hash'},
     '../tax-engine':taxEngine(),'../resource-ledger':{},'../storage/vault-storage':{resolveUboqVaultStorageProvider:()=>vault},
-    '../security/stage-rbac':{assertUboqStageAuthorization:async()=>{}},'../project-ownership':rls };
+    '../security/stage-rbac':{assertUboqStageAuthorization:async()=>{}},'../project-ownership':rls,
+    '../document-ownership-guard': ownershipGuard() };
   const path='src/lib/uboq/adapters/snapshot-orchestrator.ts';
   const baseline=process.env.PHASE9_COMPARE_BASELINE ? require('node:child_process').execFileSync('git',['show','f7ce05cb3041c23626ba4d3826909b4b6f1b9069:'+path],{encoding:'utf8'}) : undefined;
   const ingest=load(path,deps,{},baseline).ingestAndStageProjectUboqPackage;
@@ -404,6 +408,7 @@ function projectFixture({grant=true,failAssignment=false,session=actor}={}) {
   const action=load('src/app/actions/project-intake.ts',{'@/lib/prisma':{prisma:db},'@/lib/dal/auth':{verifyOperationalSession:async()=>session},
     'node:crypto':{randomUUID:()=> 'new-project'},
     '@/lib/uboq/project-ownership':{applyProjectRlsSessionVars:async(client,ctx)=>{assert.equal(client,tx);rows.contexts.push(ctx);}},
+    '@/lib/uboq/document-ownership-guard': ownershipGuard(),
   }).createProjectProfile;
   const form=()=>{const f=new FormData();f.set('name','Synthetic project');f.set('sector','CORPORATE');return f;};
   return {action,form,rows};
@@ -1002,4 +1007,234 @@ test('backend stats honor real admin and legitimate assigned project selection',
   assert.equal(await assigned.run(), 500);
   assert.equal(JSON.stringify(assigned.captures.projectCount.id), JSON.stringify({ in: ['assigned-project'] }));
   assert.equal(assigned.captures.materialRequest.projectId, 'assigned-project');
+});
+
+
+// --- PR #32 Hardening Acceptance Tests (Req 1A-1F across project-intake, snapshot-orchestrator, /api/uboq/intake & /api/projects/[id]/documents) ---
+test('PR32 Req 1B: createProjectProfile acquires advisory lock and rechecks inside same transaction for concurrent verified contract creations', async () => {
+  const storedProjects = [];
+  const lockCalls = [];
+  let lockQueue = Promise.resolve();
+  const acquireLock = () => {
+    let release;
+    const prev = lockQueue;
+    lockQueue = new Promise((r) => { release = r; });
+    return prev.then(() => release);
+  };
+
+  let createdCount = 0;
+  const db = {
+    rolePermission: { findFirst: async () => ({ id: 'grant' }) },
+    project: { findMany: async () => [...storedProjects] },
+    $transaction: async (fn) => {
+      let release = null;
+      const tx = {
+        $executeRaw: async (strings, ...values) => {
+          const sql = strings.join('?');
+          if (/pg_advisory_xact_lock/i.test(sql)) {
+            lockCalls.push(values[0]);
+            release = await acquireLock();
+            await new Promise((r) => setTimeout(r, 10));
+          }
+        },
+        project: { findMany: async () => [...storedProjects] },
+        $queryRaw: async (strings, ...values) => {
+          const sql = strings.join('?');
+          if (/phase9_check_project_identity_scope/i.test(sql)) {
+            throw Object.assign(new Error('function public.phase9_check_project_identity_scope does not exist'), { code: '42883' });
+          }
+          if (/phase9_create_project_profile/i.test(sql)) {
+            createdCount++;
+            storedProjects.push({
+              id: values[0],
+              name: values[1],
+              client: values[2],
+              contractNumber: values[4],
+              projectCategory: values[5],
+              contractAmount: 0,
+              boqLocked: false,
+              managerId: actor.userId,
+              userAssignments: [{ id: 'ua-creator' }],
+              uboqOperationalSnapshots: [],
+              uboqContractAuthorities: [],
+              awardedBoqItems: [],
+            });
+          }
+          return [];
+        },
+      };
+      try {
+        return await fn(tx);
+      } finally {
+        if (release) release();
+      }
+    },
+  };
+
+  const action = load('src/app/actions/project-intake.ts', {
+    '@/lib/prisma': { prisma: db },
+    '@/lib/dal/auth': { verifyOperationalSession: async () => actor },
+    'node:crypto': crypto,
+    '@/lib/uboq/project-ownership': { applyProjectRlsSessionVars: async () => {} },
+    '@/lib/uboq/document-ownership-guard': ownershipGuard(),
+  }).createProjectProfile;
+
+  const makeForm = (name, token) => {
+    const f = new FormData();
+    f.set('name', name);
+    f.set('client', 'UP-Philippine General Hospital');
+    f.set('contractNumber', 'PGH-2026-CONC-001');
+    f.set('sector', 'GOVERNMENT');
+    f.set('submissionToken', token);
+    return f;
+  };
+
+  const [res1, res2] = await Promise.all([
+    action(makeForm('PGH HVAC Concurrent One', 'token-concurrent-11111111')),
+    action(makeForm('PGH HVAC Concurrent Two', 'token-concurrent-22222222')),
+  ]);
+
+  assert.equal(lockCalls.length, 2, 'Both concurrent requests must acquire pg_advisory_xact_lock');
+  assert.equal(createdCount, 1, 'Post-lock in-transaction recheck must allow at most ONE created project');
+  const winners = [res1, res2].filter((r) => Boolean(r.projectId));
+  const blocked = [res1, res2].filter((r) => r.code === 'PROJECT_ALREADY_EXISTS');
+  assert.equal(winners.length, 1);
+  assert.equal(blocked.length, 1);
+  assert.equal(blocked[0].canOpenExistingProject, true);
+  assert.equal(blocked[0].existingProjectId, winners[0].projectId);
+});
+
+test('PR32 Req 1C: ingestAndStageProjectUboqPackage persists canonical documentOwnership in metadataJson', async () => {
+  let persistedMetadata = null;
+  const fakeBoqVerification = {
+    calculationCheck: 'PASS',
+    formulaCheck: 'PASS',
+    workbookStatedGrandTotal: 550000,
+    recalculatedTotal: 550000,
+    roundingDecimals: 2,
+    counts: { totalRows: 2, payItems: 2, subtotals: 0, grandTotals: 0, headersOrNotes: 0 },
+    priceComponents: { hasDirectCost: false, hasIndirectCost: false, hasUnitPrice: true },
+    discrepancies: [],
+    classifiedRows: [
+      { rowNumber: 2, classification: 'PAY_ITEM', itemCode: 'M-101', description: 'Chiller', unit: 'unit', quantity: 2, unitPrice: 150000, lineAmount: 300000, recalculatedAmount: 300000 },
+      { rowNumber: 3, classification: 'PAY_ITEM', itemCode: 'M-102', description: 'Piping', unit: 'length', quantity: 50, unitPrice: 5000, lineAmount: 250000, recalculatedAmount: 250000 },
+    ],
+  };
+
+  const vault = {
+    backendName: 'LOCAL_DISK_VAULT',
+    putImmutableAndVerify: async () => ({ storageUri: 'fixture://boq', backend: 'LOCAL_DISK_VAULT', sha256Hash: 'b'.repeat(64), verifiedReadBackSha256: 'b'.repeat(64), byteSize: 10, newlyCreated: true }),
+    getAndVerify: async () => ({ buffer: Buffer.from('fixture') }),
+    deleteOrphanIfCreated: async () => {},
+  };
+  const db = {
+    $transaction: async (fn) => fn(db),
+    uboqSourceDocument: {
+      findUnique: async () => null,
+      create: async ({ data }) => {
+        persistedMetadata = data.metadataJson;
+        return { id: 'doc-persisted-1', ...data };
+      },
+    },
+    uboqDocumentSection: { create: async () => ({ id: 'sec-1' }) },
+    uboqExtractionCandidate: { create: async () => ({ id: 'cand-1' }) },
+    uboqOperationalSnapshot: { findFirst: async () => null, create: async ({ data }) => ({ id: 'snap-1', ...data }) },
+    uboqTaxPricingProfile: { findFirst: async () => ({ id: 'tp-1', profileCode: 'CORP_PH_VAT_EXCL_12', vatRatePct: 12, vatIncludedInUnitRate: false, defaultOcmPct: 0, defaultProfitPct: 0 }) },
+    uboqContractAuthority: { findFirst: async () => null, create: async () => ({ id: 'ca-1' }) },
+    uboqAwardedPhaseLine: { create: async () => ({ id: 'pl-1' }) },
+    uboqConsolidationGroup: { create: async () => ({ id: 'cg-1' }) },
+    uboqCanonicalResourceAccount: { findFirst: async () => null, create: async () => ({ id: 'acc-1' }) },
+    uboqProcurementResourceRequirement: { create: async () => ({ id: 'prr-1' }) },
+    uboqValidationException: { create: async () => ({ id: 'ex-1' }) },
+  };
+
+  const deps = {
+    'node:crypto': crypto,
+    '../intake/parsers': {
+      extractUniversalDocumentPackage: async () => ({
+        security: { safe: true, findings: [], sha256Hash: 'b'.repeat(64), magicSignature: '504b', canonicalMimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', detectedFormat: 'XLSX' },
+        blockingErrors: [],
+        sections: [{ sectionType: 'WORKSHEET', sheetOrPageRef: 'BOQ', sectionTitle: 'BOQ', displayOrder: 0, headerMap: {} }],
+        candidates: [],
+        awardedBoqVerification: fakeBoqVerification,
+      }),
+    },
+    '../field-catalog': { CANONICAL_FIELD_MAP: {}, resolveCanonicalFieldId: (x) => x },
+    '../uom-registry': { normalizeUom: () => ({ normalizedCode: 'UNIT', dimensionFamily: 'COUNT' }) },
+    '../validation-engine': { buildSafePhaseConsolidation: () => ({ groups: [], issues: [] }), computeSpecSignatureHash: () => 'hash' },
+    '../tax-engine': taxEngine(),
+    '../resource-ledger': {},
+    '../storage/vault-storage': { resolveUboqVaultStorageProvider: () => vault },
+    '../security/stage-rbac': { assertUboqStageAuthorization: async () => {} },
+    '../project-ownership': rls,
+    '../document-ownership-guard': ownershipGuard(),
+  };
+
+  const { ingestAndStageProjectUboqPackage } = load('src/lib/uboq/adapters/snapshot-orchestrator.ts', deps);
+  await ingestAndStageProjectUboqPackage(db, {
+    projectId: 'proj-owner-1',
+    uploadedByUserId: actor.userId,
+    fileName: 'Awarded_BOQ.xlsx',
+    buffer: Buffer.from('fixture'),
+    sectorType: 'CORPORATE',
+    taxProfileCode: 'CORP_PH_VAT_EXCL_12',
+  });
+
+  assert.ok(persistedMetadata && persistedMetadata.documentOwnership, 'documentOwnership MUST be persisted in UboqSourceDocument.metadataJson');
+  assert.equal(persistedMetadata.documentOwnership.kind, 'BOQ_SUBSTANTIVE');
+  assert.ok(persistedMetadata.documentOwnership.boqStructureHash, 'Canonical boqStructureHash MUST be persisted');
+  assert.equal(persistedMetadata.documentOwnership.payItemCount, 2);
+  assert.equal(persistedMetadata.documentOwnership.recalculatedTotal, 550000);
+});
+
+test('PR32 Req 1A/1E/1F: BOTH /api/uboq/intake and /api/projects/[id]/documents consistently hard-block (422) approved cross-project duplicates regardless of confirm/revision flags', async () => {
+  const approvedCrossDoc = {
+    id: 'doc-approved-other',
+    projectId: 'proj-approved-other',
+    fileName: 'Approved_PGH_BOQ.xlsx',
+    storageUri: 'vault://other/doc',
+    sha256Hash: 'a'.repeat(64),
+    documentRole: 'CONTRACT_BOQ',
+    metadataJson: { documentOwnership: { kind: 'BOQ_SUBSTANTIVE', boqStructureHash: '9'.repeat(64), contractRefs: ['PGH2026001'] } },
+    snapshots: [{ id: 'snap-approved-1' }],
+    project: {
+      contractNumber: 'PGH-2026-001',
+      contractAmount: 43106674.89,
+      boqLocked: true,
+      managerId: 'someone-else',
+      userAssignments: [],
+      uboqOperationalSnapshots: [{ id: 'snap-approved-1' }],
+      uboqContractAuthorities: [],
+      awardedBoqItems: [],
+    },
+  };
+
+  // 1. /api/projects/[id]/documents -> HTTP 422 even with confirmProjectAssociation=true, zero vault/DB writes, zero privacy leak
+  const ef = evidenceFixture();
+  ef.db.uboqSourceDocument.findMany = async (args) => (args?.where?.projectId?.not ? [approvedCrossDoc] : []);
+  const resDoc = await ef.post()(request({ documentRole: 'CONTRACT', confirmProjectAssociation: 'true' }), ef.context);
+  assert.equal(resDoc.status, 422);
+  const bodyDoc = await resDoc.json();
+  assert.equal(bodyDoc.error, 'UBOQ_CROSS_PROJECT_DUPLICATE_BLOCKED');
+  assert.equal(bodyDoc.owningProjectId, null, 'Unauthorized actor must not receive confidential owningProjectId');
+  assert.equal(bodyDoc.canOpenExistingProject, false);
+  assert.equal(ef.counts().writes, 0);
+
+  // 2. /api/uboq/intake -> HTTP 422 even with confirmProjectAssociation=true AND allowDuplicateNewRevision=true, zero staging calls
+  const inf = intakeFixture({
+    '@/lib/uboq/intake/security-guard': { scanUploadedDocumentSecurity: () => ({ safe: true, findings: [], detectedFormat: 'CSV', sha256Hash: 'a'.repeat(64) }) },
+  });
+  inf.db.uboqSourceDocument.findMany = async (args) => (args?.where?.projectId?.not ? [approvedCrossDoc] : []);
+  const resIntake = await inf.post(request({
+    sectorType: 'CORPORATE',
+    taxProfileCode: 'CORP_PH_VAT_EXCL_12',
+    confirmProjectAssociation: 'true',
+    allowDuplicateNewRevision: 'true',
+  }));
+  assert.equal(resIntake.status, 422);
+  const bodyIntake = await resIntake.json();
+  assert.equal(bodyIntake.error, 'UBOQ_CROSS_PROJECT_DUPLICATE_BLOCKED');
+  assert.equal(bodyIntake.owningProjectId, null, 'Unauthorized actor must not receive confidential owningProjectId');
+  assert.equal(bodyIntake.canOpenExistingProject, false);
+  assert.equal(inf.calls.length, 0);
 });
