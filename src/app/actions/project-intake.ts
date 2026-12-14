@@ -115,11 +115,19 @@ export async function checkSimilarAuthorizedProjects(input: {
   }
 
   try {
+    let fallbackActiveProjectId: string | null = null;
+    try {
+      const cookieStore = await cookies();
+      fallbackActiveProjectId = cookieStore.get('activeProjectId')?.value || null;
+    } catch {
+      fallbackActiveProjectId = null;
+    }
     const discovery = await listAuthorizedProjects(
       prisma,
       { userId: actor.userId, sessionVersion: actor.sessionVersion },
       {
         previewRecent: true,
+        fallbackActiveProjectId,
         fetchById: (pid) =>
           prisma.project.findUnique({
             where: { id: pid },

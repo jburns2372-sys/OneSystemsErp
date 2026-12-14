@@ -716,7 +716,11 @@ export function synthesizeMasterSchedulePlan(
   }
 
   // 8) Phase 11 — Turnover & Contractual Completion Milestone
-  const preTurnoverAnchor = punchAct?.tempId ?? preInspectionAnchors[preInspectionAnchors.length - 1];
+  const preTurnoverAnchors = punchAct
+    ? [punchAct.tempId]
+    : preInspectionAnchors.length > 0
+      ? preInspectionAnchors
+      : activities.filter((a) => a.isBillable).map((a) => a.tempId);
   const turnoverAct = registerActivity({
     wbsTempId: phaseWbsMap.get('PH-11') ?? rootWbsId,
     phaseCode: 'PH-11',
@@ -734,7 +738,15 @@ export function synthesizeMasterSchedulePlan(
     allocatedAmount: 0,
     boqAllocations: [],
   });
-  addDepSafe(preTurnoverAnchor, turnoverAct.tempId, 'FS', 0, 'Final inspection & rectification precede formal turnover');
+  for (const anchor of preTurnoverAnchors) {
+    addDepSafe(anchor, turnoverAct.tempId, 'FS', 0, 'Final inspection & rectification precede formal turnover');
+  }
+  // Safety guarantee: every billable work package must finish before formal contractual turnover
+  for (const billAct of activities.filter((a) => a.isBillable)) {
+    if (!punchAct && testingAnchors.length === 0) {
+      addDepSafe(billAct.tempId, turnoverAct.tempId, 'FS', 0, 'Billable work completion precedes formal turnover');
+    }
+  }
 
   // 9) Phase 12 — Post-Completion Closeout (explicitly AFTER Contractual Completion — NOT a predecessor!)
   if (phaseWbsMap.has('PH-12')) {

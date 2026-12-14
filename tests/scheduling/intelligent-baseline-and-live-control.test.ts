@@ -93,6 +93,16 @@ test('Industry Execution Method Library classifies materially different project 
   });
   assert.equal(tnc.primaryType, 'TESTING_COMMISSIONING');
   assert.ok(!tnc.selectedPhases.includes('PH-05')); // Enabling works excluded when not applicable
+
+  // Single-keyword BOQ (e.g. only "Ducting") must still populate full HVAC phases cleanly
+  const singleKw = classifyProjectExecutionMethods({
+    projectName: 'SYNTH-V12-CHAIN',
+    boqDescriptions: ['Variable Air Volume Terminal Boxes', 'Pre-Insulated Galvanized Sheet Ducting'],
+  });
+  assert.equal(singleKw.primaryType, 'HVAC_VENTILATION');
+  assert.ok(singleKw.selectedPhases.includes('PH-07'));
+  assert.ok(singleKw.selectedPhases.includes('PH-09'));
+  assert.ok(singleKw.selectedPhases.includes('PH-11'));
 });
 
 test('Master Schedule Synthesizer builds multi-level WBS, nonbillable gates, exact BOQ reconciliation & unclamped overrun disclosure', () => {

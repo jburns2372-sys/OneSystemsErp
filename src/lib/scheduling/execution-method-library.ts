@@ -583,8 +583,10 @@ export function classifyProjectExecutionMethods(input: {
   }
 
   const topScore = scores[0].score;
-  const significant = scores.filter((s) => s.score >= 2 && s.score >= Math.min(3, topScore * 0.15)).slice(0, 5);
-  const detectedDisciplines = significant.map((s) => s.projectType);
+  const minThreshold = topScore >= 2 ? Math.max(2, Math.min(3, topScore * 0.15)) : 1;
+  const significant = scores.filter((s) => s.score >= minThreshold).slice(0, 5);
+  const detectedDisciplines =
+    significant.length > 0 ? significant.map((s) => s.projectType) : [scores[0].projectType];
   const coreTradeTypes = detectedDisciplines.filter(
     (d) => !['EQUIPMENT_SUPPLY_INSTALL', 'RENOVATION_REHAB', 'DESIGN_AND_BUILD'].includes(d)
   );
