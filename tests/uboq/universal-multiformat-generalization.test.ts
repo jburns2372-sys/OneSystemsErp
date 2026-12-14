@@ -260,6 +260,21 @@ async function testWorkspaceAndExceptionRecoveryStaticGuards(): Promise<void> {
     uboqPageSrc.includes('awarded-boq-exception-mapping-recovery'),
     'uboq/page.tsx must provide exception-only column mapping recovery for unfamiliar/failed Awarded BOQ layouts'
   );
+
+  const projectPageSrc = fs.readFileSync(
+    path.join(WORKTREE_ROOT, 'src/app/projects/[id]/page.tsx'),
+    'utf8'
+  );
+  assert.ok(projectPageSrc.includes('escapeHtml('), 'page.tsx must HTML-escape interpolated AwardedBOQItem fields');
+  assert.ok(projectPageSrc.includes('sanitizeSafeDownloadUrl('), 'page.tsx must validate originalFileUrl scheme');
+
+  const reprocessSrc = fs.readFileSync(
+    path.join(WORKTREE_ROOT, 'src/app/api/projects/[id]/documents/[docId]/reprocess/route.ts'),
+    'utf8'
+  );
+  assert.ok(reprocessSrc.includes('SIMULATION_WRITE_BLOCKED'), 'reprocess route must block writes during role simulation');
+  assert.ok(reprocessSrc.includes('UBOQ_SEC_FORMULA_INJECTION_BLOCKED'), 'reprocess route must fail closed on blockingErrors');
+  assert.ok(reprocessSrc.includes('pg_advisory_xact_lock'), 'reprocess route must serialize concurrent candidate backfill');
 }
 
 async function main() {

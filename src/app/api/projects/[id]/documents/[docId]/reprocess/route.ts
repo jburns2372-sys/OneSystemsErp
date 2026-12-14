@@ -6,6 +6,7 @@ import { assertUboqStageAuthorization } from '@/lib/uboq/security/stage-rbac';
 import { withUboqRlsContext, applyProjectRlsSessionVars } from '@/lib/uboq/project-ownership';
 import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
 import { resolveUboqVaultStorageProvider } from '@/lib/uboq/storage/vault-storage';
+import { resolveEffectiveHeaderAccessContext } from '@/lib/uboq/ux-helpers';
 import { extractUniversalDocumentPackage } from '@/lib/uboq/intake/parsers';
 import { streamVerifiedXlsxWorksheets } from '@/lib/uboq/intake/xlsx-streaming-reader';
 import type { Prisma } from '@prisma/client';
@@ -45,12 +46,24 @@ function classifySafeExtractionErrorCode(err: unknown): string {
  * and without auto-approving or locking contractual/financial records.
  */
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string; docId: string }> }
 ) {
   const actor = await verifyOperationalSession();
   if (!actor) {
     return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401, headers: NO_CACHE });
+  }
+
+  const rawSimulatedRole = request.cookies.get('simulatedRole')?.value || null;
+  const accessContext = resolveEffectiveHeaderAccessContext(actor.role, rawSimulatedRole);
+  if (accessContext.isSimulating) {
+    return NextResponse.json(
+      {
+        error: 'SIMULATION_WRITE_BLOCKED',
+        message: 'Document reprocessing is disabled while previewing another role.',
+      },
+      { status: 403, headers: NO_CACHE }
+    );
   }
 
   const { id: projectId, docId } = await context.params;
@@ -170,40 +183,50 @@ export async function POST(
             const extracted = await extractUniversalDocumentPackage(doc.fileName, buffer, {
               declaredMimeType: doc.mimeType,
             });
-            extractedForStaging = extracted;
+            if (extracted.blockingErrors.length > 0) {
+              extractionVerified = false;
+              extractionErrorCode = 'UBOQ_SEC_FORMULA_INJECTION_BLOCKED';
+              extractedForStaging = null;
+              compactBoqVerification = null;
+            } else {
+              extractedForStaging = extracted;
 
-            const ver = extracted.awardedBoqVerification;
-            if (ver && (ver.counts.payItems > 0 || (ver.financialSummary?.detailedPayItemCount ?? 0) > 0)) {
-              compactBoqVerification = {
-                calculationCheck: ver.calculationCheck,
-                formulaCheck: ver.formulaCheck,
-                workbookStatedGrandTotal: ver.workbookStatedGrandTotal,
-                recalculatedTotal: ver.recalculatedTotal,
-                roundingDecimals: ver.roundingDecimals,
-                counts: ver.counts,
-                ...(ver.worksheetRoles ? { worksheetRoles: ver.worksheetRoles } : {}),
-                ...(ver.financialSummary ? { financialSummary: ver.financialSummary } : {}),
-                priceComponents: ver.priceComponents,
-                discrepancies: ver.discrepancies.slice(0, 100),
-              };
-              if (
-                doc.documentRole === 'AGENCY_ESTIMATE' &&
-                (/\bawarded\b/i.test(doc.fileName) ||
-                  ver.worksheetRoles?.some((w) => w.role === 'PRIMARY_BOQ' && (w.pricedItemCount ?? 0) > 0))
-              ) {
-                effectiveDocumentRole = 'CONTRACT_BOQ';
+              const ver = extracted.awardedBoqVerification;
+              if (ver && (ver.counts.payItems > 0 || (ver.financialSummary?.detailedPayItemCount ?? 0) > 0)) {
+                compactBoqVerification = {
+                  calculationCheck: ver.calculationCheck,
+                  formulaCheck: ver.formulaCheck,
+                  workbookStatedGrandTotal: ver.workbookStatedGrandTotal,
+                  recalculatedTotal: ver.recalculatedTotal,
+                  roundingDecimals: ver.roundingDecimals,
+                  counts: ver.counts,
+                  ...(ver.worksheetRoles ? { worksheetRoles: ver.worksheetRoles } : {}),
+                  ...(ver.financialSummary ? { financialSummary: ver.financialSummary } : {}),
+                  priceComponents: ver.priceComponents,
+                  discrepancies: ver.discrepancies.slice(0, 100),
+                };
+                if (
+                  doc.documentRole === 'AGENCY_ESTIMATE' &&
+                  (/\bawarded\b/i.test(doc.fileName) ||
+                    ver.worksheetRoles?.some((w) => w.role === 'PRIMARY_BOQ' && (w.pricedItemCount ?? 0) > 0))
+                ) {
+                  effectiveDocumentRole = 'CONTRACT_BOQ';
+                }
               }
-            }
 
-            const wbSignals = extractWorkbookIdentitySignals(doc.fileName, previewSheets, effectiveDocumentRole);
-            projectRelevance = classifyDocumentProjectRelevance(selectedIdentity, wbSignals);
-            fieldRelevance = classifyExtractedFieldRelevance({ workbookSignals: wbSignals });
-            extractionVerified = true;
+              const wbSignals = extractWorkbookIdentitySignals(doc.fileName, previewSheets, effectiveDocumentRole);
+              projectRelevance = classifyDocumentProjectRelevance(selectedIdentity, wbSignals);
+              fieldRelevance = classifyExtractedFieldRelevance({ workbookSignals: wbSignals });
+              extractionVerified = true;
+            }
           } else {
             const extracted = await extractUniversalDocumentPackage(doc.fileName, buffer, {
               declaredMimeType: doc.mimeType,
             });
-            if (extracted.contractExtraction) {
+            if (extracted.blockingErrors.length > 0) {
+              extractionVerified = false;
+              extractionErrorCode = 'UBOQ_SEC_FORMULA_INJECTION_BLOCKED';
+            } else if (extracted.contractExtraction) {
               contractExtraction = {
                 ...extracted.contractExtraction,
                 sourceDocumentId: doc.id,
@@ -304,7 +327,14 @@ export async function POST(
             sessionVersion: actor.sessionVersion,
           });
 
-          if (extractedForStaging && extractedForStaging.candidates.length > 0 && compactBoqVerification) {
+          if (
+            extractionVerified &&
+            extractedForStaging &&
+            extractedForStaging.blockingErrors.length === 0 &&
+            extractedForStaging.candidates.length > 0 &&
+            compactBoqVerification
+          ) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'uboq_reprocess_' + doc.id}))`;
             const existingCandCount = await tx.uboqExtractionCandidate.count({
               where: { sourceDocumentId: doc.id },
             });

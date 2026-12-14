@@ -66,6 +66,22 @@ const PROJECT_TABS = [
   { id: 'knowledge', label: 'Knowledge Base', group: 'Management' },
 ];
 
+function escapeHtml(value: string | null | undefined): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeSafeDownloadUrl(raw: string): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '';
+  if (/^(\/(?!\/)|https?:\/\/)/i.test(trimmed)) return trimmed;
+  return '';
+}
+
 export const dynamic = 'force-dynamic';
 
 export default async function ProjectDetailsPage({ 
@@ -263,7 +279,7 @@ export default async function ProjectDetailsPage({
 
   let originalFileUrl = '';
   if (project.description && project.description.includes('BOQ File Uploaded: ')) {
-    originalFileUrl = project.description.split('BOQ File Uploaded: ')[1].trim();
+    originalFileUrl = sanitizeSafeDownloadUrl(project.description.split('BOQ File Uploaded: ')[1].trim());
   }
 
   if (hasBOQ) {
@@ -298,9 +314,9 @@ export default async function ProjectDetailsPage({
       const rowStyle = isVariation ? 'color: #3b82f6; font-weight: 500; background-color: rgba(59, 130, 246, 0.05);' : '';
       
       customHtml += `<tr style="${rowStyle}">
-        <td style="${isHeader ? 'font-weight: bold; background-color: rgba(0,0,0,0.05);' : ''}">${item.itemCode || ''}</td>
-        <td style="${isHeader ? 'font-weight: bold; background-color: rgba(0,0,0,0.05);' : ''}">${item.description || ''}</td>
-        <td style="${isHeader ? 'background-color: rgba(0,0,0,0.05);' : ''}">${item.unit || ''}</td>`;
+        <td style="${isHeader ? 'font-weight: bold; background-color: rgba(0,0,0,0.05);' : ''}">${escapeHtml(item.itemCode)}</td>
+        <td style="${isHeader ? 'font-weight: bold; background-color: rgba(0,0,0,0.05);' : ''}">${escapeHtml(item.description)}</td>
+        <td style="${isHeader ? 'background-color: rgba(0,0,0,0.05);' : ''}">${escapeHtml(item.unit)}</td>`;
       
       if (hasVariations) {
         customHtml += `
@@ -362,9 +378,9 @@ export default async function ProjectDetailsPage({
       grandTotal += group.totalCost;
       const displayGroupUnitCost = group.quantity > 0 ? group.totalCost / group.quantity : 0;
       consHtml += `<tr>
-        <td>${group.itemCode || ''}</td>
-        <td>${group.description || ''}</td>
-        <td>${group.unit || ''}</td>
+        <td>${escapeHtml(group.itemCode)}</td>
+        <td>${escapeHtml(group.description)}</td>
+        <td>${escapeHtml(group.unit)}</td>
         <td>${group.quantity?.toLocaleString() || ''}</td>
         <td>${displayGroupUnitCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
         <td>${group.totalCost?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || ''}</td>
