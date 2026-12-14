@@ -257,9 +257,10 @@ export function classifyWorkbookWorksheetRole(
     };
   }
 
+  const normRaw = raw.replace(/_/g, ' ');
   const singleSheet = allSheetNames.length <= 1;
 
-  if (/\bdupa(?:\s*\d+|\b)|\b(detailed\s+unit\s+price|unit\s+price\s+analysis|unit\s+rate\s+analysis)\b/i.test(raw)) {
+  if (/\bdupa(?:\s*\d+|\b)|\b(detailed\s+unit\s+price|unit\s+price\s+analysis|unit\s+rate\s+analysis)\b/i.test(normRaw)) {
     return {
       sheetName: raw,
       role: 'DUPA_COST_ANALYSIS',
@@ -268,7 +269,7 @@ export function classifyWorkbookWorksheetRole(
       reason: 'Detailed unit price / cost analysis sheet (supporting derivation, excluded from BOQ grand total)',
     };
   }
-  if (/\b(program\s+of\s+works|\bpow\b)\b/i.test(raw) && !/\b(bill\s+of\s+quantities|\bboq\b)\b/i.test(raw)) {
+  if (/\b(program\s+of\s+works|\bpow\b)\b/i.test(normRaw) && !/\b(bill\s+of\s+quantities|\bboq\b)\b/i.test(normRaw)) {
     return {
       sheetName: raw,
       role: 'PROGRAM_OF_WORKS',
@@ -277,7 +278,7 @@ export function classifyWorkbookWorksheetRole(
       reason: 'Program of Works / ABC summary sheet (derived summary, excluded from BOQ pay-item summation)',
     };
   }
-  if (/\b(cash\s*flow|financial\s+projection|quarterly\s+cash)\b/i.test(raw)) {
+  if (/\b(cash\s*flow|financial\s+projection|quarterly\s+cash)\b/i.test(normRaw)) {
     return {
       sheetName: raw,
       role: 'CASH_FLOW',
@@ -286,7 +287,20 @@ export function classifyWorkbookWorksheetRole(
       reason: 'Cash flow / financial projection sheet (excluded from BOQ grand total)',
     };
   }
-  if (/\b(pert|cpm|gantt|s-?curve|manpower|equipment\s+sched|schedule|sched\b|timeline|bar\s+chart)\b/i.test(raw)) {
+  if (
+    /\b(bill\s+of\s+quantities|\bboq\b|awarded\s+boq|pay\s+items|contract\s+boq|schedule\s+of\s+(?:prices|values|rates)|(?:price|pricing|bid)\s+schedule)\b/i.test(
+      normRaw
+    )
+  ) {
+    return {
+      sheetName: raw,
+      role: 'PRIMARY_BOQ',
+      visibility,
+      includedInBoqTotal: true,
+      reason: 'Primary Consolidated Bill of Quantities / Schedule of Prices worksheet',
+    };
+  }
+  if (/\b(pert|cpm|gantt|s-?curve|manpower|equipment\s+sched|schedule|sched\b|timeline|bar\s+chart)\b/i.test(normRaw)) {
     return {
       sheetName: raw,
       role: 'SCHEDULE',
@@ -295,19 +309,14 @@ export function classifyWorkbookWorksheetRole(
       reason: 'Project schedule / S-curve / manpower plan sheet (excluded from BOQ grand total)',
     };
   }
-  if (/\b(bill\s+of\s+quantities|\bboq\b|awarded\s+boq|pay\s+items|contract\s+boq)\b/i.test(raw)) {
-    return {
-      sheetName: raw,
-      role: 'PRIMARY_BOQ',
-      visibility,
-      includedInBoqTotal: true,
-      reason: 'Primary Consolidated Bill of Quantities worksheet',
-    };
-  }
 
   const workbookHasExplicitBoq =
     !singleSheet &&
-    allSheetNames.some((n) => /\b(bill\s+of\s+quantities|\bboq\b|awarded\s+boq|pay\s+items)\b/i.test(String(n)));
+    allSheetNames.some((n) =>
+      /\b(bill\s+of\s+quantities|\bboq\b|awarded\s+boq|pay\s+items|schedule\s+of\s+(?:prices|values|rates)|(?:price|pricing|bid)\s+schedule)\b/i.test(
+        String(n).replace(/_/g, ' ')
+      )
+    );
 
   if (/\b(detailed\s+estimates?|detail(?:ed)?\s+boq|itemized\s+(?:boq|estimate))\b/i.test(raw)) {
     if (workbookHasExplicitBoq) {
@@ -1485,67 +1494,121 @@ function detectWorksheetBoqColumns(
     for (const c of r.cells) {
       colText.set(c.colNumber, String(c.text ?? '').trim());
     }
+    const scoreColumns = (colsMap: Map<number, string>) => {
+      let itemCodeCol: number | null = null;
+      let descriptionCol: number | null = null;
+      let unitCol: number | null = null;
+      let qtyCol: number | null = null;
+      let unitPriceCol: number | null = null;
+      let directCostCol: number | null = null;
+      let indirectCostCol: number | null = null;
+      let totalAmountCol: number | null = null;
+      let score = 0;
+
+      for (const [colNum, rawLabel] of colsMap.entries()) {
+        const label = rawLabel.replace(/\s+/g, ' ').trim();
+        if (!label) continue;
+        const isPerUnitCol = /\/\s*unit\b|\bper\s+unit\b/i.test(label);
+
+        if (
+          itemCodeCol === null &&
+          /^(items?(\s*(no\.?|code|#))?|pay\s+item(\s*no\.?)?|wbs\s*(code|no\.?|id|item)|ref\s*code|line\s*(id|no\.?)|code|boq\s+(line|code|no\.?))$/i.test(
+            label
+          )
+        ) {
+          itemCodeCol = colNum;
+          score += 2;
+        } else if (
+          descriptionCol === null &&
+          /\b(description|scope\s+of\s+work|scope\s+particulars|particulars|work\s+item|bill\s+item)\b/i.test(label)
+        ) {
+          descriptionCol = colNum;
+          score += 3;
+        } else if (unitCol === null && /^(unit|uom|u\/m|meas\.?|unit\s*(of\s*)?measure)$/i.test(label)) {
+          unitCol = colNum;
+          score += 2;
+        } else if (
+          qtyCol === null &&
+          /\b(boq\s*(?:qty|quantity|vol\.?)|qty\.?|quantity|quantities|(?:contract|awarded|approved|est\.?)?\s*vol(?:ume)?\.?|contract\s+qty|awarded\s+qty)\b/i.test(
+            label
+          )
+        ) {
+          qtyCol = colNum;
+          score += 3;
+        } else if (
+          unitPriceCol === null &&
+          (/\b(total\s+unit\s+(?:bid\s+)?(?:cost|price|rate)|unit\s*(?:bid\s*)?(?:cost|price|rate))\b/i.test(label) ||
+            /^(?:rate|price|cost)\s*\/\s*unit$/i.test(label) ||
+            /^(?:rate|price)\s+per\s+unit$/i.test(label)) &&
+          !/\b(direct|indirect|ocm|profit|vat|labor|equipment|material)\b/i.test(label)
+        ) {
+          unitPriceCol = colNum;
+          score += 3;
+        } else if (directCostCol === null && !isPerUnitCol && /\b(estimated\s+direct\s+cost|direct\s+cost)\b/i.test(label)) {
+          directCostCol = colNum;
+          score += 2;
+        } else if (indirectCostCol === null && !isPerUnitCol && /\b(total\s+indirect\s+cost|indirect\s+cost)\b/i.test(label)) {
+          indirectCostCol = colNum;
+          score += 1;
+        } else if (
+          /\b(total\s*(?:bid\s*)?(?:cost|amount|price|value)|line\s+(?:amount|total|value)|contract\s+(?:amount|price|value)|extended\s+(?:amount|amt|price|value)|bid\s+total|amount)\b/i.test(
+            label
+          ) &&
+          !/\b(unit|indirect|direct|mark-?up|vat|labor|equipment|material|ocm|profit)\b/i.test(label)
+        ) {
+          totalAmountCol = colNum;
+          score += 3;
+        }
+      }
+
+      return {
+        itemCodeCol,
+        descriptionCol,
+        unitCol,
+        qtyCol,
+        unitPriceCol,
+        directCostCol,
+        indirectCostCol,
+        totalAmountCol,
+        score,
+      };
+    };
+
+    const singleResult = scoreColumns(colText);
+    let chosenResult = singleResult;
     let usedNextRow = false;
+
     if (nextRow) {
       const nextCells = nextRow.cells;
-      const looksLikeSubHeader = nextCells.length > 0 && nextCells.every((c) => parseNumericStrictOrNull(c.text) === null);
+      const looksLikeSubHeader =
+        nextCells.length > 0 &&
+        nextCells.every((c) => parseNumericStrictOrNull(c.text) === null) &&
+        !nextCells.some((c) => /^\(\d+\)$/.test(String(c.text ?? '').trim()));
       if (looksLikeSubHeader) {
-        usedNextRow = true;
+        const mergedColText = new Map<number, string>(colText);
         for (const c of nextCells) {
-          const prev = colText.get(c.colNumber) ?? '';
-          colText.set(c.colNumber, `${prev} ${String(c.text ?? '').trim()}`.trim());
+          const prev = mergedColText.get(c.colNumber) ?? '';
+          mergedColText.set(c.colNumber, `${prev} ${String(c.text ?? '').trim()}`.trim());
+        }
+        const mergedResult = scoreColumns(mergedColText);
+        if (mergedResult.score > singleResult.score) {
+          chosenResult = mergedResult;
+          usedNextRow = true;
         }
       }
     }
 
-    let itemCodeCol: number | null = null;
-    let descriptionCol: number | null = null;
-    let unitCol: number | null = null;
-    let qtyCol: number | null = null;
-    let unitPriceCol: number | null = null;
-    let directCostCol: number | null = null;
-    let indirectCostCol: number | null = null;
-    let totalAmountCol: number | null = null;
-    let score = 0;
-
-    for (const [colNum, rawLabel] of colText.entries()) {
-      const label = rawLabel.replace(/\s+/g, ' ').trim();
-      if (!label) continue;
-      const isPerUnitCol = /\/\s*unit\b|\bper\s+unit\b/i.test(label);
-
-      if (itemCodeCol === null && /^(items?(\s*(no\.?|code|#))?|pay\s+item(\s*no\.?)?|code|boq\s+line)$/i.test(label)) {
-        itemCodeCol = colNum;
-        score += 2;
-      } else if (descriptionCol === null && /\b(description|scope\s+of\s+work|particulars|work\s+item)\b/i.test(label)) {
-        descriptionCol = colNum;
-        score += 3;
-      } else if (unitCol === null && /^(unit|uom|u\/m)$/i.test(label)) {
-        unitCol = colNum;
-        score += 2;
-      } else if (qtyCol === null && /\b(boq\s*(?:qty|quantity)|qty\.?|quantity|quantities|volume|contract\s+qty|awarded\s+qty)\b/i.test(label)) {
-        qtyCol = colNum;
-        score += 3;
-      } else if (
-        unitPriceCol === null &&
-        /\b(total\s+unit\s+(?:bid\s+)?(?:cost|price|rate)|unit\s*(?:bid\s*)?(?:cost|price|rate))\b/i.test(label) &&
-        !/\b(direct|indirect|ocm|profit|vat|labor|equipment|material)\b/i.test(label)
-      ) {
-        unitPriceCol = colNum;
-        score += 3;
-      } else if (directCostCol === null && !isPerUnitCol && /\b(estimated\s+direct\s+cost|direct\s+cost)\b/i.test(label)) {
-        directCostCol = colNum;
-        score += 2;
-      } else if (indirectCostCol === null && !isPerUnitCol && /\b(total\s+indirect\s+cost|indirect\s+cost)\b/i.test(label)) {
-        indirectCostCol = colNum;
-        score += 1;
-      } else if (
-        /\b(total\s*(?:bid\s*)?(?:cost|amount|price)|line\s+amount|contract\s+amount|extended\s+amount|amount)\b/i.test(label) &&
-        !/\b(unit|indirect|direct|mark-?up|vat|labor|equipment|material|ocm|profit)\b/i.test(label)
-      ) {
-        totalAmountCol = colNum;
-        score += 3;
-      }
-    }
+    const {
+      itemCodeCol,
+      descriptionCol,
+      unitCol,
+      qtyCol,
+      unitPriceCol,
+      directCostCol,
+      indirectCostCol,
+      totalAmountCol,
+      score,
+    } = chosenResult;
 
     if (descriptionCol !== null && (qtyCol !== null || unitPriceCol !== null || totalAmountCol !== null) && score > bestScore) {
       bestScore = score;

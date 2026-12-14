@@ -16,6 +16,7 @@ import BOQActions from './BOQActions';
 import AwardedBOQViewer from './AwardedBOQViewer';
 import AwardedBoqReconciliationPanel from './AwardedBoqReconciliationPanel';
 import ContractReconciliationBanner from './ContractReconciliationBanner';
+import ContractValueBoqWorkspace, { type WorkspaceSourceDocumentItem } from './ContractValueBoqWorkspace';
 import ReadOnlyAwardedBoqTable from './uboq/ReadOnlyAwardedBoqTable';
 import {
   buildProjectContractExtractionSummary,
@@ -87,8 +88,8 @@ export default async function ProjectDetailsPage({
   const accessContext = resolveEffectiveHeaderAccessContext(actor.role, rawSimulatedRole);
   const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: id };
 
-  const [project, currentUser, canPopulateWorkspaceBoq, projectSourceDocs, reprocessOverlays] = await withUboqRlsContext(rlsCtx, async () => {
-    const [proj, user, canPop, allDocs] = await Promise.all([
+  const [project, currentUser, canPopulateWorkspaceBoq, canReprocessDocs, projectSourceDocs, reprocessOverlays] = await withUboqRlsContext(rlsCtx, async () => {
+    const [proj, user, canPop, canReproc, allDocs] = await Promise.all([
       prisma.project.findUnique({
         where: { id },
         include: {
@@ -127,6 +128,14 @@ export default async function ProjectDetailsPage({
       })
         .then(() => true)
         .catch(() => false),
+      assertUboqStageAuthorization(prisma, {
+        userId: actor.userId,
+        projectId: id,
+        capability: 'UBOQ_INTAKE_STAGE',
+        simulatedRole: accessContext.activePreviewRoleCode,
+      })
+        .then(() => true)
+        .catch(() => false),
       prisma.uboqSourceDocument
         .findMany({
           where: { projectId: id },
@@ -150,7 +159,7 @@ export default async function ProjectDetailsPage({
       id,
       allDocs.map((d) => d.id)
     ).catch(() => ({} as Record<string, Record<string, unknown>>));
-    return [proj, user, canPop, allDocs, overlays] as const;
+    return [proj, user, canPop, canReproc, allDocs, overlays] as const;
   });
 
   const storedBenchmarkDocs = projectSourceDocs.filter((d) =>
@@ -516,98 +525,119 @@ export default async function ProjectDetailsPage({
         />
       )}
 
-      {tab === 'awarded-boq' && (
-        <>
-          <ContractReconciliationBanner projectClient={project.client} projectContractor={project.contractor}
-            recordedAmount={project.contractAmount} start={project.startDate?.toISOString().slice(0,10)}
-            finish={project.originalCompletionDate?.toISOString().slice(0,10)} duration={project.originalContractDuration}
-            reconciliation={contractReconciliation}
-            needsConfirmationDocs={needsConfirmationDocs}
-          />
-          <AwardedBoqReconciliationPanel
-            projectId={project.id}
-            sourceDocument={
-              latestBoqDoc
-                ? {
-                    id: latestBoqDoc.id,
-                    fileName: latestBoqDoc.fileName,
-                    byteSize: latestBoqDoc.byteSize,
-                    sha256Hash: latestBoqDoc.sha256Hash,
-                    createdAt: latestBoqDoc.createdAt.toISOString(),
-                  }
-                : null
-            }
-            verification={boqVerification}
-            hasWorkspaceBoq={hasBOQ}
-            isBoqLocked={project.boqLocked}
-            canPopulateWorkspaceBoq={canPopulateWorkspaceBoq}
-            isSimulatingRole={accessContext.isSimulating}
-          />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
-            <div>
-              <h2 style={{ color: 'var(--text-primary)', margin: 0 }}>Contract BOQ (Awarded)</h2>
-              <div style={{ display: 'flex', gap: '20px', marginTop: '8px' }}>
-                <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '1rem' }}>
-                  Original Contract: {project.contractAmount ? '₱ ' + project.contractAmount.toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2}) : 'Awaiting confirmation'}
-                </p>
-                {project.variationOrders && project.variationOrders.length > 0 && (
-                  <p style={{ margin: 0, color: 'var(--accent-color)', fontWeight: 'bold', fontSize: '1.1rem' }}>
-                    Revised Contract: ₱ {revisedContractAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
-              {project.description && project.description.includes('BOQ File Uploaded: ') && (
-                <a 
-                  href={project.description.split('BOQ File Uploaded: ')[1]} 
-                  target="_blank" 
-                  rel="noopener noreferrer" 
-                  style={{ 
-                    padding: '8px 16px', 
-                    borderRadius: '8px', 
-                    background: 'rgba(0, 240, 255, 0.1)', 
-                    color: 'var(--accent-color)', 
-                    textDecoration: 'none', 
-                    fontWeight: 'bold',
-                    fontSize: '0.9rem', 
-                    border: '1px solid rgba(0, 240, 255, 0.3)',
-                    transition: 'all 0.2s'
-                  }}
-                >
-                  ⬇️ Download Original BOQ
-                </a>
-              )}
-              {!isPurchasingOfficer && (
-                <BOQActions projectId={project.id} isLocked={project.boqLocked} hasBOQ={hasBOQ} />
-              )}
-            </div>
-          </div>
-          {hasBOQ ? (
-            <AwardedBOQViewer 
-              projectId={project.id}
-              htmlTable={htmlTable} 
-              consolidatedHtmlTable={consolidatedHtmlTable} 
-              originalFileUrl={originalFileUrl}
-              projectName={project.name}
+      {tab === 'awarded-boq' && (() => {
+        const workspaceSourceDocs: WorkspaceSourceDocumentItem[] = projectSourceDocs.map((d) => {
+          const merged = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+          const verifObj =
+            merged.awardedBoqVerification && typeof merged.awardedBoqVerification === 'object'
+              ? (merged.awardedBoqVerification as {
+                  counts?: { payItems?: number };
+                  worksheetRoles?: unknown[];
+                })
+              : null;
+          return {
+            id: d.id,
+            fileName: d.fileName,
+            documentRole: d.documentRole,
+            effectiveRole:
+              typeof merged.effectiveDocumentRole === 'string' ? merged.effectiveDocumentRole : d.documentRole,
+            mimeType: d.mimeType,
+            byteSize: d.byteSize,
+            sha256Hash: d.sha256Hash,
+            createdAt: d.createdAt.toISOString(),
+            processingStatus:
+              typeof merged.processingStatus === 'string'
+                ? merged.processingStatus
+                : verifObj
+                  ? 'EXTRACTED'
+                  : 'STORED',
+            worksheetCount: Array.isArray(verifObj?.worksheetRoles) ? verifObj.worksheetRoles.length : null,
+            pricedItemCount:
+              typeof verifObj?.counts?.payItems === 'number' ? verifObj.counts.payItems : null,
+          };
+        });
+
+        const reconciliationSlot = (
+          <>
+            <ContractReconciliationBanner
+              projectClient={project.client}
+              projectContractor={project.contractor}
+              recordedAmount={project.contractAmount}
+              start={project.startDate?.toISOString().slice(0, 10)}
+              finish={project.originalCompletionDate?.toISOString().slice(0, 10)}
+              duration={project.originalContractDuration}
+              reconciliation={contractReconciliation}
+              needsConfirmationDocs={needsConfirmationDocs}
             />
-          ) : latestBoqDoc && boqVerification && boqVerification.classifiedRows.length > 0 ? (
+            <AwardedBoqReconciliationPanel
+              projectId={project.id}
+              sourceDocument={
+                latestBoqDoc
+                  ? {
+                      id: latestBoqDoc.id,
+                      fileName: latestBoqDoc.fileName,
+                      byteSize: latestBoqDoc.byteSize,
+                      sha256Hash: latestBoqDoc.sha256Hash,
+                      createdAt: latestBoqDoc.createdAt.toISOString(),
+                    }
+                  : null
+              }
+              verification={boqVerification}
+              hasWorkspaceBoq={hasBOQ}
+              isBoqLocked={project.boqLocked}
+              canPopulateWorkspaceBoq={canPopulateWorkspaceBoq}
+              canReprocess={canReprocessDocs && !accessContext.isSimulating}
+              isSimulatingRole={accessContext.isSimulating}
+            />
+          </>
+        );
+
+        const draftBoqSlot =
+          latestBoqDoc && boqVerification && boqVerification.classifiedRows.length > 0 ? (
             <ReadOnlyAwardedBoqTable
               sourceFileName={latestBoqDoc.fileName}
               sourceSha256Hash={latestBoqDoc.sha256Hash}
               verification={boqVerification}
             />
-          ) : (
-            <AwardedBOQViewer 
-              projectId={project.id}
-              htmlTable={htmlTable} 
-              consolidatedHtmlTable={consolidatedHtmlTable} 
-              originalFileUrl={originalFileUrl}
-              projectName={project.name}
-            />
-          )}
-        </>
-      )}
+          ) : null;
+
+        const approvedBoqSlot = (
+          <AwardedBOQViewer
+            projectId={project.id}
+            htmlTable={htmlTable}
+            consolidatedHtmlTable={consolidatedHtmlTable}
+            originalFileUrl={originalFileUrl}
+            projectName={project.name}
+          />
+        );
+
+        return (
+          <ContractValueBoqWorkspace
+            projectId={project.id}
+            projectName={project.name}
+            contractAmount={project.contractAmount || null}
+            revisedContractAmount={revisedContractAmount}
+            hasApprovedVariations={Boolean(project.variationOrders && project.variationOrders.length > 0)}
+            hasWorkspaceBoq={hasBOQ}
+            workspaceBoqItemCount={project.awardedBoqItems.length}
+            isBoqLocked={project.boqLocked}
+            canReprocess={canReprocessDocs && !accessContext.isSimulating}
+            latestBoqDocId={latestBoqDoc?.id ?? workspaceSourceDocs[0]?.id ?? null}
+            latestBoqFileName={latestBoqDoc?.fileName ?? workspaceSourceDocs[0]?.fileName ?? null}
+            sourceDocuments={workspaceSourceDocs}
+            verification={boqVerification}
+            reconciliationSlot={reconciliationSlot}
+            draftBoqSlot={draftBoqSlot}
+            approvedBoqSlot={approvedBoqSlot}
+            boqActionsSlot={
+              !isPurchasingOfficer ? (
+                <BOQActions projectId={project.id} isLocked={project.boqLocked} hasBOQ={hasBOQ} />
+              ) : null
+            }
+            originalFileUrl={originalFileUrl || undefined}
+          />
+        );
+      })()}
 
       {tab === 'benchmark' && (
         <ProcurementBenchmarkTab

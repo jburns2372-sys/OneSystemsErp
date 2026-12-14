@@ -61,57 +61,55 @@ export default function AwardedBOQViewer({ projectId, htmlTable, consolidatedHtm
           }
           .normal-wrapper {
             position: relative;
-            background-color: #fff;
+            background-color: rgba(15, 23, 42, 0.82);
+            border: 1px solid rgba(148, 163, 184, 0.22);
             padding: 15px;
-            border-radius: 8px;
+            border-radius: 10px;
           }
           .table-scroll-container {
             overflow: auto;
             flex-grow: 1;
-            max-height: ${isFullscreen ? 'calc(100vh - 80px)' : '600px'};
-            border: 1px solid #ccc;
+            max-height: ${isFullscreen ? 'calc(100vh - 80px)' : '620px'};
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            border-radius: 8px;
           }
           .excel-table-wrapper table { 
             border-collapse: separate; 
             border-spacing: 0;
             width: 100%; 
-            color: #000; 
-            font-size: 0.85rem; 
-            background: #fff;
+            color: #e2e8f0; 
+            font-size: 0.84rem; 
+            background: #0f172a;
             table-layout: auto;
           }
+          .excel-table-wrapper thead th {
+            position: sticky;
+            top: 0;
+            background: #020617 !important;
+            color: #7dd3fc !important;
+            font-weight: 700;
+            z-index: 3;
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            padding: 8px 10px;
+            text-align: left;
+          }
           .excel-table-wrapper td, .excel-table-wrapper th { 
-            border: 1px solid #ccc; 
-            padding: 6px 10px; 
+            border: 1px solid rgba(148, 163, 184, 0.16); 
+            padding: 7px 10px; 
             white-space: normal;
             word-wrap: break-word;
             vertical-align: top;
           }
-          
-          /* Freeze the first few rows (assuming headers are around row 4) */
-          .excel-table-wrapper tr:nth-child(-n+4) td {
-            position: sticky;
-            top: 0;
-            background: #e0e0e0;
-            font-weight: bold;
-            z-index: 2;
-            box-shadow: 0 2px 2px rgba(0,0,0,0.1);
+          .excel-table-wrapper tbody tr:hover td {
+            background: rgba(56, 189, 248, 0.08);
           }
-          
-          /* Freeze the first column */
           .excel-table-wrapper tr td:first-child {
             position: sticky;
             left: 0;
-            background: #f8f9fa;
-            font-weight: bold;
+            background: #0b1220;
+            font-weight: 600;
             z-index: 1;
-            box-shadow: 2px 0 2px rgba(0,0,0,0.1);
-          }
-
-          /* Corner cell (both top and left sticky) */
-          .excel-table-wrapper tr:nth-child(-n+4) td:first-child {
-            z-index: 3;
-            background: #d0d0d0;
+            box-shadow: 2px 0 4px rgba(0,0,0,0.28);
           }
         `}} />
         {htmlTable ? (
@@ -120,10 +118,20 @@ export default function AwardedBOQViewer({ projectId, htmlTable, consolidatedHtm
             dangerouslySetInnerHTML={{ __html: isConsolidatedView && consolidatedHtmlTable ? consolidatedHtmlTable : htmlTable }} 
           />
         ) : (
-          <div style={{ padding: '40px', textAlign: 'center', backgroundColor: '#f9fafb', borderRadius: '8px' }}>
-            <h3 style={{ color: '#ef4444', marginBottom: '15px' }}>⚠️ BOQ Data Not Extracted</h3>
-            <p style={{ color: '#4b5563', marginBottom: '20px' }}>
-              The system could not automatically parse the BOQ line items because the Excel format didn't match the expected structure.
+          <div
+            style={{
+              padding: '28px 20px',
+              textAlign: 'center',
+              backgroundColor: 'rgba(2, 6, 23, 0.65)',
+              borderRadius: '8px',
+              color: '#cbd5e1',
+            }}
+          >
+            <h3 style={{ color: '#fde68a', margin: '0 0 8px', fontSize: '1rem' }}>
+              No Published Workspace BOQ Rows Yet
+            </h3>
+            <p style={{ color: '#94a3b8', margin: 0, fontSize: '0.84rem' }}>
+              Review the extracted Draft Working BOQ or reprocess an existing uploaded document from Source Documents, then reconcile the official contract amount to publish.
             </p>
           </div>
         )}

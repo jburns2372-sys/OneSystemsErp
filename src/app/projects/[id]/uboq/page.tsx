@@ -57,10 +57,14 @@ function extractSnapshotTotals(stagedConsolidationJson: unknown): {
 
 export default async function ProjectUboqWorkbenchPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ mapping?: string }>;
 }) {
   const { id: projectId } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const openMappingRecovery = resolvedSearchParams.mapping === '1' || resolvedSearchParams.mapping === 'true';
 
   const actor = await verifyOperationalSession();
   if (!actor) {
@@ -526,6 +530,47 @@ export default async function ProjectUboqWorkbenchPage({
           verification={boqVerification}
         />
       )}
+
+      {/* Exception-Only Column Mapping Recovery for Unfamiliar or Incomplete Awarded BOQ Layouts */}
+      {!isDraftEstimateOrVariationReview &&
+        canReview &&
+        !accessContext.isSimulating &&
+        visualSourceDocuments.length > 0 &&
+        (openMappingRecovery ||
+          boqVerification?.outcomeCategory === 'UNABLE_TO_VERIFY' ||
+          boqVerification?.outcomeCategory === 'CALCULATION_FORMULA_DISCREPANCY') && (
+          <details
+            open={
+              openMappingRecovery ||
+              boqVerification?.outcomeCategory === 'UNABLE_TO_VERIFY' ||
+              boqVerification?.outcomeCategory === 'CALCULATION_FORMULA_DISCREPANCY'
+            }
+            data-testid="awarded-boq-exception-mapping-recovery"
+            style={{
+              marginTop: '18px',
+              marginBottom: '22px',
+              padding: '16px 18px',
+              borderRadius: '12px',
+              background: 'rgba(15, 23, 42, 0.78)',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
+            }}
+          >
+            <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.95rem', color: '#fde68a' }}>
+              Exception-Only Column Mapping &amp; Extraction Recovery (Original Source File Preserved Immutable)
+            </summary>
+            <p style={{ margin: '8px 0 14px', fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+              Shown strictly because this workbook requires column-mapping recovery or discrepancy resolution. Ordinary verified Awarded BOQs never require per-item approval.
+            </p>
+            <VisualMappingReviewClient
+              projectId={project.id}
+              sectorType={(contract?.sectorType as 'GOVERNMENT' | 'CORPORATE' | 'PRIVATE' | undefined) ?? null}
+              taxProfileCode={contract?.taxProfile?.profileCode ?? null}
+              sourceDocuments={visualSourceDocuments}
+              exceptions={visualExceptions}
+              canReview={canReview}
+            />
+          </details>
+        )}
 
       {/* Separate Review Workflow Preserved Strictly for Draft Estimates & Proposed Variations */}
       {isDraftEstimateOrVariationReview && (
