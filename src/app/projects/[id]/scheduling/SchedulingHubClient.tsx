@@ -28,7 +28,7 @@ import ScheduleReviewPanel from './review/ScheduleReviewPanel';
 import {
   SCHEDULING_REPORT_CATALOG,
   type GeneratedSchedulingReport,
-} from '@/lib/scheduling/report-generator';
+} from '@/lib/scheduling/report-catalog';
 import type { LiveActivityProjection, LiveScheduleProjectionResult } from '@/lib/scheduling/live-schedule-engine';
 import type { ProjectSchedulingStudy } from '@/lib/scheduling/document-intelligence-study';
 
