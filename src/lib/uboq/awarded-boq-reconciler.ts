@@ -2540,8 +2540,21 @@ export function reconcileImportedAwardedBoqCandidates(
       continue;
     }
     const mf = c.mappedFields ?? {};
-    const itemCode = String(mf.item_code ?? '').trim() || null;
-    const desc = String(mf.work_description ?? mf.description ?? '').trim();
+    const rawItemCode = String(mf.item_code ?? '').trim() || null;
+    const rawDesc = String(mf.work_description ?? mf.description ?? '').trim();
+    let itemCode = rawItemCode;
+    let desc = rawDesc;
+    // Handle single-column heading / price-component rows where descriptive text sits in the Item column (e.g. "1.0 General Requirements", "Mobilization / Demobilization...")
+    if (!desc && itemCode && /\s/.test(itemCode)) {
+      const splitHeading = /^([A-Za-z0-9][A-Za-z0-9._-]{0,12})\s+(.{3,})$/.exec(itemCode);
+      if (splitHeading && /\d/.test(splitHeading[1])) {
+        itemCode = splitHeading[1];
+        desc = splitHeading[2].trim();
+      } else {
+        desc = itemCode;
+        itemCode = null;
+      }
+    }
     const unit = String(mf.unit ?? mf.uom ?? '').trim() || null;
     const qty = parseNumericStrictOrNull(mf.approved_qty ?? mf.quantity);
     const unitPrice = parseNumericStrictOrNull(mf.contract_unit_rate ?? mf.unit_price);
@@ -2628,7 +2641,7 @@ export function reconcileImportedAwardedBoqCandidates(
     } else if (classification === 'PRICE_COMPONENT') {
       if (lineAmount !== null) {
         sumTotal = roundCurrency(sumTotal + lineAmount, roundingDecimals);
-        priceComponents.push({ label: desc, worksheet, cellRef, amount: lineAmount, formulaText: c.rawFormulaText });
+        priceComponents.push({ label: desc || itemCode || cellRef, worksheet, cellRef, amount: lineAmount, formulaText: c.rawFormulaText });
       }
     } else if (classification === 'PAY_ITEM') {
       payItems++;

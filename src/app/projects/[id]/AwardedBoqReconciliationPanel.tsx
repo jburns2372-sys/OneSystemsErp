@@ -608,12 +608,14 @@ export default function AwardedBoqReconciliationPanel({
                           style={{
                             display: 'inline-block',
                             padding: '2px 8px',
-                            borderRadius: '999px',
+                            borderRadius: '10px',
                             background: badge.bg,
                             color: badge.color,
                             border: badge.border,
                             fontSize: '0.71rem',
                             fontWeight: 600,
+                            lineHeight: 1.3,
+                            whiteSpace: 'normal',
                           }}
                         >
                           {badge.label}
