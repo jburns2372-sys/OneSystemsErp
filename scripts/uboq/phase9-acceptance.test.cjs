@@ -1091,12 +1091,20 @@ test('PR32 Req 1B: createProjectProfile acquires advisory lock and rechecks insi
     },
   };
 
+  const timelineMod = load('src/lib/projects/timeline.ts', {});
+  const managerMod = load('src/lib/projects/manager-eligibility.ts', {});
+  const headerCtxMod = { resolveEffectiveHeaderAccessContext: (role, sim) => ({ isSimulating: Boolean(sim && sim !== role), activePreviewRoleCode: sim || null }) };
   const action = load('src/app/actions/project-intake.ts', {
     '@/lib/prisma': { prisma: db },
     '@/lib/dal/auth': { verifyOperationalSession: async () => actor },
+    'next/headers': { cookies: async () => ({ get: () => undefined }) },
+    '@/lib/uboq/ux-helpers': headerCtxMod,
     'node:crypto': crypto,
     '@/lib/uboq/project-ownership': { applyProjectRlsSessionVars: async () => {} },
     '@/lib/uboq/document-ownership-guard': ownershipGuard(),
+    '@/lib/uboq/project-discovery': { listAuthorizedProjects: async () => ({ status: 'OK', projects: [] }) },
+    '@/lib/projects/timeline': timelineMod,
+    '@/lib/projects/manager-eligibility': managerMod,
   }).createProjectProfile;
 
   const makeForm = (name, token) => {
