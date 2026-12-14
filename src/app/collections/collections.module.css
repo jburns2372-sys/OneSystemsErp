@@ -30,6 +30,20 @@
   min-width: 0;
 }
 
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.returnLink {
+  align-self: flex-start;
+  color: var(--accent-color, #00f0ff);
+  font-size: 0.875rem;
+  text-decoration: underline;
+}
+
 .titleRow {
   display: flex;
   align-items: center;
