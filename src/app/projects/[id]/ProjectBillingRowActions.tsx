@@ -6,9 +6,11 @@ import { toast } from 'sonner';
 import { approveProgressBillingAction } from '@/app/actions/progressBillingActions';
 
 export default function ProjectBillingRowActions({
+  projectId,
   billingId,
   status,
 }: {
+  projectId?: string;
   billingId: string;
   status: string;
 }) {
@@ -22,7 +24,7 @@ export default function ProjectBillingRowActions({
   const handleApprove = async () => {
     setBusy(true);
     try {
-      const res = await approveProgressBillingAction(billingId);
+      const res = await approveProgressBillingAction(billingId, projectId);
       if (!res.success) {
         toast.error(res.error || 'Failed to approve billing.');
       } else {

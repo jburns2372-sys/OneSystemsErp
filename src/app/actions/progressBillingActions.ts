@@ -1,5 +1,6 @@
 'use server';
 
+import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
@@ -344,7 +345,7 @@ export async function generateProgressBillingAction(input: GenerateProgressBilli
   }
 }
 
-export async function approveProgressBillingAction(billingId: string) {
+export async function approveProgressBillingAction(billingId: string, projectId?: string) {
   try {
     const actor = await verifyOperationalSession();
     if (!actor) {
@@ -368,28 +369,40 @@ export async function approveProgressBillingAction(billingId: string) {
       return { success: false as const, error: 'Forbidden: Your role cannot approve progress billings.' };
     }
 
-    const header = await prisma.billing.findUnique({
-      where: { id: billingId },
-      select: { id: true, projectId: true },
-    });
-    if (!header) {
+    let resolvedProjectId = String(projectId || '').trim() || null;
+    if (!resolvedProjectId) {
+      try {
+        const cookieStore = await cookies();
+        resolvedProjectId = String(cookieStore.get('activeProjectId')?.value || '').trim() || null;
+      } catch {
+        resolvedProjectId = null;
+      }
+    }
+    if (!resolvedProjectId) {
+      const header = await prisma.billing.findUnique({
+        where: { id: billingId },
+        select: { id: true, projectId: true },
+      });
+      resolvedProjectId = header?.projectId ?? null;
+    }
+    if (!resolvedProjectId) {
       return { success: false as const, error: 'Billing record not found.' };
     }
 
-    const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: header.projectId };
+    const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: resolvedProjectId };
 
     await withUboqRlsContext(rlsCtx, async () => {
       await assertProjectGraphOwnership(prisma, {
         userId: actor.userId,
         userRole: actor.role,
-        projectId: header.projectId,
+        projectId: resolvedProjectId!,
       });
-      await assertNotReadOnlyProjectAssignment(actor, header.projectId);
+      await assertNotReadOnlyProjectAssignment(actor, resolvedProjectId!);
 
       const updated = await prisma.billing.updateMany({
         where: {
           id: billingId,
-          projectId: header.projectId,
+          projectId: resolvedProjectId!,
           status: { in: ['DRAFT', 'SUBMITTED'] },
         },
         data: {
@@ -404,7 +417,7 @@ export async function approveProgressBillingAction(billingId: string) {
 
     revalidatePath('/progress-billings');
     revalidatePath('/collections');
-    revalidatePath(`/projects/${header.projectId}`);
+    revalidatePath(`/projects/${resolvedProjectId}`);
     return { success: true as const, billingId };
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to approve progress billing.';

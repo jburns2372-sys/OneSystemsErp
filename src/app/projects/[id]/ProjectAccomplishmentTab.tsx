@@ -172,6 +172,7 @@ export default async function ProjectAccomplishmentTab({ projectId }: { projectI
                 </td>
                 <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                   <ProjectAccomplishmentRowActions
+                    projectId={projectId}
                     accomplishmentId={acc.id}
                     status={acc.status}
                     allItemsInspected={allItemsInspected}
