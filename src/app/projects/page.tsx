@@ -57,7 +57,13 @@ export default async function ProjectsPage() {
   const projects = discovery.projects;
   const recentOnly = discovery.status === 'DISCOVERY_RPC_UNAVAILABLE' && projects.length > 0;
 
-  const canAssignManager = permissions?.PROJECT_MANAGEMENT?.canUpdate || false;
+  const canAssignManager = Boolean(
+    !permissions?.IS_GUEST_USER &&
+      (permissions?.IS_ADMIN ||
+        permissions?.PROJECT_MANAGEMENT?.canEditDraft ||
+        permissions?.PROJECT_MANAGEMENT?.canApprove ||
+        permissions?.PROJECT_MANAGEMENT?.canUpdate)
+  );
   const eligibleManagers =
     canAssignManager || permissions?.PROJECT_MANAGEMENT?.canCreate
       ? await listEligibleProjectManagers(prisma)
