@@ -197,6 +197,9 @@ export async function POST(
             });
           }
 
+          // Preserve Project.contractAmount as the immutable Original Awarded Contract Amount;
+          // Project Workspace, Progress Billing, Profitability, and Project Collections compute
+          // Revised Contract = Original Contract + Approved VOs without double-counting.
           if (variationOrder.additionalCalendarDaysRequested > 0) {
             const project = await tx.project.findUnique({ where: { id: projectId } });
             if (project && project.endDate) {
@@ -208,24 +211,9 @@ export async function POST(
                 data: {
                   revisedCompletionDate: newEndDate,
                   endDate: newEndDate,
-                  contractAmount: { increment: variationOrder.netVariationAmount },
-                },
-              });
-            } else {
-              await tx.project.update({
-                where: { id: projectId },
-                data: {
-                  contractAmount: { increment: variationOrder.netVariationAmount },
                 },
               });
             }
-          } else {
-            await tx.project.update({
-              where: { id: projectId },
-              data: {
-                contractAmount: { increment: variationOrder.netVariationAmount },
-              },
-            });
           }
 
           return {
