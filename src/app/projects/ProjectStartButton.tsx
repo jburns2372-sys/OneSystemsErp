@@ -460,7 +460,7 @@ export default function ProjectStartButton({
                           setName(e.target.value);
                           setError('');
                         }}
-                        placeholder="e.g., MRT3 Depot Ventilation Upgrade"
+                        placeholder="e.g., Central Facility Mechanical Upgrade"
                         style={inputStyle}
                         autoFocus
                         disabled={submitting}
@@ -502,7 +502,7 @@ export default function ProjectStartButton({
                         maxLength={250}
                         value={client}
                         onChange={(e) => setClient(e.target.value)}
-                        placeholder="e.g., DOTr / Philippine General Hospital"
+                        placeholder="e.g., Public Agency or Corporate Owner"
                         style={inputStyle}
                         disabled={submitting}
                       />

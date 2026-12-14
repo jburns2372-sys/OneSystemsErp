@@ -152,7 +152,7 @@ export async function POST(req: any, context: any) {
   }
   const __rlsParams = await context.params;
   if (!__rlsParams?.id) {
-    return _rls_POST(req, context);
+    return NextResponse.json({ error: 'Missing project ID' }, { status: 400 });
   }
   try {
     return await executeAuthorizedGate9dScheduleMutation(

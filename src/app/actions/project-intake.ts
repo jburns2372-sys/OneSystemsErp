@@ -2,6 +2,8 @@
 
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
+import { cookies } from 'next/headers';
+import { resolveEffectiveHeaderAccessContext } from '@/lib/uboq/ux-helpers';
 import { createHmac, randomUUID } from 'node:crypto';
 import { applyProjectRlsSessionVars } from '@/lib/uboq/project-ownership';
 import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
@@ -207,6 +209,21 @@ export async function checkSimilarAuthorizedProjects(input: {
 export async function createProjectProfile(formData: FormData): Promise<ProjectCreateResult> {
   const actor = await verifyOperationalSession();
   if (!actor) return { error: 'Please sign in again.' };
+
+  // Block mutations while presentation-only Role Simulation is active.
+  try {
+    const cookieStore = await cookies();
+    const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || null;
+    const accessContext = resolveEffectiveHeaderAccessContext(actor.role, rawSimulatedRole);
+    if (accessContext.isSimulating) {
+      return {
+        error: 'Project creation is disabled while Role Simulation is active. Exit Role Preview to create a project.',
+      };
+    }
+  } catch {
+    // Non-request context fallback; real session RBAC still enforced below.
+  }
+
   // Enforce the restored DB permission matrix instead of a new hardcoded role list.
   const mayCreate = await prisma.rolePermission.findFirst({
     where: {

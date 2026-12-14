@@ -50,6 +50,9 @@ export async function getDashboardStats() {
 }
 
 export async function assignProjectManager(projectId: string, managerId: string | null) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(projectId)) {
+    return { success: false, error: 'Invalid project identifier.' };
+  }
   try {
     return await fetchWithAuth(`/api/projects/${projectId}/assign-manager`, {
       method: 'POST',
@@ -81,6 +84,9 @@ export async function updateProjectDates(
   durationDays?: number | null,
   options?: { targetCompletionDateStr?: string | null; mode?: 'INITIAL' | 'REVISION' }
 ) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(projectId)) {
+    return { success: false, error: 'Invalid project identifier.' };
+  }
   try {
     const res = await fetchWithAuth(`/api/projects/${projectId}/dates`, {
       method: 'POST',

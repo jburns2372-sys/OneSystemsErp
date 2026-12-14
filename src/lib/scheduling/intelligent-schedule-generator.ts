@@ -1052,189 +1052,209 @@ export async function generateAndPersistIntelligentMasterSchedule(input: {
       action: 'CREATE',
     },
     async () => {
-      // Preserve ACTIVE_BASELINE and SUPERSEDED_BASELINE — only supersede old AI_GENERATED_DRAFT / FAILED drafts
-      await prisma.projectSchedule.updateMany({
-        where: {
-          projectId: input.projectId,
-          workflowStatus: { in: ['AI_GENERATED_DRAFT', 'INVALID_GENERATED_DRAFT'] },
-        },
-        data: {
-          workflowStatus: 'ARCHIVED_BASELINE',
-          status: 'ARCHIVED',
-        },
-      });
-
-      const createdSchedule = await prisma.projectSchedule.create({
-        data: {
-          projectId: input.projectId,
-          name: scheduleName,
-          status: 'DRAFT',
-          workflowStatus: 'AI_GENERATED_DRAFT',
-          reviewRound: 1,
-          revisionNumber: 1,
-          lockedBOQVersionId: study.lockedBoqVersionId,
-          lockedBOQChecksum: plan.boqChecksum,
-          awardedContractAmount: toMoney(plan.awardedContractAmount),
-          scheduledAmount: toMoney(plan.scheduledAllocatedAmount),
-          differenceAmount: toMoney(plan.reconciliationDifference),
-          projectStartDate: study.startDate,
-          projectCompletionDate: study.effectiveCompletionDate,
-          currentStartDate: plan.planningOriginDate,
-          currentFinishDate: plan.forecastCompletionDate,
-          calendarDays: study.originalContractDurationDays ?? undefined,
-          workingDays: plan.cpmProjectDurationWorkingDays,
-          workDaysConfig: JSON.stringify(plan.workDaysConfig),
-          validationMetrics: JSON.stringify({
-            methodLibraryVersion: plan.methodLibraryVersion,
-            primaryProjectType: study.classification.primaryType,
-            detectedDisciplines: study.classification.detectedDisciplines,
-            isPreliminaryPlanning: plan.isPreliminaryPlanning,
-            totalActivities: plan.activities.length,
-            billablePackages: plan.activities.filter((a) => a.isBillable).length,
-            nonBillableActivities: plan.activities.filter((a) => !a.isBillable).length,
-            criticalPathCount: plan.criticalPathCodes.length,
-            nearCriticalCount: plan.nearCriticalCodes.length,
-            cpmWorkingDays: plan.cpmProjectDurationWorkingDays,
-            sourceDocumentCount: study.sourceDocuments.length,
-            sourceConflicts: study.conflicts,
-            longLeadCount: study.longLeadIndicators.length,
-            planningAssumptions: study.planningAssumptions,
-          }),
-          feasibilityFlags: JSON.stringify({
-            exceedsContractualDeadline: plan.exceedsContractualDeadline,
-            contractualVarianceDays: plan.contractualVarianceDays,
-            isPreliminaryPlanning: plan.isPreliminaryPlanning,
-            hasBlockingFinancialGap: Math.abs(plan.reconciliationDifference) > 1.0 && study.boqItems.length > 0,
-            recoveryOptions: plan.recoveryOptionsIfOverrun,
-          }),
-        },
-      });
-
-      // Persist WBS hierarchy (parent-first order)
-      const wbsIdMap = new Map<string, string>();
-      for (const node of plan.wbsNodes) {
-        const createdWbs = await prisma.scheduleWBS.create({
-          data: {
-            scheduleId: createdSchedule.id,
-            parentId: node.parentTempId ? wbsIdMap.get(node.parentTempId) ?? null : null,
-            code: node.code,
-            name: node.name,
-            level: node.level,
-            orderIndex: node.orderIndex,
-          },
-        });
-        wbsIdMap.set(node.tempId, createdWbs.id);
-      }
-
-      // Persist Activities & BOQ Allocations
-      const actIdMap = new Map<string, string>();
-      for (const act of plan.activities) {
-        const createdAct = await prisma.scheduleActivity.create({
-          data: {
-            scheduleId: createdSchedule.id,
-            wbsId: wbsIdMap.get(act.wbsTempId) ?? null,
-            activityCode: act.activityCode,
-            name: act.name,
-            discipline: act.discipline,
-            activityType: act.activityType,
-            plannedStartDate: act.plannedStartDate,
-            plannedFinishDate: act.plannedFinishDate,
-            plannedDuration: act.durationDays,
-            plannedWeight: act.plannedWeight,
-            actualProgressPercent: 0, // Strictly 0 until derived from verified ERP accomplishments
-            status: 'NOT_STARTED',
-            priority: act.isCritical ? 'CRITICAL' : act.isNearCritical ? 'HIGH' : 'MEDIUM',
-            criticalPath: act.isCritical,
-            totalFloat: act.totalFloat,
-            freeFloat: act.freeFloat,
-            systemOrArea: act.workFront,
-            allocatedAmount: toMoney(act.allocatedAmount),
-            durationMethod: act.durationBasis,
-            aiRationale: act.assumptionNote,
-            crewCountAssumption: act.crewCount,
-            workFrontAssumption: 1,
-          },
-        });
-        actIdMap.set(act.tempId, createdAct.id);
-
-        for (const alloc of act.boqAllocations) {
-          if (!alloc.awardedBoqItemId) continue;
-          await prisma.scheduleBOQAllocation.create({
-            data: {
-              scheduleId: createdSchedule.id,
+      return prisma.$transaction(
+        async (tx) => {
+          // Preserve ACTIVE_BASELINE and SUPERSEDED_BASELINE — only archive old AI_GENERATED_DRAFT / FAILED drafts atomically
+          await tx.projectSchedule.updateMany({
+            where: {
               projectId: input.projectId,
-              activityId: createdAct.id,
-              awardedBoqItemId: alloc.awardedBoqItemId,
-              mappedQuantity: alloc.quantity,
-              mappedWeight:
-                plan.scheduledAllocatedAmount > 0
-                  ? Number(((alloc.allocatedAmount / plan.scheduledAllocatedAmount) * 100).toFixed(4))
-                  : 0,
-              awardedQuantity: alloc.quantity,
-              allocatedQuantity: alloc.quantity,
-              awardedAmount: toMoney(alloc.allocatedAmount),
-              allocatedAmount: toMoney(alloc.allocatedAmount),
-              allocatedPercentage:
-                plan.scheduledAllocatedAmount > 0
-                  ? Number(((alloc.allocatedAmount / plan.scheduledAllocatedAmount) * 100).toFixed(4))
-                  : 0,
-              allocationMode: 'WORK_PACKAGE_GROUPED',
+              workflowStatus: { in: ['AI_GENERATED_DRAFT', 'INVALID_GENERATED_DRAFT'] },
+            },
+            data: {
+              workflowStatus: 'ARCHIVED_BASELINE',
+              status: 'ARCHIVED',
             },
           });
-        }
-      }
 
-      // Persist Dependencies
-      for (const dep of plan.dependencies) {
-        const predId = actIdMap.get(dep.predecessorTempId);
-        const succId = actIdMap.get(dep.successorTempId);
-        if (!predId || !succId) continue;
-        await prisma.scheduleDependency.create({
-          data: {
-            scheduleId: createdSchedule.id,
-            predecessorId: predId,
-            successorId: succId,
-            type: dep.type,
-            lagDays: dep.lagDays,
-            remarks: dep.remarks,
-          },
-        });
-      }
+          const createdSchedule = await tx.projectSchedule.create({
+            data: {
+              projectId: input.projectId,
+              name: scheduleName,
+              status: 'DRAFT',
+              workflowStatus: 'AI_GENERATED_DRAFT',
+              reviewRound: 1,
+              revisionNumber: 1,
+              lockedBOQVersionId: study.lockedBoqVersionId,
+              lockedBOQChecksum: plan.boqChecksum,
+              awardedContractAmount: toMoney(plan.awardedContractAmount),
+              scheduledAmount: toMoney(plan.scheduledAllocatedAmount),
+              differenceAmount: toMoney(plan.reconciliationDifference),
+              projectStartDate: study.startDate,
+              projectCompletionDate: study.effectiveCompletionDate,
+              currentStartDate: plan.planningOriginDate,
+              currentFinishDate: plan.forecastCompletionDate,
+              calendarDays: study.originalContractDurationDays ?? undefined,
+              workingDays: plan.cpmProjectDurationWorkingDays,
+              workDaysConfig: JSON.stringify(plan.workDaysConfig),
+              validationMetrics: JSON.stringify({
+                methodLibraryVersion: plan.methodLibraryVersion,
+                primaryProjectType: study.classification.primaryType,
+                detectedDisciplines: study.classification.detectedDisciplines,
+                isPreliminaryPlanning: plan.isPreliminaryPlanning,
+                totalActivities: plan.activities.length,
+                billablePackages: plan.activities.filter((a) => a.isBillable).length,
+                nonBillableActivities: plan.activities.filter((a) => !a.isBillable).length,
+                criticalPathCount: plan.criticalPathCodes.length,
+                nearCriticalCount: plan.nearCriticalCodes.length,
+                cpmWorkingDays: plan.cpmProjectDurationWorkingDays,
+                sourceDocumentCount: study.sourceDocuments.length,
+                sourceConflicts: study.conflicts,
+                longLeadCount: study.longLeadIndicators.length,
+                planningAssumptions: study.planningAssumptions,
+              }),
+              feasibilityFlags: JSON.stringify({
+                exceedsContractualDeadline: plan.exceedsContractualDeadline,
+                contractualVarianceDays: plan.contractualVarianceDays,
+                isPreliminaryPlanning: plan.isPreliminaryPlanning,
+                hasBlockingFinancialGap: Math.abs(plan.reconciliationDifference) > 1.0 && study.boqItems.length > 0,
+                recoveryOptions: plan.recoveryOptionsIfOverrun,
+              }),
+            },
+          });
 
-      // Persist Contractual & Operational Milestones
-      for (const ms of plan.milestones) {
-        if (!ms.targetDate) continue;
-        await prisma.scheduleMilestone.create({
-          data: {
-            scheduleId: createdSchedule.id,
-            name: `${ms.code}: ${ms.name}`,
-            targetDate: ms.targetDate,
-            status: 'PENDING',
-          },
-        });
-      }
+          // Persist WBS hierarchy (parent-first order)
+          const wbsIdMap = new Map<string, string>();
+          for (const node of plan.wbsNodes) {
+            const createdWbs = await tx.scheduleWBS.create({
+              data: {
+                scheduleId: createdSchedule.id,
+                parentId: node.parentTempId ? wbsIdMap.get(node.parentTempId) ?? null : null,
+                code: node.code,
+                name: node.name,
+                level: node.level,
+                orderIndex: node.orderIndex,
+              },
+            });
+            wbsIdMap.set(node.tempId, createdWbs.id);
+          }
 
-      // Record Generation Audit
-      await prisma.scheduleGenerationAudit
-        .create({
-          data: {
-            projectId: input.projectId,
-            newScheduleId: createdSchedule.id,
-            action: 'INTELLIGENT_MASTER_SCHEDULE_GENERATED',
-            generationRequestId,
-            modelIdentifier: `deterministic-industry-v${plan.methodLibraryVersion}`,
-            resultStatus: 'SUCCESS',
-            validationResults: JSON.stringify({
-              primaryType: study.classification.primaryType,
-              activities: plan.activities.length,
-              exceedsContractualDeadline: plan.exceedsContractualDeadline,
-              isPreliminaryPlanning: plan.isPreliminaryPlanning,
-            }),
-          },
-        })
-        .catch(() => undefined);
+          // Persist Activities & collect BOQ Allocations for batched insert
+          const actIdMap = new Map<string, string>();
+          const allocRows: Array<{
+            scheduleId: string;
+            projectId: string;
+            activityId: string;
+            awardedBoqItemId: string;
+            mappedQuantity: number;
+            mappedWeight: number;
+            awardedQuantity: number;
+            allocatedQuantity: number;
+            awardedAmount: ReturnType<typeof toMoney>;
+            allocatedAmount: ReturnType<typeof toMoney>;
+            allocatedPercentage: number;
+            allocationMode: string;
+          }> = [];
 
-      return createdSchedule;
+          for (const act of plan.activities) {
+            const createdAct = await tx.scheduleActivity.create({
+              data: {
+                scheduleId: createdSchedule.id,
+                wbsId: wbsIdMap.get(act.wbsTempId) ?? null,
+                activityCode: act.activityCode,
+                name: act.name,
+                discipline: act.discipline,
+                activityType: act.activityType,
+                plannedStartDate: act.plannedStartDate,
+                plannedFinishDate: act.plannedFinishDate,
+                plannedDuration: act.durationDays,
+                plannedWeight: act.plannedWeight,
+                actualProgressPercent: 0, // Strictly 0 until derived from verified ERP accomplishments
+                status: 'NOT_STARTED',
+                priority: act.isCritical ? 'CRITICAL' : act.isNearCritical ? 'HIGH' : 'MEDIUM',
+                criticalPath: act.isCritical,
+                totalFloat: act.totalFloat,
+                freeFloat: act.freeFloat,
+                systemOrArea: act.workFront,
+                allocatedAmount: toMoney(act.allocatedAmount),
+                durationMethod: act.durationBasis,
+                aiRationale: act.assumptionNote,
+                crewCountAssumption: act.crewCount,
+                workFrontAssumption: 1,
+              },
+            });
+            actIdMap.set(act.tempId, createdAct.id);
+
+            for (const alloc of act.boqAllocations) {
+              if (!alloc.awardedBoqItemId) continue;
+              const pct =
+                plan.scheduledAllocatedAmount > 0
+                  ? Number(((alloc.allocatedAmount / plan.scheduledAllocatedAmount) * 100).toFixed(4))
+                  : 0;
+              allocRows.push({
+                scheduleId: createdSchedule.id,
+                projectId: input.projectId,
+                activityId: createdAct.id,
+                awardedBoqItemId: alloc.awardedBoqItemId,
+                mappedQuantity: alloc.quantity,
+                mappedWeight: pct,
+                awardedQuantity: alloc.quantity,
+                allocatedQuantity: alloc.quantity,
+                awardedAmount: toMoney(alloc.allocatedAmount),
+                allocatedAmount: toMoney(alloc.allocatedAmount),
+                allocatedPercentage: pct,
+                allocationMode: 'WORK_PACKAGE_GROUPED',
+              });
+            }
+          }
+
+          if (allocRows.length > 0) {
+            await tx.scheduleBOQAllocation.createMany({ data: allocRows });
+          }
+
+          const depRows = plan.dependencies
+            .map((dep) => {
+              const predId = actIdMap.get(dep.predecessorTempId);
+              const succId = actIdMap.get(dep.successorTempId);
+              if (!predId || !succId) return null;
+              return {
+                scheduleId: createdSchedule.id,
+                predecessorId: predId,
+                successorId: succId,
+                type: dep.type,
+                lagDays: dep.lagDays,
+                remarks: dep.remarks,
+              };
+            })
+            .filter((d): d is NonNullable<typeof d> => Boolean(d));
+
+          if (depRows.length > 0) {
+            await tx.scheduleDependency.createMany({ data: depRows });
+          }
+
+          const milestoneRows = plan.milestones
+            .filter((ms) => Boolean(ms.targetDate))
+            .map((ms) => ({
+              scheduleId: createdSchedule.id,
+              name: `${ms.code}: ${ms.name}`,
+              targetDate: ms.targetDate!,
+              status: 'PENDING',
+            }));
+
+          if (milestoneRows.length > 0) {
+            await tx.scheduleMilestone.createMany({ data: milestoneRows });
+          }
+
+          await tx.scheduleGenerationAudit.create({
+            data: {
+              projectId: input.projectId,
+              newScheduleId: createdSchedule.id,
+              action: 'INTELLIGENT_MASTER_SCHEDULE_GENERATED',
+              generationRequestId,
+              modelIdentifier: `deterministic-industry-v${plan.methodLibraryVersion}`,
+              resultStatus: 'SUCCESS',
+              validationResults: JSON.stringify({
+                primaryType: study.classification.primaryType,
+                activities: plan.activities.length,
+                exceedsContractualDeadline: plan.exceedsContractualDeadline,
+                isPreliminaryPlanning: plan.isPreliminaryPlanning,
+              }),
+            },
+          });
+
+          return createdSchedule;
+        },
+        { maxWait: 15_000, timeout: 45_000 }
+      );
     }
   );
 

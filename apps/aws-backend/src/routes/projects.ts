@@ -1004,6 +1004,21 @@ router.post('/:id/dates', async (req, res) => {
       mode === 'REVISION' ||
       (hasApprovedBaseline && Boolean(existingProject.originalCompletionDate));
 
+    if (isRevisionUpdate && existingProject.startDate) {
+      const storedStart = new Date(existingProject.startDate);
+      const storedStartUtc = Date.UTC(
+        storedStart.getUTCFullYear(),
+        storedStart.getUTCMonth(),
+        storedStart.getUTCDate()
+      );
+      if (calc.completionDate.getTime() < storedStartUtc) {
+        return res.status(400).json({
+          success: false,
+          error: 'Revised completion date cannot be earlier than the project original start date.',
+        });
+      }
+    }
+
     const updateData = isRevisionUpdate
       ? {
           // Preserve original approved contractual start, duration & completion baseline

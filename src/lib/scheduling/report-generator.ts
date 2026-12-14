@@ -74,8 +74,8 @@ function sanitizeExcelCell(val: unknown): string | number {
   if (val === null || val === undefined) return '';
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
   const s = String(val);
-  // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR)
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  // Neutralize spreadsheet formula injection including leading whitespace before formula triggers
+  return /^[\t\r=+\-@]|^\s+[=+\-@]/.test(s) ? `'${s}` : s;
 }
 
 export function buildSchedulingReport(
