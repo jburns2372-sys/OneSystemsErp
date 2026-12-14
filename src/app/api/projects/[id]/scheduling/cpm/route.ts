@@ -1,3 +1,5 @@
+import { executeAuthorizedGate9dScheduleMutation } from '@/lib/services/schedule-gateway';
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { calculateCPM, resolveWorkingDayDates, type CPMActivity, type CPMDependency } from '@/lib/cpm-engine';
@@ -6,7 +8,7 @@ import { verifyApiSession } from '@/lib/dal/auth';
 import { checkUserAccess } from '@/lib/accessControl';
 
 // POST: Run CPM calculation and update all activities with computed dates
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function _rls_POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await verifyApiSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -164,5 +166,28 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch (error: any) {
     console.error('Error running CPM:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+
+export async function POST(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_POST(req, context);
+  }
+  try {
+    return await executeAuthorizedGate9dScheduleMutation(
+      { projectId: __rlsParams.id, actorUserId: __rlsSession.id, actorSessionVersion: __rlsSession.sessionVersion, action: 'UPDATE' },
+      () => _rls_POST(req, context)
+    );
+  } catch (err: any) {
+    if (String(err?.message || '').includes('Access Denied') || String(err?.message || '').includes('SCHEDULING_ACCESS_DENIED')) {
+      return NextResponse.json({ error: err.message }, { status: 403 });
+    }
+    throw err;
   }
 }

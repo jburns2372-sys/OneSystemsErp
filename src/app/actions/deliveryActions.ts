@@ -7,7 +7,7 @@ import { revalidatePath } from 'next/cache';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetchAuthenticatedBackend(endpoint, options);
+  const response = await fetchAuthenticatedBackend(endpoint, {...options,signal:AbortSignal.timeout(45000)});
 
   if (!response.ok) {
     const errorText = await response.text();
@@ -51,6 +51,8 @@ export async function approveDelivery(deliveryId: string) {
   });
 
   if (result.success) {
+    revalidatePath('/inventory/stocks');
+    revalidatePath('/supplier-payables');
     revalidatePath(`/deliveries/${deliveryId}`);
     revalidatePath('/deliveries');
     revalidatePath('/inventory');

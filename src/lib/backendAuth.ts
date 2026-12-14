@@ -111,7 +111,49 @@ export async function buildAuthenticatedBackendRequest(
   }
 
   const cookieStore = await cookies();
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || undefined;
+  // Bind a directory deletion to the selected row. The backend verifies the administrator and empty-project constraint.
+  const deleteTarget = init.method === 'DELETE' && ['SUPER_ADMIN','SYSTEM_ADMIN'].includes(actor.role)
+    ? /^\/api\/projects\/([a-zA-Z0-9_-]+)$/.exec(rawTarget)?.[1] : undefined;
+  // A canvass URL carries a form ID. Bind the signed request to its verified owner.
+  let formProject: string | undefined;
+  const match = /^\/api\/canvass\/([a-zA-Z0-9_-]+)(?:\/|$)/.exec(rawTarget);
+  const formId = match?.[1] || (rawTarget === '/api/ai/quotations' && typeof init.body === 'string'
+    ? JSON.parse(init.body)?.canvassId : undefined);
+  if (formId) {
+    const { prisma } = await import('./prisma');
+    const { withUboqRlsContext, assertProjectGraphOwnership } = await import('./uboq/project-ownership');
+    const [owner] = await prisma.$queryRaw<Array<{proj:string|null}>>`SELECT public.uboq_resolve_canvass_project(${formId}::text) AS proj`;
+    if (!owner?.proj) throw new Error('Canvass unavailable');
+    const ctx = {userId:actor.id,sessionVersion:actor.sessionVersion,projectId:owner.proj};
+    await withUboqRlsContext(ctx,()=>assertProjectGraphOwnership(prisma,{...ctx,userRole:actor.role,canvassFormId:formId}));
+    formProject = ctx.projectId;
+  }
+  const deliveryId = /^\/api\/delivery\/([\w-]+)\/(?:approve|upload-proof|reverse|proof)$/.exec(rawTarget)?.[1];
+  const issuanceId = /^\/api\/issuance\/([\w-]+)\/(?:process|approve|reject)$/.exec(rawTarget)?.[1];
+  const payload =
+    (rawTarget === '/api/delivery/encode' ||
+      rawTarget === '/api/finance/payment/issue' ||
+      rawTarget === '/api/returnActions/processMaterialReturn') &&
+    typeof init.body === 'string'
+      ? JSON.parse(init.body)
+      : {};
+  const payableId = /^\/api\/finance\/payment\/([\w-]+)\/clear-accrued$/.exec(rawTarget)?.[1] || payload.payableId;
+  const returnId = rawTarget === '/api/returnActions/processMaterialReturn' ? payload.returnId : undefined;
+  if (payload.poId || deliveryId || payableId || issuanceId || returnId) {
+    const {prisma}=await import('./prisma');
+    const {withUboqRlsContext,assertProjectGraphOwnership}=await import('./uboq/project-ownership');
+    const [owner]=payload.poId
+      ? await prisma.$queryRaw<Array<{p:string}>>`SELECT public.uboq_resolve_po_id_project(${payload.poId}::text) AS p`
+      : deliveryId ? await prisma.$queryRaw<Array<{p:string}>>`SELECT public.uboq_resolve_delivery_project(${deliveryId}::text) AS p`
+      : issuanceId ? await prisma.$queryRaw<Array<{p:string}>>`SELECT public.uboq_resolve_issuance_project(${issuanceId}::text) AS p`
+      : returnId ? await prisma.$queryRaw<Array<{p:string}>>`SELECT public.uboq_resolve_return_project(${returnId}::text) AS p`
+      : await prisma.$queryRaw<Array<{p:string}>>`SELECT public.uboq_resolve_payable_project(${payableId}::text) AS p`;
+    if (!owner?.p) throw new Error('Record unavailable');
+    const ctx={userId:actor.id,sessionVersion:actor.sessionVersion,projectId:owner.p};
+    await withUboqRlsContext(ctx,()=>assertProjectGraphOwnership(prisma,{...ctx,userRole:actor.role,poId:payload.poId}));
+    formProject=ctx.projectId;
+  }
+  const activeProjectId = formProject || deleteTarget || cookieStore.get('activeProjectId')?.value || undefined;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || undefined;
   const allowedSimulatedRole =
     rawSimulatedRole && PRIVILEGED_SIMULATION_ROLES.has(actor.role)
@@ -171,7 +213,7 @@ export async function buildAuthenticatedBackendRequest(
         c.name.startsWith('next-auth.session-token.') ||
         c.name.startsWith('__Secure-next-auth.session-token.')
     )
-    .map((c) => `${c.name}=${c.value}`)
+    .map((c) => `${c.name}=${c.name === 'activeProjectId' && formProject ? formProject : c.value}`)
     .join('; ');
 
   if (scopedCookies) {

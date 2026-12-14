@@ -1,9 +1,10 @@
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifyApiSession } from '@/lib/dal/auth';
 import { checkUserAccess } from '@/lib/accessControl';
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function _rls_GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await verifyApiSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -141,4 +142,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     console.error('Error generating dashboard data:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+}
+
+
+export async function GET(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_GET(req, context);
+  }
+  return withUboqRlsContext(
+    { userId: __rlsSession.id, sessionVersion: __rlsSession.sessionVersion, projectId: __rlsParams.id },
+    () => _rls_GET(req, context)
+  );
 }

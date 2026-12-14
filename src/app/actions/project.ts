@@ -62,6 +62,7 @@ export async function assignProjectManager(projectId: string, managerId: string 
 }
 
 export async function deleteProject(projectId: string) {
+  if(!/^[a-zA-Z0-9_-]+$/.test(projectId)) return {success:false,error:'Invalid project identifier.'};
   try {
     const res = await fetchWithAuth(`/api/projects/${projectId}`, {
       method: 'DELETE'
@@ -70,7 +71,7 @@ export async function deleteProject(projectId: string) {
     return res;
   } catch {
     console.error('Error deleting project');
-    return { success: false, error: 'Failed to delete project' };
+    return { success: false, error: 'Deletion failed. Only an administrator can delete an empty project. Check permissions and linked records.' };
   }
 }
 

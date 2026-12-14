@@ -718,6 +718,9 @@ export async function ingestAndStageProjectUboqPackage(
                 ...(extracted.awardedBoqVerification.worksheetRoles
                   ? { worksheetRoles: extracted.awardedBoqVerification.worksheetRoles }
                   : {}),
+                ...(extracted.awardedBoqVerification.financialSummary
+                  ? { financialSummary: extracted.awardedBoqVerification.financialSummary }
+                  : {}),
                 priceComponents: extracted.awardedBoqVerification.priceComponents,
                 discrepancies: extracted.awardedBoqVerification.discrepancies.slice(0, 100),
               }

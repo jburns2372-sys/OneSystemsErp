@@ -4,6 +4,8 @@ import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import LogExpenseClient from './LogExpenseClient';
 import { cookies } from 'next/headers';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,38 +29,43 @@ export default async function ExpensesPage() {
   if (!isSuperAdmin) expenseFilter.project = baseProjectFilter;
   if (activeProjectId) expenseFilter.projectId = activeProjectId;
 
-  const expenses = await prisma.expense.findMany({
-    where: expenseFilter,
-    orderBy: { date: 'desc' },
-    include: { project: true, loggedBy: true, breakdownItems: true }
-  });
+  const { items: expenses } = await runAcrossAuthorizedProjectScope(
+    (pid) =>
+      prisma.expense.findMany({
+        where: { ...expenseFilter, projectId: pid },
+        orderBy: { date: 'desc' },
+        include: { project: true, loggedBy: true, breakdownItems: true }
+      }),
+    activeProjectId
+  );
+  expenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-  const projectsFilter: any = {};
-  if (!isSuperAdmin) {
-    projectsFilter.userAssignments = {
-      some: { userId: sessionId, assignmentStatus: 'active' }
-    };
-  }
-
-  const projects = await prisma.project.findMany({
-    where: projectsFilter,
-    select: { id: true, name: true } 
-  });
+  const discoveredProjects = await listAuthorizedProjectsBasic(
+    prisma,
+    { userId: sessionId, sessionVersion: __session?.sessionVersion ?? 0 },
+    { fallbackActiveProjectId: activeProjectId, orderByName: true }
+  );
+  const projects = discoveredProjects.projects.map((p) => ({ id: p.id, name: p.name }));
   const users = await prisma.user.findMany({ select: { id: true, name: true } });
 
   // Fetch corresponding payables to get the due date
   const receiptRefs = expenses.map(e => e.receiptRef).filter(Boolean) as string[];
   let payables: any[] = [];
   if (receiptRefs.length > 0) {
-    payables = await prisma.accountsPayable.findMany({
-      where: {
-        voucherNumber: { in: receiptRefs }
-      },
-      select: {
-        voucherNumber: true,
-        dueDate: true
-      }
-    });
+    const res = await runAcrossAuthorizedProjectScope(
+      () =>
+        prisma.accountsPayable.findMany({
+          where: {
+            voucherNumber: { in: receiptRefs }
+          },
+          select: {
+            voucherNumber: true,
+            dueDate: true
+          }
+        }),
+      activeProjectId
+    );
+    payables = res.items;
   }
   const payableMap = new Map(payables.map(p => [p.voucherNumber, p]));
 

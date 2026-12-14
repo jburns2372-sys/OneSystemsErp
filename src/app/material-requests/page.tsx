@@ -1,3 +1,4 @@
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { verifySession } from '@/lib/dal/auth';
 import styles from '../projects/page.module.css';
 import { prisma } from '@/lib/prisma';
@@ -5,28 +6,20 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
+import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
 
 import CreateMRFDropdown from './CreateMRFDropdown';
 
 export const dynamic = 'force-dynamic';
 
-export default async function MaterialRequestsPage() {
+export default async function MaterialRequestsPage({searchParams}:{searchParams:Promise<{projectId?:string}>}) {
   const cookieStore = await cookies();
   const __session = await verifySession();
   const userId = __session?.id || '';
   const permissions = await getUserPermissions(userId);
   const simulatedRole = cookieStore.get('simulatedRole')?.value;
-  console.log('--- DEBUG PERMS ---');
-  console.log('UserId:', userId);
-  console.log('IS_ADMIN:', permissions.IS_ADMIN);
-  console.log('PROCUREMENT:', permissions.PROCUREMENT);
-  console.log('-------------------');
-  console.log('UserId:', userId);
-  console.log('IS_ADMIN:', permissions.IS_ADMIN);
-  console.log('PROCUREMENT:', permissions.PROCUREMENT);
-  console.log('-------------------');
-
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const selected=(await searchParams).projectId;
+  const activeProjectId = (typeof selected==='string' && selected) || cookieStore.get('activeProjectId')?.value || null;
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
   const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
@@ -43,7 +36,7 @@ export default async function MaterialRequestsPage() {
     whereClause.projectId = activeProjectId;
   }
 
-  const requests = await prisma.materialRequest.findMany({
+  const loadRequests = () => prisma.materialRequest.findMany({
     where: whereClause,
     orderBy: { createdAt: 'desc' },
     include: { 
@@ -55,18 +48,41 @@ export default async function MaterialRequestsPage() {
     }
   });
 
-  const lockedProjects = await prisma.project.findMany({
-    where: permissions.IS_ADMIN ? {} : { consolidatedBOQLocked: true },
-    select: { id: true, name: true },
-    orderBy: { createdAt: 'desc' }
-  });
+  const requests=activeProjectId && __session ? await withUboqRlsContext(
+    {userId,sessionVersion:__session.sessionVersion ?? 0,projectId:activeProjectId}, async()=>loadRequests()
+  ) : await loadRequests();
+
+  const discoveredLocked = await listAuthorizedProjects(
+    prisma,
+    { userId, sessionVersion: __session?.sessionVersion ?? 0 },
+    {
+      previewRecent: !simulatedRole,
+      fallbackActiveProjectId: activeProjectId,
+      fetchById: async (pid) => {
+        const p = await prisma.project.findUnique({
+          where: { id: pid },
+          select: { id: true, name: true, consolidatedBOQLocked: true },
+        });
+        if (!p) return null;
+        if (!permissions.IS_ADMIN && !p.consolidatedBOQLocked) return null;
+        return { id: p.id, name: p.name };
+      },
+      fetchAllNonRls: () =>
+        prisma.project.findMany({
+          where: permissions.IS_ADMIN ? {} : { consolidatedBOQLocked: true },
+          select: { id: true, name: true },
+          orderBy: { createdAt: 'desc' },
+        }),
+    }
+  );
+  const lockedProjects = discoveredLocked.projects;
 
   return (
     <div className={styles.container}>
       <header className={styles.header}>
         <div>
           <h1>Material Requests</h1>
-          <p>Review and manage material requisitions across all projects.</p>
+          <p>{activeProjectId ? 'Project requests · '+(requests[0]?.project.name || lockedProjects.find(p=>p.id===activeProjectId)?.name || 'Selected project') : 'Select a project to review its requests.'}</p>
           {simulatedRole && (
             <div style={{ marginTop: '10px', padding: '10px', backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid #ef4444', borderRadius: '4px', fontSize: '0.85rem' }}>
               <strong>Notice:</strong> You are currently simulating the <strong>{simulatedRole}</strong> role. Some actions like "Create MRF" may be hidden based on this role's permissions. To regain full access, please reset your simulated role to SUPER_ADMIN in the Dashboard.
@@ -86,7 +102,7 @@ export default async function MaterialRequestsPage() {
                 <th>MR Number</th>
                 <th>Project</th>
                 <th>Requester</th>
-                <th>Priority</th>
+                <th>Needed by</th><th>Priority</th>
                 <th>Items</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -95,7 +111,7 @@ export default async function MaterialRequestsPage() {
             <tbody>
               {requests.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className={styles.emptyState}>No material requests found.</td>
+                  <td colSpan={8} className={styles.emptyState}>No material requests found.</td>
                 </tr>
               ) : requests.map(req => (
                 <tr key={req.id}>
@@ -105,6 +121,7 @@ export default async function MaterialRequestsPage() {
                   </td>
                   <td>{req.project.name}</td>
                   <td>{req.requester.name}</td>
+                  <td>{req.dateNeeded?.toLocaleDateString('en-PH',{timeZone:'Asia/Manila',year:'numeric',month:'short',day:'numeric'}) || 'Unscheduled'}</td>
                   <td>
                     <span style={{
                       fontWeight: 'bold',
@@ -115,7 +132,7 @@ export default async function MaterialRequestsPage() {
                       {req.priority}
                     </span>
                   </td>
-                  <td>{req._count.items} items</td>
+                  <td>{req._count.items} {req._count.items===1?'item':'items'}</td>
                   <td>
                     <span className={`${styles.badge} ${styles['status-' + req.status.toLowerCase()]} badge-${req.status}`}>
                       {req.status.replace('_', ' ')}

@@ -1,58 +1,60 @@
-import { verifySession } from '@/lib/dal/auth';
-import { cookies } from 'next/headers';
-import { checkSocAccess, getSocDashboardStats, getLiveThreatFeed, getThreatMapData, getCountermeasuresData } from '@/app/actions/socActions';
-import SocDashboardClient from './components/SocDashboardClient';
-import { logSecurityEvent } from '@/lib/securityEngine';
 import { redirect } from 'next/navigation';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { loadSocWorkspace, requireSocSession } from '@/lib/soc/socService';
+import { logFullSecurityEvent } from '@/lib/securityLogger';
+import SocDashboardClient from './components/SocDashboardClient';
+import styles from './soc.module.css';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Security Operations Center | OneSystemsERP',
 };
 
 export default async function SecurityDashboardPage() {
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const userId = __session?.id || '';
-
-  if (!userId) {
+  const session = await verifyOperationalSession();
+  if (!session?.userId) {
     redirect('/login');
   }
 
-  const hasAccess = await checkSocAccess(userId);
-
-  if (!hasAccess) {
-    await logSecurityEvent({
-      userId,
+  let actor;
+  try {
+    actor = await requireSocSession('VIEW');
+  } catch {
+    await logFullSecurityEvent({
+      userId: session.userId,
+      userRole: session.role,
       module: 'SYSTEM_SETTINGS',
-      action: 'view',
-      requestPath: '/admin/security',
+      endpoint: '/admin/security',
+      method: 'GET',
+      actionAttempted: 'VIEW_SOC_DASHBOARD',
       status: 'BLOCKED',
       threatType: 'UNAUTHORIZED_MODULE_ACCESS',
+      threatDetected: 'Unauthorized user attempted to access Security Operations Center',
+      systemResponse: 'SOC Dashboard access denied (403) and logged',
+      result: 'BLOCKED',
       severity: 'HIGH',
-      message: 'Unauthorized access attempt to Security Operations Center dashboard.',
-    });
+      category: 'AUTHORIZATION',
+      message: `Role ${session.role} denied access to /admin/security.`,
+      simulated: false,
+    }).catch(() => {});
+
     return (
-      <div className="p-10 text-center">
-        <h1 className="text-3xl font-bold text-red-500 mb-4">Access Denied</h1>
-        <p className="text-gray-400">You do not have permission to view the Security Operations Center.</p>
-        <p className="text-gray-500 text-sm mt-4">This security event has been logged.</p>
+      <div className={styles.accessDeniedWrap} data-testid="soc-access-denied">
+        <h1 style={{ margin: '0 0 12px', color: '#f87171', fontSize: '1.5rem' }}>
+          Access Denied — Security Operations Center
+        </h1>
+        <p style={{ margin: '0 0 10px', color: '#cbd5e1', fontSize: '0.92rem' }}>
+          Your account role (<strong>{session.role}</strong>) is not authorized to view or operate the Security Operations Center.
+        </p>
+        <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.8rem' }}>
+          This unauthorized access attempt has been recorded in the immutable security telemetry log.
+        </p>
       </div>
     );
   }
 
-  const [stats, initialFeed, initialMapData, countermeasures] = await Promise.all([
-    getSocDashboardStats(),
-    getLiveThreatFeed(),
-    getThreatMapData(),
-    getCountermeasuresData()
-  ]);
+  const initialWorkspace = await loadSocWorkspace(actor, { includeSimulated: true, feedLimit: 50 });
 
-  return (
-    <SocDashboardClient 
-      initialStats={stats} 
-      initialFeed={initialFeed} 
-      initialMapData={initialMapData}
-      initialCountermeasures={countermeasures}
-    />
-  );
+  return <SocDashboardClient initialWorkspace={initialWorkspace} />;
 }

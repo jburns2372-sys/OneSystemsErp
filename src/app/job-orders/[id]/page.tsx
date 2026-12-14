@@ -4,6 +4,7 @@ import { getJobOrderById } from '@/app/actions/jobOrderActions';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import JobOrderWorkflowControls from './JobOrderWorkflowControls';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export default async function ViewJobOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -23,14 +24,19 @@ export default async function ViewJobOrderPage({ params }: { params: Promise<{ i
 
   const jo = joRes.data;
 
-  // Fetch actual BOQ item details for the IDs
+  // Fetch actual BOQ item details for the IDs under signed RLS scope
   let boqItems: any[] = [];
   const actualIds = jo.boqReferenceIds?.filter((id: string) => id !== '1_LOT' && id !== 'ADDITIONAL_WORKS') || [];
   if (actualIds.length > 0) {
-    boqItems = await prisma.consolidatedBOQItem.findMany({
-      where: { id: { in: actualIds } },
-      select: { id: true, itemCode: true, description: true, category: true }
-    });
+    const scope = await getActiveProjectScope(jo.projectId || null);
+    if (scope) {
+      boqItems = await scope.run(() =>
+        prisma.consolidatedBOQItem.findMany({
+          where: { id: { in: actualIds } },
+          select: { id: true, itemCode: true, description: true, category: true }
+        })
+      );
+    }
   }
 
   const getBoqLabel = (ref: string) => {

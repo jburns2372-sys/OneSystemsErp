@@ -4,10 +4,10 @@ import React, { useEffect, useState } from 'react';
 import { getProjectProfitability } from '@/app/actions/profitabilityActions';
 
 interface Props {
-  projectId: string;
+  projectId: string; revenue?:number; budget?:number;
 }
 
-export default function ProfitabilityTab({ projectId }: Props) {
+export default function ProfitabilityTab({ projectId, revenue, budget }: Props) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -17,7 +17,16 @@ export default function ProfitabilityTab({ projectId }: Props) {
       try {
         const res = await getProjectProfitability(projectId);
         if (res.success) {
-          setData(res.data);
+          const d=res.data;
+          const contractRevenue=revenue ?? d.contractRevenue;
+          const targetExecutionCost=budget ?? d.targetExecutionCost;
+          const targetProfit=contractRevenue-targetExecutionCost;
+          const realizedProfit=contractRevenue-d.actualCostIncurred;
+          const veSavings=targetExecutionCost-d.actualCostIncurred-d.committedCost;
+          setData({...d,contractRevenue,targetExecutionCost,targetProfit,realizedProfit,veSavings,
+            executionVariance:targetExecutionCost-d.actualCostIncurred,isOverrun:veSavings<0,
+            targetProfitMargin:contractRevenue>0?100*targetProfit/contractRevenue:0,
+            realizedProfitMargin:contractRevenue>0?100*realizedProfit/contractRevenue:0});
         } else {
           setError(res.error || 'Failed to load profitability data');
         }
@@ -28,7 +37,7 @@ export default function ProfitabilityTab({ projectId }: Props) {
       }
     }
     fetchProfitability();
-  }, [projectId]);
+  }, [projectId,revenue,budget]);
 
   if (loading) return <div style={{ padding: '20px', color: 'var(--text-secondary)' }}>Loading Engine...</div>;
   if (error) return <div style={{ padding: '20px', color: '#ef4444' }}>Error: {error}</div>;
@@ -47,7 +56,7 @@ export default function ProfitabilityTab({ projectId }: Props) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
           
           <div style={{ background: 'var(--bg-dark)', padding: '20px', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
-            <p style={{ margin: '0 0 10px 0', color: 'var(--text-secondary)', fontSize: '0.9rem', fontWeight: 'bold' }}>Contract Revenue (Awarded BOQ)</p>
+            <p style={{ margin: '0 0 10px 0', color: 'var(--text-secondary)', fontSize: '0.9rem', fontWeight: 'bold' }}>Contract Amount</p>
             <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: '1.8rem' }}>
               ₱ {data.contractRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </h3>
@@ -98,7 +107,7 @@ export default function ProfitabilityTab({ projectId }: Props) {
           </div>
 
           <div style={{ padding: '20px', borderRadius: '12px', background: 'rgba(0,0,0,0.2)' }}>
-            <p style={{ margin: '0 0 5px 0', color: 'var(--text-secondary)' }}>Realized Profitability (Contract - Actual Cost)</p>
+            <p style={{ margin: '0 0 5px 0', color: 'var(--text-secondary)' }}>Contract less costs to dateability (Contract - Actual Cost)</p>
             <h2 style={{ margin: 0, color: data.realizedProfit >= 0 ? '#3b82f6' : '#ef4444' }}>
               ₱ {data.realizedProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               <span style={{ fontSize: '1rem', marginLeft: '10px', color: 'var(--text-secondary)' }}>

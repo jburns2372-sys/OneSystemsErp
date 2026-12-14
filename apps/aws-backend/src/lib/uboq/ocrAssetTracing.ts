@@ -19,6 +19,10 @@ export function registerOcrAssetTracingHints(): number {
   const specs: Array<() => string> = [
     () => require.resolve('tesseract.js/src/worker-script/node/index.js'),
     () => require.resolve('tesseract.js/src/worker-script/node/getCore.js'),
+    () => require.resolve('regenerator-runtime/runtime'),
+    () => require.resolve('bmp-js'),
+    () => require.resolve('zlibjs'),
+    () => require.resolve('wasm-feature-detect'),
     () => require.resolve('tesseract.js-core/tesseract-core-relaxedsimd-lstm'),
     () => require.resolve('tesseract.js-core/tesseract-core-relaxedsimd'),
     () => require.resolve('tesseract.js-core/tesseract-core-simd-lstm'),

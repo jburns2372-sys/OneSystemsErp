@@ -1,31 +1,18 @@
-import { verifySession } from '@/lib/dal/auth';
+import {receivingScope} from '@/lib/receivingScope';
+
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import styles from '../projects/page.module.css';
-import { processPayment } from '@/app/actions/progressActions';
 
 export const dynamic = 'force-dynamic';
 
 export default async function UnifiedPayablesPage() {
-  const { cookies } = await import('next/headers');
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const sessionId = __session?.id || '';
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
-
-  if (!activeProjectId) {
-    return (
-      <div className={styles.container} style={{ maxWidth: '1400px', margin: '0 auto', padding: '100px 20px', textAlign: 'center' }}>
-        <h2>No Active Project Selected</h2>
-        <p>Please select an Active Project from the top navigation bar to view its Payables.</p>
-      </div>
-    );
-  }
-
-  const user = sessionId ? await prisma.user.findUnique({ where: { id: sessionId } }) : null;
-
+  const scope=await receivingScope('payable');
+  if (!scope) return <p role="alert">Select an authorized project and check your access to continue.</p>;
+  const {projectId:activeProjectId}=scope;
+  const {payables,subconBillings,jobOrderBillings}=await scope.run(async()=>{
   const payableFilter: any = { 
-    status: { not: 'PAID' },
+    status: { notIn: ['PAID','CREDITED_REVERSED'] },
     po: { mr: { projectId: activeProjectId } }
   };
 
@@ -72,6 +59,8 @@ export default async function UnifiedPayablesPage() {
     orderBy: { createdAt: 'asc' }
   });
 
+  return {payables,subconBillings,jobOrderBillings};
+  });
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const fiveDaysFromNow = new Date(today);
@@ -149,7 +138,7 @@ export default async function UnifiedPayablesPage() {
                   <td>{payable.delivery.receiptNumber || 'N/A'}</td>
                   <td>{new Date(payable.delivery.createdAt).toLocaleDateString()}</td>
                   <td style={{ fontWeight: 'bold', color: 'var(--accent-color)' }}>
-                    {payable.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {(payable.status==='ACCRUED' ? payable.amount : payable.amount-payable.paidAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                   <td style={{ color: isOverdue ? '#ef4444' : 'inherit', fontWeight: isOverdue ? 'bold' : 'normal' }}>
                     {new Date(payable.dueDate).toLocaleDateString()}

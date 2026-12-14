@@ -1,3 +1,4 @@
+import {materialParts} from '@/lib/uboq/material-identity';
 import { verifySession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
 import { cookies } from 'next/headers';
@@ -22,10 +23,6 @@ export default async function BOQConsolidationTab({
   const consolidatedItems = await prisma.consolidatedBOQItem.findMany({
     where: { 
       projectId,
-      OR: [
-        { totalCost: { gt: 0 } },
-        { isVariationItem: true }
-      ]
     },
     orderBy: [
       { isVariationItem: 'asc' },
@@ -90,6 +87,23 @@ export default async function BOQConsolidationTab({
     );
   }
 
+  const links = await prisma.bOQMapping.findMany({
+    where:{consolidatedBoqItemId:{in:consolidatedItems.map(item=>item.id)}},
+    select:{consolidatedBoqItemId:true,procurementBenchmarkItemId:true}
+  });
+  const original = await prisma.procurementBenchmarkItem.findMany({
+    where:{projectId,id:{in:links.flatMap(x=>x.procurementBenchmarkItemId ? [x.procurementBenchmarkItemId] : [])}},
+    select:{id:true,category:true,description:true,unit:true,itemCode:true,quantity:true,totalCost:true}
+  });
+  const byId = new Map(original.map(row=>[row.id,row] as const));
+  const reviewed = consolidatedItems.map(item=>{
+    const sources=links.filter(x=>x.consolidatedBoqItemId===item.id).flatMap(x=>{
+      const row=byId.get(x.procurementBenchmarkItemId || '');
+      return row ? [row] : [];
+    });
+    return {...item,parts:materialParts(sources)};
+  });
+  const mixed = reviewed.some(item=>item.parts.length>1);
   // Calculate totals
   const totalItems = consolidatedItems.length;
   const totalAmount = consolidatedItems.reduce((sum, item) => sum + item.totalCost, 0);
@@ -101,12 +115,12 @@ export default async function BOQConsolidationTab({
       <ConsolidatedBOQViewer 
         projectId={projectId}
         isLocked={isConsolidatedLocked}
-        consolidatedItems={consolidatedItems} 
+        consolidatedItems={reviewed} 
         totalItems={totalItems} 
         totalAmount={totalAmount}
         users={users}
-        canCreateMRF={!isPurchasingOfficer}
-        canLock={!isPurchasingOfficer}
+        canCreateMRF={!isPurchasingOfficer && !mixed}
+        canLock={!cookieStore.get('simulatedRole')?.value && (isConsolidatedLocked ? !!isSuperAdmin : (isBenchmarkLocked || !links.length) && !mixed && (!isPurchasingOfficer || !!isSuperAdmin))}
         isSuperAdmin={isSuperAdmin}
       />
     </div>

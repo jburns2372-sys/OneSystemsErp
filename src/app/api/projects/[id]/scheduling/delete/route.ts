@@ -1,3 +1,5 @@
+import { executeAuthorizedGate9dScheduleMutation } from '@/lib/services/schedule-gateway';
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { ProjectScheduleWorkflowStatus } from '@prisma/client';
 import { prisma, transactionContext } from '@/lib/prisma';
@@ -19,7 +21,7 @@ class ScheduleDeleteBlockedError extends Error {
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function _rls_DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await verifyApiSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -173,5 +175,28 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     }
     console.error('Error deleting schedule:', error);
     return NextResponse.json({ error: 'Failed to delete schedule.' }, { status: 500 });
+  }
+}
+
+
+export async function DELETE(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_DELETE(req, context);
+  }
+  try {
+    return await executeAuthorizedGate9dScheduleMutation(
+      { projectId: __rlsParams.id, actorUserId: __rlsSession.id, actorSessionVersion: __rlsSession.sessionVersion, action: 'DELETE' },
+      () => _rls_DELETE(req, context)
+    );
+  } catch (err: any) {
+    if (String(err?.message || '').includes('Access Denied') || String(err?.message || '').includes('SCHEDULING_ACCESS_DENIED')) {
+      return NextResponse.json({ error: err.message }, { status: 403 });
+    }
+    throw err;
   }
 }

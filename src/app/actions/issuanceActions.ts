@@ -49,6 +49,7 @@ export async function processIssuanceSlip(issuanceId: string, warehousemanId: st
 
   if (result.success) {
     revalidatePath('/material-issuance');
+    revalidatePath('/inventory/stocks');
   }
 
   return result;
@@ -62,6 +63,7 @@ export async function approveIssuanceSlip(issuanceId: string, accountantId: stri
 
   if (result.success) {
     revalidatePath('/material-issuance');
+    revalidatePath('/inventory/stocks');
   }
 
   return result;
@@ -75,6 +77,7 @@ export async function rejectIssuanceSlip(issuanceId: string, userId: string) {
 
   if (result.success) {
     revalidatePath('/material-issuance');
+    revalidatePath('/inventory/stocks');
   }
 
   return result;

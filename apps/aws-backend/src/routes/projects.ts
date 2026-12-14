@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 
 const router = Router();
-const prisma = new PrismaClient();
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 async function findRoleExactThenAdminAlias(rawRole: string, includePermissions = true) {
   let rec = await prisma.role.findFirst({

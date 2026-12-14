@@ -8,17 +8,48 @@ export interface GeoIPData {
   isp: string | null;
   asn: string | null;
   organization: string | null;
+  locationSource: 'EDGE_HEADERS' | 'PRIVATE_NETWORK' | 'UNAVAILABLE';
+}
+
+export interface LegitimateGeoHeaders {
+  readonly country?: string | null;
+  readonly city?: string | null;
+  readonly region?: string | null;
+  readonly latitude?: string | number | null;
+  readonly longitude?: string | number | null;
+}
+
+function parseFiniteCoord(value: string | number | null | undefined, min: number, max: number): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(num) || num < min || num > max) return null;
+  return num;
+}
+
+function decodeHeaderText(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    return decodeURIComponent(trimmed);
+  } catch {
+    return trimmed;
+  }
 }
 
 /**
- * A mock/fallback GeoIP service.
- * In a real production environment, this would call MaxMind, IPinfo, or Cloudflare headers.
- * For demonstration purposes, it returns structured fake data for public IPs,
- * and identifies localhost/private networks correctly.
+ * Honest GeoIP enrichment:
+ * - Identifies loopback and RFC-1918 private networks without inventing coordinates.
+ * - Uses ONLY legitimately derived edge/proxy geolocation headers (e.g. Vercel x-vercel-ip-* headers) when supplied.
+ * - NEVER fabricates attack locations or random geographic coordinates.
  */
-export async function enrichIpAddress(ip: string | undefined | null): Promise<GeoIPData> {
+export async function enrichIpAddress(
+  ip: string | undefined | null,
+  edgeHeaders?: LegitimateGeoHeaders | null
+): Promise<GeoIPData> {
+  const cleanIp = (ip || '').split(',')[0]?.trim() || 'unknown';
   const fallback: GeoIPData = {
-    ipAddress: ip || 'unknown',
+    ipAddress: cleanIp,
     country: null,
     city: null,
     region: null,
@@ -27,58 +58,56 @@ export async function enrichIpAddress(ip: string | undefined | null): Promise<Ge
     isp: null,
     asn: null,
     organization: null,
+    locationSource: 'UNAVAILABLE',
   };
 
-  if (!ip) return fallback;
+  if (!cleanIp || cleanIp === 'unknown') return fallback;
 
-  if (ip === '::1' || ip === '127.0.0.1' || ip === 'localhost') {
+  if (cleanIp === '::1' || cleanIp === '127.0.0.1' || cleanIp === 'localhost') {
     return {
       ...fallback,
       country: 'Localhost',
-      city: 'Development Environment',
+      city: 'Loopback',
       organization: 'Local Network',
+      locationSource: 'PRIVATE_NETWORK',
     };
   }
 
-  // Very basic private IP check
-  if (ip.startsWith('192.168.') || ip.startsWith('10.') || ip.startsWith('172.')) {
+  if (
+    cleanIp.startsWith('192.168.') ||
+    cleanIp.startsWith('10.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(cleanIp) ||
+    cleanIp.startsWith('fc') ||
+    cleanIp.startsWith('fd')
+  ) {
     return {
       ...fallback,
       country: 'Internal',
       city: 'Private Network',
       organization: 'Intranet',
+      locationSource: 'PRIVATE_NETWORK',
     };
   }
 
-  // For public IPs, we simulate an API call by deterministically hashing the IP to generate mock geolocation.
-  // In a real app, replace this with a fetch to an actual provider like:
-  // const response = await fetch(`https://ipapi.co/${ip}/json/`);
-  try {
-    // We are simulating GeoIP here to fulfill the dashboard's visual requirements safely.
-    const regions = [
-      { country: 'United States', city: 'Ashburn', region: 'Virginia', lat: 39.0438, lng: -77.4874, isp: 'Amazon AWS', asn: 'AS14618', org: 'Amazon.com' },
-      { country: 'Germany', city: 'Frankfurt', region: 'Hesse', lat: 50.1109, lng: 8.6821, isp: 'DigitalOcean', asn: 'AS14061', org: 'DigitalOcean LLC' },
-      { country: 'China', city: 'Beijing', region: 'Beijing', lat: 39.9042, lng: 116.4074, isp: 'China Telecom', asn: 'AS4134', org: 'China Telecom' },
-      { country: 'Russia', city: 'Moscow', region: 'Moscow', lat: 55.7558, lng: 37.6173, isp: 'Rostelecom', asn: 'AS12389', org: 'Rostelecom' },
-      { country: 'Brazil', city: 'São Paulo', region: 'São Paulo', lat: -23.5505, lng: -46.6333, isp: 'Claro', asn: 'AS28573', org: 'Claro S.A.' },
-    ];
+  if (edgeHeaders) {
+    const lat = parseFiniteCoord(edgeHeaders.latitude, -90, 90);
+    const lng = parseFiniteCoord(edgeHeaders.longitude, -180, 180);
+    const country = decodeHeaderText(edgeHeaders.country);
+    const city = decodeHeaderText(edgeHeaders.city);
+    const region = decodeHeaderText(edgeHeaders.region);
 
-    const hash = ip.split('.').reduce((acc, octet) => acc + parseInt(octet || '0'), 0);
-    const mockRegion = regions[hash % regions.length];
-
-    return {
-      ipAddress: ip,
-      country: mockRegion.country,
-      city: mockRegion.city,
-      region: mockRegion.region,
-      latitude: mockRegion.lat,
-      longitude: mockRegion.lng,
-      isp: mockRegion.isp,
-      asn: mockRegion.asn,
-      organization: mockRegion.org,
-    };
-  } catch (error) {
-    console.error('GeoIP enrichment failed:', error);
-    return fallback;
+    if (country || city || (lat !== null && lng !== null)) {
+      return {
+        ...fallback,
+        country,
+        city,
+        region,
+        latitude: lat !== null && lng !== null ? lat : null,
+        longitude: lat !== null && lng !== null ? lng : null,
+        locationSource: 'EDGE_HEADERS',
+      };
+    }
   }
+
+  return fallback;
 }

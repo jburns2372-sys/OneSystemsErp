@@ -1,27 +1,40 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { getUserPermissions } from '@/lib/permissions';
+import PrintOrder from './PrintOrder';
 import { approvePurchaseOrder } from '@/app/actions/poActions';
 
 export default async function PurchaseOrderDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const po = await prisma.purchaseOrder.findUnique({
-    where: { id },
-    include: {
-      supplier: true,
-      mr: { include: { project: true } },
-      canvassForm: true,
-      preparer: true,
-      items: {
-        include: { consolidatedBoqItem: true }
-      }
-    }
-  });
-
-  if (!po) {
-    return notFound();
-  }
+  const actor = await verifyOperationalSession();
+  if (!actor) return <Link href="/login">Sign in</Link>;
+  const {userId,role,sessionVersion} = actor;
+  const permissions = await getUserPermissions(userId);
+  if (!permissions.IS_ADMIN && !permissions.PURCHASE_ORDER?.canView) return <p role="alert">Purchase order access restricted.</p>;
+  const load = async () => {
+    const [owner] = await prisma.$queryRaw<Array<{proj:string|null}>>`SELECT public.uboq_resolve_po_id_project(${id}::text) AS proj`;
+    const projectId = owner?.proj;
+    if (!projectId) return null;
+    return withUboqRlsContext({userId,sessionVersion,projectId},async () => {
+      await assertProjectGraphOwnership(prisma,{userId,userRole:role,projectId,poId:id});
+      return prisma.purchaseOrder.findFirst({
+        where:{id,mr:{projectId},OR:[{canvassFormId:null},{canvassForm:{projectId}}]},
+        include:{
+          supplier:{select:{name:true,contactPerson:true,email:true}},
+          mr:{select:{mrNumber:true,project:{select:{name:true}}}},
+          canvassForm:{select:{canvassNumber:true}},
+          items:{include:{consolidatedBoqItem:{select:{description:true,unit:true}}}}
+        }
+      });
+    });
+  };
+  const po = await load().catch(() => null);
+  if (!po) return <section role="alert"><h2>Unable to open purchase order</h2>
+    <p>Check the order list and project access before generating another order.</p>
+    <Link href="/procurement/purchase-orders">Open purchase orders</Link></section>;
 
   return (
     <div style={{ padding: '20px', maxWidth: '1000px', margin: '0 auto' }}>
@@ -96,13 +109,10 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
         </table>
 
         <div style={{ marginTop: '40px', display: 'flex', justifyContent: 'flex-end', gap: '15px' }}>
-          <button style={{
-            background: 'transparent', border: '1px solid var(--text-secondary)', color: 'var(--text-primary)',
-            padding: '10px 20px', borderRadius: '4px', cursor: 'pointer'
-          }}>Print PO</button>
+          <PrintOrder />
           
           {/* Action buttons */}
-          {po.status !== 'APPROVED' && po.status !== 'COMPLETED' && (
+          {(permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canApprove) && po.status !== 'APPROVED' && po.status !== 'COMPLETED' && (
              <form action={async () => {
                'use server';
                await approvePurchaseOrder(po.id);

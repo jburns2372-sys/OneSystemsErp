@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Adjust path as per your Express app structure
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 const router = Router();
 

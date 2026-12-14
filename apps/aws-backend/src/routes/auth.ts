@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { CognitoIdentityProviderClient, InitiateAuthCommand } from '@aws-sdk/client-cognito-identity-provider';
 
-const prisma = new PrismaClient();
+import { backendPrisma as prisma } from '../lib/prismaRls';
 const router = Router();
 
 router.post('/login', async (req, res) => {

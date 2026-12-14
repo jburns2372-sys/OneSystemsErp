@@ -1,3 +1,5 @@
+import { executeAuthorizedGate9dScheduleMutation } from '@/lib/services/schedule-gateway';
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { assertScheduleEditable } from '@/lib/scheduling/scheduleWorkflow';
@@ -6,7 +8,7 @@ import { checkUserAccess } from '@/lib/accessControl';
 
 // PUT: Update an activity
 // DELETE: Delete an activity
-export async function PUT(req: Request, { params }: { params: Promise<any> }) {
+async function _rls_PUT(req: Request, { params }: { params: Promise<any> }) {
   try {
     const { activityId } = await params;
     const body = await req.json();
@@ -69,7 +71,7 @@ export async function PUT(req: Request, { params }: { params: Promise<any> }) {
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string; activityId: string }> }) {
+async function _rls_DELETE(req: Request, { params }: { params: Promise<{ id: string; activityId: string }> }) {
   const session = await verifyApiSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -102,5 +104,50 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   } catch (error: any) {
     console.error('Error deleting activity:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+
+export async function PUT(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_PUT(req, context);
+  }
+  try {
+    return await executeAuthorizedGate9dScheduleMutation(
+      { projectId: __rlsParams.id, actorUserId: __rlsSession.id, actorSessionVersion: __rlsSession.sessionVersion, action: 'UPDATE' },
+      () => _rls_PUT(req, context)
+    );
+  } catch (err: any) {
+    if (String(err?.message || '').includes('Access Denied') || String(err?.message || '').includes('SCHEDULING_ACCESS_DENIED')) {
+      return NextResponse.json({ error: err.message }, { status: 403 });
+    }
+    throw err;
+  }
+}
+
+export async function DELETE(req: any, context: any) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return _rls_DELETE(req, context);
+  }
+  try {
+    return await executeAuthorizedGate9dScheduleMutation(
+      { projectId: __rlsParams.id, actorUserId: __rlsSession.id, actorSessionVersion: __rlsSession.sessionVersion, action: 'DELETE' },
+      () => _rls_DELETE(req, context)
+    );
+  } catch (err: any) {
+    if (String(err?.message || '').includes('Access Denied') || String(err?.message || '').includes('SCHEDULING_ACCESS_DENIED')) {
+      return NextResponse.json({ error: err.message }, { status: 403 });
+    }
+    throw err;
   }
 }

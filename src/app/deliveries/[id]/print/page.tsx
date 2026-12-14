@@ -1,25 +1,13 @@
-import { prisma } from '@/lib/prisma';
-import { notFound } from 'next/navigation';
+import {readDelivery} from '@/lib/receivingScope';
+
 import PrintButton from './PrintButton';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PrintableDeliveryRecord({ params }: { params: Promise<{ id: string }> }) {
-  const resolvedParams = await params;
-  const delivery = await prisma.delivery.findUnique({
-    where: { id: resolvedParams.id },
-    include: {
-      po: { include: { supplier: true, mr: { include: { project: true } } } },
-      items: { include: { consolidatedBoqItem: true } },
-      receivedBy: true,
-      approvedBy: true,
-    }
-  });
-
-  if (!delivery) {
-    return <div>Delivery not found. ID requested: {resolvedParams.id}</div>;
-  }
-  
+  const data=await readDelivery((await params).id);
+  if (!data) return <p role="alert">Delivery unavailable. Check the record and project access.</p>;
+  const {delivery}=data;
   if (delivery.status !== 'APPROVED') {
     return <div>Delivery is not approved. Current status: {delivery.status}</div>;
   }

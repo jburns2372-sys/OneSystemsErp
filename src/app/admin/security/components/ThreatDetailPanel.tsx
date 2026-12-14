@@ -17,7 +17,7 @@ export default function ThreatDetailPanel({ eventId }: PanelProps) {
     if (eventId) {
       setLoading(true);
       getEventDetails(eventId).then(data => {
-        setEvent(data);
+        setEvent(data?.event ?? null);
         setLoading(false);
       });
     } else {
@@ -122,19 +122,9 @@ export default function ThreatDetailPanel({ eventId }: PanelProps) {
               </div>
             </div>
 
-            {/* Admin Actions */}
-            <div className="pt-3 border-t border-gray-800 space-y-2">
-              <button className="w-full py-1.5 text-xs bg-indigo-600 hover:bg-indigo-500 text-white rounded font-semibold transition-colors">
-                Create Incident Report
-              </button>
-              <div className="flex gap-2">
-                <button className="flex-1 py-1.5 text-xs bg-gray-800 hover:bg-gray-700 text-white rounded font-medium transition-colors">
-                  Block IP
-                </button>
-                <button className="flex-1 py-1.5 text-xs bg-gray-800 hover:bg-gray-700 text-white rounded font-medium transition-colors">
-                  Revoke Sessions
-                </button>
-              </div>
+            {/* Admin Actions are governed in the unified SocDashboardClient Threat Detail Panel */}
+            <div style={{ paddingTop: '10px', borderTop: '1px solid #1f2937', fontSize: '0.75rem', color: '#94a3b8' }}>
+              Incident escalation, IP containment, and session revocation are executed with server-side RBAC audit logging in the Security Operations Center console.
             </div>
 
           </div>

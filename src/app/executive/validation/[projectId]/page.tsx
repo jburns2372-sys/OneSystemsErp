@@ -1,3 +1,4 @@
+import { previewProjects } from '../../PreviewProjects';
 import { verifySession } from '@/lib/dal/auth';
 import React from 'react';
 import { prisma } from '@/lib/prisma';
@@ -12,6 +13,8 @@ export const metadata = {
 };
 
 export default async function ProjectValidationDetailPage(props: { params: Promise<{ projectId: string }> }) {
+  const preview = await previewProjects('validation',(await props.params).projectId);
+  if (preview) return preview;
   const params = await props.params;
   const cookieStore = await cookies();
   const __session = await verifySession();
@@ -57,3 +60,4 @@ export default async function ProjectValidationDetailPage(props: { params: Promi
     />
   );
 }
+

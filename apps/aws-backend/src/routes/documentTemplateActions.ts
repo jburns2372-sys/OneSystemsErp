@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { fetchActiveTemplatesService } from '../../../../src/lib/services/document-template.service';
 
-const prisma = new PrismaClient(); // Assuming prisma client is initialized here or imported from '@/lib/prisma'
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 const router = Router();
 
