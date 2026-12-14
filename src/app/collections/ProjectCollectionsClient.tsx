@@ -462,6 +462,11 @@ export default function ProjectCollectionsClient({
       {/* ================================================================== */}
       <header className={styles.header}>
         <div className={styles.headerTitleGroup}>
+          <nav className={styles.breadcrumb} aria-label="Breadcrumb">
+            <Link href="/finance" className={styles.returnLink}>Finance</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Project Collections</span>
+          </nav>
           <div className={styles.titleRow}>
             <h1 className={styles.title}>Project Collections</h1>
             <span
@@ -476,6 +481,7 @@ export default function ProjectCollectionsClient({
                 : 'Project Scope'}
             </span>
           </div>
+          <Link href="/finance" className={styles.returnLink}>← Return to Finance</Link>
           <p className={styles.subtitle}>
             {activeProject
               ? `${activeProject.name} — ${activeProject.client}`
