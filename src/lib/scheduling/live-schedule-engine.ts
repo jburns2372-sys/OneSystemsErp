@@ -24,8 +24,8 @@ import { calculateCPM, resolveWorkingDayDates, type CPMActivity, type CPMDepende
 import { formatDateOnlyUtc, normalizeToUtcDateOnly } from '@/lib/projects/timeline';
 import { loadProjectCollectionsOverlay } from '@/lib/collections/overlay-store';
 import {
-  getProjectScheduleFreshness,
-  markProjectScheduleSynced,
+  staleSchedule,
+  verifyProjection,
   type ProjectScheduleFreshnessState,
 } from './live-sync-orchestrator';
 import type { prisma as appPrisma } from '@/lib/prisma';
@@ -99,6 +99,7 @@ export interface AutoDetectedConstraint {
   category:
     | 'PROCUREMENT_DELAY'
     | 'MATERIAL_SHORTAGE'
+    | 'PAYROLL_DELAY'
     | 'EQUIPMENT_DOWNTIME'
     | 'CRITICAL_SLIP'
     | 'INSPECTION_PENDING'
@@ -194,7 +195,7 @@ export interface LiveScheduleProjectionResult {
   hasDistinctOriginalBaseline: boolean;
   revisionCode: string | null;
   reportingDate: string;
-  lastSyncedAt: string;
+  lastSyncedAt: string | null;
   freshness: ProjectScheduleFreshnessState;
   // Authoritative dates (distinct: contractual vs forecast!)
   contractualStartDate: string | null;
@@ -370,6 +371,8 @@ export interface PureLiveScheduleInput {
     impactToCriticalPath: boolean;
     approvalStatus: string;
   }>;
+  overduePayroll?: boolean;
+  equipmentUnavailable?: boolean;
   activeWorkerCount?: number | null;
   dataLimitations?: string[];
   freshness?: ProjectScheduleFreshnessState;
@@ -556,6 +559,22 @@ export function calculatePureLiveWorkingSchedule(input: PureLiveScheduleInput): 
 
   // 2) Compute per-activity system-derived actual accomplishment & separate resource readiness
   const constraints: AutoDetectedConstraint[] = [];
+  // Project-wide risks have no activity linkage or verified duration. Never
+  // infer installed quantities, lost days or paid amounts from these flags.
+  for (const category of ['PAYROLL_DELAY', 'EQUIPMENT_DOWNTIME'] as const) {
+    const payroll = category === 'PAYROLL_DELAY';
+    if (!(payroll ? input.overduePayroll : input.equipmentUnavailable)) continue;
+    constraints.push({
+      id: category + '-' + input.projectId, category, severity: 'MEDIUM',
+      activityId: null, activityCode: null, activityName: 'Project resources',
+      sourceReference: payroll ? 'Overdue approved payroll' : 'Active equipment deployments',
+      reason: payroll ? 'Outstanding payroll may affect workforce availability.' : 'Deployed equipment is unavailable.',
+      requiredDate: null, expectedResolutionDate: null, estimatedImpactDays: 0,
+      actionOwner: payroll ? 'Payroll' : 'Fleet Manager',
+      recommendedAction: payroll ? 'Verify settlement before relying on crew availability.' : 'Confirm repair or replacement.',
+      status: 'MONITORING',
+    });
+  }
   const prelimActivities: Array<{
     raw: PureLiveScheduleInput['schedule']['activities'][number];
     progressPct: number;
@@ -1238,7 +1257,7 @@ export function calculatePureLiveWorkingSchedule(input: PureLiveScheduleInput): 
   const hasDistinctOriginalBaseline = Boolean(
     input.originalBaselineActivities && input.originalBaselineActivities.length > 0
   );
-  const freshness = input.freshness ?? getProjectScheduleFreshness(input.projectId);
+  const freshness = input.freshness ?? staleSchedule();
 
   return {
     projectId: input.projectId,
@@ -1250,7 +1269,7 @@ export function calculatePureLiveWorkingSchedule(input: PureLiveScheduleInput): 
     hasDistinctOriginalBaseline,
     revisionCode: input.schedule.revisionCode,
     reportingDate: reportingStr,
-    lastSyncedAt: freshness.lastSyncedAt ?? new Date().toISOString(),
+    lastSyncedAt: freshness.lastSyncedAt,
     freshness,
     contractualStartDate: input.contractualStartDate ? formatDateOnlyUtc(input.contractualStartDate) : null,
     originalContractDurationDays: input.originalContractDurationDays,
@@ -1518,10 +1537,33 @@ function buildLiveSCurveAndCashFlow(params: {
  * tables gracefully with explicit data limitation disclosures).
  */
 export async function computeLiveWorkingScheduleForProject(
+  prisma: SchedulingPrismaClient, projectId: string, scheduleId?: string,
+  reportingDate = new Date(), workerId?: string
+): Promise<LiveScheduleProjectionResult | null> {
+  try {
+    return await prisma.$transaction(async tx => {
+      if (workerId) {
+        const [lock] = await tx.$queryRaw<{ acquired: boolean }[]>
+          `SELECT pg_try_advisory_xact_lock(hashtextextended(${'live-schedule:' + projectId}, 0)) AS acquired`;
+        if (!lock?.acquired) throw new Error('Schedule reconciliation already running');
+      }
+      return calculateSnapshot(tx as unknown as SchedulingPrismaClient, projectId, scheduleId, reportingDate, true, workerId);
+    }, { isolationLevel: 'RepeatableRead', timeout: 30000 });
+  } catch (error) {
+    // A denied optional query aborts a PostgreSQL transaction. Preserve the
+    // existing partial Preview view, but never certify this fallback.
+    if (workerId) throw error;
+    return calculateSnapshot(prisma, projectId, scheduleId, reportingDate, false);
+  }
+}
+
+async function calculateSnapshot(
   prisma: SchedulingPrismaClient,
   projectId: string,
-  scheduleId?: string,
-  reportingDate: Date = new Date()
+  scheduleId: string | undefined,
+  reportingDate: Date,
+  consistent: boolean,
+  workerId?: string
 ): Promise<LiveScheduleProjectionResult | null> {
   const dataLimitations: string[] = [];
   const safe = async <T,>(label: string, fallback: T, fn: () => Promise<T>): Promise<T> => {
@@ -1533,7 +1575,7 @@ export async function computeLiveWorkingScheduleForProject(
         dataLimitations.push(`${label} unavailable under current Preview DB role privileges (pending DBA custody).`);
         return fallback;
       }
-      dataLimitations.push(`${label} could not be queried (${msg.slice(0, 80)}).`);
+      dataLimitations.push(`${label} could not be queried.`);
       return fallback;
     }
   };
@@ -1629,7 +1671,7 @@ export async function computeLiveWorkingScheduleForProject(
     taxProfile,
     expensesAgg,
     consolidatedItems,
-    activeWorkerCount,
+    activeWorkerCount, overduePay, unavailableFleet,
   ] = await Promise.all([
     safe('Accomplishments', [], () =>
       prisma.accomplishment.findMany({
@@ -1692,6 +1734,10 @@ export async function computeLiveWorkingScheduleForProject(
               delivery: { select: { status: true } },
             },
           },
+          returnItems: {
+            where: { materialReturn: { projectId, status: 'COMPLETED' } },
+            select: { returnedQty: true, condition: true },
+          },
           issuanceItems: {
             select: {
               releasedQty: true,
@@ -1704,6 +1750,17 @@ export async function computeLiveWorkingScheduleForProject(
     safe<number | null>('Active Workforce', null, () =>
       prisma.worker.count({ where: { projectId, employmentStatus: 'ACTIVE' } })
     ),
+    safe('Payroll readiness', 0, () => prisma.payroll.count({ where: {
+      projectId, paymentStatus: { in: ['PENDING', 'FAILED', 'UNPAID'] },
+      payrollPeriod: { status: { in: ['APPROVED', 'RELEASED'] }, payrollDate: { lt: normalizeToUtcDateOnly(reportingDate) ?? reportingDate } },
+    } })),
+    safe('Equipment availability', 0, () => prisma.equipmentDeployment.count({ where: {
+      projectId, dateDeployed: { lte: reportingDate }, dateReturned: null,
+      equipment: { OR: [
+        { status: { in: ['MAINTENANCE', 'UNDER_MAINTENANCE', 'DOWN', 'OUT_OF_SERVICE'] } },
+        { maintenances: { some: { completedDate: null, status: 'IN_PROGRESS' } } },
+      ] },
+    } })),
   ]);
 
   // Build real live procurementByBoqId map from ConsolidatedBOQItem -> BOQMapping / itemCode -> AwardedBOQItem!
@@ -1742,11 +1799,13 @@ export async function computeLiveWorkingScheduleForProject(
 
     const orderedQty = Math.max(poOrdered, Number(ci.purchasedQuantity || 0));
     const deliveredAcceptedQty = Math.max(delAccepted, Number(ci.deliveredQty || 0));
-    const issuedQty = Math.max(issuedRel, Number(ci.issuedQuantity || 0));
-    const availableStockQty = Math.max(0, deliveredAcceptedQty - issuedQty);
+    const { issuedQty, availableStockQty } = netMaterialReadiness(
+      deliveredAcceptedQty, Math.max(issuedRel, Number(ci.issuedQuantity || 0)), ci.returnItems
+    );
 
     let latestEta: Date | null = null;
     for (const pi of ci.poItems ?? []) {
+      if (['DRAFT', 'CANCELLED', 'REJECTED'].includes(String(pi.po?.status).toUpperCase())) continue;
       const eta = pi.po?.deliveryDate ? normalizeToUtcDateOnly(pi.po.deliveryDate) : null;
       if (eta && (!latestEta || eta.getTime() > latestEta.getTime())) latestEta = eta;
     }
@@ -1827,9 +1886,8 @@ export async function computeLiveWorkingScheduleForProject(
     }
   }
 
-  const freshness = markProjectScheduleSynced(projectId);
-
-  return calculatePureLiveWorkingSchedule({
+  const inputs: PureLiveScheduleInput = {
+    overduePayroll: overduePay > 0, equipmentUnavailable: unavailableFleet > 0,
     projectId,
     reportingDate,
     contractualStartDate: project.startDate,
@@ -1938,6 +1996,28 @@ export async function computeLiveWorkingScheduleForProject(
     })),
     activeWorkerCount,
     dataLimitations,
-    freshness,
-  });
+  };
+  const result = calculatePureLiveWorkingSchedule(inputs);
+  if (consistent && !dataLimitations.length) {
+    result.freshness = await verifyProjection(prisma, projectId, schedule.id,
+      { ...inputs, reportingDate: result.reportingDate, overduePay, unavailableFleet,
+        progress: result.actualApprovedProgressPct, forecast: result.liveForecastCompletionDate }, workerId);
+    result.lastSyncedAt = result.freshness.lastSyncedAt;
+  }
+  return result;
+}
+
+export function netMaterialReadiness(delivered: number, issued: number,
+  completedReturns: Array<{ returnedQty: number; condition: string }>) {
+  let returned = 0;
+  let reusable = 0;
+  for (const item of completedReturns) {
+    const qty = Math.max(0, item.returnedQty);
+    returned += qty;
+    if (item.condition === 'GOOD') reusable += qty;
+  }
+  return {
+    issuedQty: Math.max(0, issued - returned),
+    availableStockQty: Math.max(0, delivered - issued + Math.min(issued, reusable)),
+  };
 }

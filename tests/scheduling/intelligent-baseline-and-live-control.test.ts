@@ -6,7 +6,7 @@ import {
   EXECUTION_METHOD_LIBRARY_VERSION,
 } from '../../src/lib/scheduling/execution-method-library';
 import { synthesizeMasterSchedulePlan } from '../../src/lib/scheduling/intelligent-schedule-generator';
-import { calculatePureLiveWorkingSchedule } from '../../src/lib/scheduling/live-schedule-engine';
+import { calculatePureLiveWorkingSchedule, netMaterialReadiness } from '../../src/lib/scheduling/live-schedule-engine';
 import {
   buildSchedulingReport,
   exportSchedulingReportToXlsx,
@@ -17,10 +17,8 @@ import {
   type ProjectSchedulingStudy,
 } from '../../src/lib/scheduling/document-intelligence-study';
 import {
-  getProjectScheduleFreshness,
-  markProjectScheduleSynced,
+  verifyProjection,
   notifyProjectScheduleImpact,
-  resetProjectScheduleSyncStateForTests,
 } from '../../src/lib/scheduling/live-sync-orchestrator';
 
 function makeStudy(overrides: Partial<ProjectSchedulingStudy>): ProjectSchedulingStudy {
@@ -504,6 +502,7 @@ test('§5 Activity-Specific Shared BOQ Attribution (100/50/50 -> 40 under Act A 
 
 test('§6, §7 & §9 Uncapped Ahead-of-Schedule Historical S-Curve, Independent Original vs Current Baseline, Productivity Remaining Duration (60/5=12d) & Provisional Terms Disclosure', () => {
   const live = calculatePureLiveWorkingSchedule({
+    equipmentUnavailable: true, overduePayroll: true,
     projectId: 'proj-scurve',
     reportingDate: new Date('2027-01-31T00:00:00.000Z'),
     contractualStartDate: new Date('2027-01-01T00:00:00.000Z'),
@@ -586,42 +585,57 @@ test('§6, §7 & §9 Uncapped Ahead-of-Schedule Historical S-Curve, Independent 
 
   // §9 Explicit PROVISIONAL_ASSUMPTION financial terms disclosure & separate actual cost
   assert.equal(live.financialTermsStatus, 'PROVISIONAL_ASSUMPTION');
+  assert.equal(live.freshness.status, 'STALE');
+  assert.equal(live.lastSyncedAt, null);
+  assert.ok(live.constraints.some(c => c.category === 'PAYROLL_DELAY'));
+  assert.ok(live.constraints.some(c => c.category === 'EQUIPMENT_DOWNTIME'));
   assert.equal(live.actualProjectCostToDate, 31_500);
   assert.equal(live.earnedValueAmount, 40_000);
 });
 
-test('§8 Event-Driven Live Sync Orchestrator enforces idempotency, staleness & fresh sync transitions', async () => {
-  resetProjectScheduleSyncStateForTests('proj-sync-test');
-  const first = await notifyProjectScheduleImpact(
-    {
-      projectId: 'proj-sync-test',
-      eventType: 'ACCOMPLISHMENT_APPROVED',
-      sourceId: 'acc-99',
-      idempotencyKey: 'ACCOMPLISHMENT_APPROVED:acc-99',
-    },
-    { skipRevalidate: true }
-  );
-  assert.equal(first.accepted, true);
-  assert.equal(first.duplicate, false);
-  assert.equal(first.freshness.status, 'STALE');
-  assert.equal(first.freshness.lastImpactEvent, 'ACCOMPLISHMENT_APPROVED');
+test('Durable receipts survive client replacement, retries and lost notifications', async () => {
+  const rows: any[] = [];
+  let failing = false;
+  function client(): any {
+    const matches = (where: any) => rows.filter(row =>
+      row.transactionId === where.transactionId && row.actionType === where.actionType);
+    return { auditLog: {
+      async create({ data }: any) {
+        if (failing) throw Error('interrupted');
+        if (rows.some(row => row.id === data.id)) throw { code: 'P2002' };
+        const row = { ...data, createdAt: new Date(rows.length + 1) };
+        rows.push(row);
+        return row;
+      },
+      async findMany({ where }: any) { return matches(where).reverse(); },
+      async findFirst({ where }: any) { return matches(where).pop() ?? null; },
+      async count({ where }: any) { return matches(where).length; },
+    } };
+  }
+  const read = (value: number, worker?: string) => verifyProjection(client(), 'p', 's', { value }, worker);
+  assert.equal((await read(1)).status, 'STALE');
+  const notify = () => notifyProjectScheduleImpact({
+    projectId: 'p', sourceId: 'a', eventType: 'ACCOMPLISHMENT_APPROVED', idempotencyKey: 'e',
+  }, { store: client(), skipRevalidate: true });
+  const results = await Promise.all([notify(), notify()]);
+  assert.equal(results.filter(r => r.duplicate).length, 1);
+  assert.equal((await read(1)).pendingEventCount, 1);
+  failing = true;
+  await assert.rejects(read(1, 'worker'));
+  failing = false;
+  assert.equal((await read(1, 'worker')).status, 'FRESH');
+  assert.equal((await read(1)).status, 'FRESH');
+  await read(1, 'worker');
+  assert.equal(rows.length, 2);
+  assert.equal((await read(2)).status, 'STALE');
+  await read(2, 'worker');
+  assert.equal((await read(1)).status, 'STALE');
+  assert.equal((await read(2)).status, 'FRESH');
+  assert.equal((await verifyProjection(client(), 'other', 's', { value: 2 })).status, 'STALE');
+});
 
-  // Duplicate event replay must be deduplicated cleanly
-  const dup = await notifyProjectScheduleImpact(
-    {
-      projectId: 'proj-sync-test',
-      eventType: 'ACCOMPLISHMENT_APPROVED',
-      sourceId: 'acc-99',
-      idempotencyKey: 'ACCOMPLISHMENT_APPROVED:acc-99',
-    },
-    { skipRevalidate: true }
-  );
-  assert.equal(dup.accepted, false);
-  assert.equal(dup.duplicate, true);
-
-  // Syncing transitions projection freshness back to FRESH
-  const synced = markProjectScheduleSynced('proj-sync-test', new Date(Date.now() + 1000));
-  assert.equal(synced.status, 'FRESH');
-  assert.equal(getProjectScheduleFreshness('proj-sync-test').pendingEventCount, 0);
-  resetProjectScheduleSyncStateForTests('proj-sync-test');
+test('Only usable completed returns replenish available material', () => {
+  assert.deepEqual(netMaterialReadiness(20, 15, [
+    { condition: 'GOOD', returnedQty: 3 }, { condition: 'DAMAGED', returnedQty: 2 },
+  ]), { issuedQty: 10, availableStockQty: 8 });
 });
