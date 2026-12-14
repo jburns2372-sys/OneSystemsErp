@@ -3,6 +3,79 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { backendPrisma } from '../lib/prismaRls';
 const prisma = backendPrisma;
+
+// ---------------------------------------------------------------------------
+// Variation Order authorization helpers (verified signed actor + project scope)
+// ---------------------------------------------------------------------------
+const VO_SERVER_CONTROLLED_FIELDS = [
+  'id',
+  'voNumber',
+  'currentStatus',
+  'requestedById',
+  'approvedForImplementation',
+  'approvedForProcurement',
+  'approvedForSubcontracting',
+  'approvedForJobOrder',
+  'approvedForBilling',
+  'createdAt',
+  'updatedAt',
+];
+const VO_FINAL_APPROVAL_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'EXECUTIVE',
+  'PROJECT_DIRECTOR',
+]);
+const VO_STAGE_EXPECTED_STATUS: Record<string, string> = {
+  TECHNICAL_REVIEW: 'SUBMITTED',
+  COST_REVIEW: 'FOR_COSTING',
+  PM_REVIEW: 'FOR_PM_REVIEW',
+  FINANCE_REVIEW: 'FOR_FINANCE_REVIEW',
+  PD_APPROVAL: 'FOR_PD_APPROVAL',
+};
+const VO_LOCKED_STATUSES = new Set(['APPROVED', 'REJECTED']);
+
+class VoAccessError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+  }
+}
+
+function requireVerifiedVoActor(req: any): { userId: string; role: string } {
+  const userId = req?.user?.id;
+  const role = String(req?.user?.role || '').trim().toUpperCase();
+  if (!userId) throw new VoAccessError('VO_UNAUTHORIZED', 401);
+  return { userId, role };
+}
+
+async function assertVoProjectAccessForActor(actor: { userId: string; role: string }, voId: string) {
+  if (!voId) throw new VoAccessError('VO_ID_REQUIRED', 400);
+  const vo = await prisma.variationOrder.findUnique({
+    where: { id: voId },
+    select: { id: true, projectId: true, currentStatus: true, requestedById: true },
+  });
+  if (!vo) throw new VoAccessError('VO_NOT_FOUND', 404);
+  await assertBackendProjectAccess(prisma, actor.userId, actor.role, vo.projectId);
+  return vo;
+}
+
+async function assertEditableVoForActor(actor: { userId: string; role: string }, voId: string) {
+  const vo = await assertVoProjectAccessForActor(actor, voId);
+  if (VO_LOCKED_STATUSES.has(String(vo.currentStatus))) {
+    throw new VoAccessError(`VO_LOCKED: ${vo.currentStatus} variation orders cannot be modified`, 409);
+  }
+  return vo;
+}
+
+function voErrorStatus(error: any): number {
+  if (error instanceof VoAccessError) return error.status;
+  const msg = String(error?.message || '');
+  if (/UBOQ_PBAC_UNAUTHORIZED|ACCESS_DENIED|not assigned|forbidden/i.test(msg)) return 403;
+  if (/UBOQ_PROJECT_NOT_FOUND/i.test(msg)) return 404;
+  return 500;
+}
 import {
   VariationOrder,
   VariationOrderItem,
@@ -501,7 +574,17 @@ router.post('/getProjectAwardedBOQItems', async (req, res) => {
 
 router.post('/createVariationOrder', async (req, res) => {
   try {
-    const { data } = req.body;
+    const actor = requireVerifiedVoActor(req);
+    const rawData = (req.body?.data ?? {}) as Record<string, unknown>;
+    // Server-controlled lifecycle/identity fields must never be supplied by the client.
+    const data: Record<string, any> = { ...rawData };
+    for (const field of VO_SERVER_CONTROLLED_FIELDS) delete data[field];
+    if (typeof data.projectId !== 'string' || !data.projectId) {
+      return res.status(400).json({ success: false, error: 'VO_PROJECT_REQUIRED' });
+    }
+    await assertBackendProjectAccess(prisma, actor.userId, actor.role, data.projectId);
+    data.requestedById = actor.userId;
+    data.currentStatus = 'DRAFT';
     if (data.variationCategory === 'SUBCONTRACTOR' && data.subcontractPackageId) {
        const existingActiveVO = await prisma.variationOrder.findFirst({
          where: {
@@ -551,13 +634,15 @@ router.post('/createVariationOrder', async (req, res) => {
     });
     res.json({ success: true, data: newVo });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/addVariationOrderItem', async (req, res) => {
   try {
+    const actor = requireVerifiedVoActor(req);
     const { voId, data } = req.body;
+    await assertEditableVoForActor(actor, voId);
     const item = await prisma.variationOrderItem.create({
       data: {
         ...data,
@@ -567,55 +652,82 @@ router.post('/addVariationOrderItem', async (req, res) => {
     await recalculateVariationOrderTotals(voId);
     res.json({ success: true, data: item });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/deleteVariationOrderItem', async (req, res) => {
   try {
+    const actor = requireVerifiedVoActor(req);
     const { itemId, voId } = req.body;
+    await assertEditableVoForActor(actor, voId);
+    const existing = await prisma.variationOrderItem.findFirst({ where: { id: itemId, variationOrderId: voId }, select: { id: true } });
+    if (!existing) return res.status(404).json({ success: false, error: 'VO_ITEM_NOT_FOUND' });
     await prisma.variationOrderItem.delete({
       where: { id: itemId }
     });
     await recalculateVariationOrderTotals(voId);
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/recalculateVariationOrderTotals', async (req, res) => {
   try {
+    const actor = requireVerifiedVoActor(req);
     const { voId } = req.body;
+    await assertVoProjectAccessForActor(actor, voId);
     await recalculateVariationOrderTotals(voId);
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/submitVariationOrder', async (req, res) => {
   try {
+    const actor = requireVerifiedVoActor(req);
     const { id } = req.body;
+    await assertEditableVoForActor(actor, id);
     const updated = await prisma.variationOrder.update({
       where: { id },
       data: { currentStatus: 'SUBMITTED' }
     });
     res.json({ success: true, data: updated });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
 router.post('/approveVariationOrderStage', async (req, res) => {
   try {
-    const { voId, stage, action, userId, remarks } = req.body;
+    const actor = requireVerifiedVoActor(req);
+    const { voId, stage, action, remarks } = req.body;
+    const current = await assertVoProjectAccessForActor(actor, voId);
+    const expectedStatus = VO_STAGE_EXPECTED_STATUS[String(stage)];
+    if (!expectedStatus) {
+      return res.status(400).json({ success: false, error: 'VO_INVALID_STAGE' });
+    }
+    if (!['APPROVED', 'REJECTED', 'RETURNED'].includes(String(action))) {
+      return res.status(400).json({ success: false, error: 'VO_INVALID_ACTION' });
+    }
+    if (current.currentStatus !== expectedStatus) {
+      return res.status(409).json({
+        success: false,
+        error: `VO_STAGE_OUT_OF_SEQUENCE: ${stage} requires status ${expectedStatus}, found ${current.currentStatus}`,
+      });
+    }
+    if (stage === 'PD_APPROVAL' && !VO_FINAL_APPROVAL_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_FINAL_APPROVAL_FORBIDDEN' });
+    }
     await prisma.variationOrderApproval.create({
       data: {
         variationOrderId: voId,
         stage,
         action,
-        actionById: userId,
+        // Approver identity always comes from the verified signed session, never the request body.
+        actionById: actor.userId,
         remarks
       }
     });
@@ -657,7 +769,7 @@ router.post('/approveVariationOrderStage', async (req, res) => {
     }
     res.json({ success: true, data: updated });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
 });
 
