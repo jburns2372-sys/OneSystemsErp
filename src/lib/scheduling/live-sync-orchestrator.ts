@@ -183,15 +183,13 @@ export async function notifyProjectScheduleImpact(
     }
   };
 
-  if (state.inFlight) {
-    state.inFlight = state.inFlight.then(runSync).catch(() => {});
-  } else {
-    state.inFlight = runSync().finally(() => {
-      if (state.inFlight) state.inFlight = null;
-    });
-  }
+  const next = (state.inFlight ?? Promise.resolve()).then(runSync).catch(() => {});
+  state.inFlight = next;
+  next.finally(() => {
+    if (state.inFlight === next) state.inFlight = null;
+  });
 
-  await state.inFlight;
+  await next;
   return {
     accepted: true,
     duplicate: false,

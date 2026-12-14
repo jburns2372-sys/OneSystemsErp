@@ -51,10 +51,10 @@ export async function processIssuanceSlip(issuanceId: string, warehousemanId: st
   if (result.success) {
     revalidatePath('/material-issuance');
     revalidatePath('/inventory/stocks');
-    const activeProjectId = result.projectId || (await cookies()).get('activeProjectId')?.value;
-    if (activeProjectId) {
+    const committedProjectId = result.projectId || result.issuance?.projectId;
+    if (committedProjectId) {
       await notifyProjectScheduleImpact({
-        projectId: activeProjectId,
+        projectId: committedProjectId,
         eventType: 'MATERIAL_ISSUED',
         sourceId: issuanceId,
         idempotencyKey: `MATERIAL_ISSUED:${issuanceId}`,

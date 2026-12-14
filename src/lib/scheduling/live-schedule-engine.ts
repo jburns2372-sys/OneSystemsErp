@@ -460,6 +460,7 @@ export function calculatePureLiveWorkingSchedule(input: PureLiveScheduleInput): 
   const boqLastWorkDate = new Map<string, Date>();
   // Key: `${activityId}::${boqItemId}` -> verified net quantity attributed specifically to that activity
   const explicitActBoqQty = new Map<string, number>();
+  const seenExplicitAttrKeys = new Set<string>();
   const explicitActFirstDate = new Map<string, Date>();
   const explicitActLastDate = new Map<string, Date>();
   // Chronological historical earned-value events (honors actual work date & negative reversals!)
@@ -486,6 +487,7 @@ export function calculatePureLiveWorkingSchedule(input: PureLiveScheduleInput): 
 
       if (item.activityId) {
         const k = `${item.activityId}::${item.boqItemId}`;
+        seenExplicitAttrKeys.add(`${acc.id}::${k}`);
         explicitActBoqQty.set(k, (explicitActBoqQty.get(k) ?? 0) + qty);
         if (workDate && qty > 0) {
           const pMin = explicitActFirstDate.get(item.activityId);
@@ -529,6 +531,8 @@ export function calculatePureLiveWorkingSchedule(input: PureLiveScheduleInput): 
     }
     if (targetBoqId) {
       const k = `${upd.activityId}::${targetBoqId}`;
+      if (seenExplicitAttrKeys.has(`${upd.accomplishmentId}::${k}`)) continue;
+      seenExplicitAttrKeys.add(`${upd.accomplishmentId}::${k}`);
       explicitActBoqQty.set(k, (explicitActBoqQty.get(k) ?? 0) + updQty);
       if (workDate && updQty > 0) {
         const pMin = explicitActFirstDate.get(upd.activityId);

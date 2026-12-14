@@ -57,10 +57,10 @@ export async function approveDelivery(deliveryId: string) {
     revalidatePath(`/deliveries/${deliveryId}`);
     revalidatePath('/deliveries');
     revalidatePath('/inventory');
-    const activeProjectId = result.projectId || (await cookies()).get('activeProjectId')?.value;
-    if (activeProjectId) {
+    const committedProjectId = result.projectId || result.delivery?.po?.mr?.projectId;
+    if (committedProjectId) {
       await notifyProjectScheduleImpact({
-        projectId: activeProjectId,
+        projectId: committedProjectId,
         eventType: 'DELIVERY_ACCEPTED',
         sourceId: deliveryId,
         idempotencyKey: `DELIVERY_ACCEPTED:${deliveryId}`,

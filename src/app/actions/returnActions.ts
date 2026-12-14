@@ -52,10 +52,10 @@ export async function processMaterialReturn(returnId: string, warehousemanId: st
       revalidatePath('/material-issuance');
       revalidatePath('/inventory');
       revalidatePath('/inventory/stocks');
-      const activeProjectId = result.projectId || (await cookies()).get('activeProjectId')?.value;
-      if (activeProjectId) {
+      const committedProjectId = result.projectId || result.returnSlip?.projectId;
+      if (committedProjectId) {
         await notifyProjectScheduleImpact({
-          projectId: activeProjectId,
+          projectId: committedProjectId,
           eventType: 'MATERIAL_RETURNED',
           sourceId: returnId,
           idempotencyKey: `MATERIAL_RETURNED:${returnId}`,

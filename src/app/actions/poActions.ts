@@ -46,10 +46,10 @@ export async function approvePurchaseOrder(poId: string) {
 
   if (result.success) {
     revalidatePath('/procurement/purchase-orders');
-    const activeProjectId = result.projectId || (await cookies()).get('activeProjectId')?.value;
-    if (activeProjectId) {
+    const committedProjectId = result.projectId || result.po?.mr?.projectId;
+    if (committedProjectId) {
       await notifyProjectScheduleImpact({
-        projectId: activeProjectId,
+        projectId: committedProjectId,
         eventType: 'PURCHASE_ORDER_COMMITTED',
         sourceId: poId,
         idempotencyKey: `PURCHASE_ORDER_COMMITTED:${poId}`,
