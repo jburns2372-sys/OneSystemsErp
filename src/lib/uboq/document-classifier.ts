@@ -73,6 +73,22 @@ export function classifyProjectDocumentFile(fileName: string): ProposedDocumentC
     };
   }
 
+  // 1b. Multi-sheet Awarded BOQ / POW workbooks (e.g., "ABC, POW, S-CURVE ... AWARDED.xlsx")
+  //     must route to Awarded BOQ extraction rather than evidence-only agency estimate storage.
+  if (
+    isSpreadsheet &&
+    /\bawarded\b/i.test(base) &&
+    (/\b(boq|uboq|pow|abc|s[\s-]?curve|program\s*of\s*works?|bill\s*of\s*quantit|detailed\s*estimate|cost\s*estimate)\b/i.test(base) ||
+      !/\b(drawings?|permits?|photos?|receipts?|invoices?)\b/i.test(base))
+  ) {
+    return {
+      roleCode: 'CONTRACT_BOQ',
+      suggestedLabel: 'Awarded BOQ',
+      confidence: 'HIGH',
+      reason: 'Matched awarded project workbook / multi-sheet BOQ naming',
+    };
+  }
+
   // 2. Program of Works / Agency Estimate / ABC
   if (/\bpow\b|program\s*of\s*works?|agency\s*estimate|\babc\b|approved\s*budget/i.test(base)) {
     return {

@@ -27,17 +27,33 @@ export interface StreamedXlsxCell {
   readonly formula: string | null;
 }
 
+export type StreamedXlsxSheetVisibility = 'visible' | 'hidden' | 'veryHidden';
+
+export interface StreamedXlsxMergeRange {
+  readonly ref: string;
+  readonly startRow: number;
+  readonly endRow: number;
+  readonly startCol: number;
+  readonly endCol: number;
+}
+
 export interface StreamedXlsxRow {
   readonly rowNumber: number;
+  readonly hidden?: boolean;
   readonly cells: ReadonlyArray<StreamedXlsxCell>;
 }
 
 export interface StreamedXlsxSheetStats {
   readonly sheetName: string;
   readonly displayOrder: number;
+  readonly visibility: StreamedXlsxSheetVisibility;
+  readonly isHidden: boolean;
   readonly xmlBytes: number;
   readonly rowCount: number;
+  readonly hiddenRowCount: number;
   readonly cellCount: number;
+  readonly formulaCount: number;
+  readonly mergedRangeCount: number;
 }
 
 export interface StreamedXlsxLimits {
@@ -242,7 +258,10 @@ async function streamSharedStrings(
   return strings;
 }
 
-function parseWorkbookSheetTargets(workbookXml: string, relsXml: string): Array<{ name: string; target: string }> {
+function parseWorkbookSheetTargets(
+  workbookXml: string,
+  relsXml: string
+): Array<{ name: string; target: string; visibility: StreamedXlsxSheetVisibility }> {
   const relMap = new Map<string, string>();
   const relRe = /<(?:[a-zA-Z0-9_]+:)?Relationship\b([^>]*)\/?>/g;
   let relMatch: RegExpExecArray | null;
@@ -255,19 +274,37 @@ function parseWorkbookSheetTargets(workbookXml: string, relsXml: string): Array<
     }
   }
 
-  const sheets: Array<{ name: string; target: string }> = [];
+  const sheets: Array<{ name: string; target: string; visibility: StreamedXlsxSheetVisibility }> = [];
   const sheetRe = /<(?:[a-zA-Z0-9_]+:)?sheet\b([^>]*)\/?>/g;
   let sheetMatch: RegExpExecArray | null;
   while ((sheetMatch = sheetRe.exec(workbookXml)) !== null) {
     const attrs = sheetMatch[1];
     const name = parseXmlAttr(attrs, 'name') || `Sheet${sheets.length + 1}`;
     const rId = parseXmlAttr(attrs, 'r:id') || parseXmlAttr(attrs, 'id');
+    const rawState = (parseXmlAttr(attrs, 'state') || '').trim();
+    const visibility: StreamedXlsxSheetVisibility =
+      rawState === 'veryHidden' ? 'veryHidden' : rawState === 'hidden' ? 'hidden' : 'visible';
     const target = rId ? relMap.get(rId) : null;
     if (target) {
-      sheets.push({ name, target });
+      sheets.push({ name, target, visibility });
     }
   }
   return sheets;
+}
+
+function parseMergeCellRef(ref: string): StreamedXlsxMergeRange | null {
+  const parts = ref.trim().split(':');
+  if (parts.length !== 2) return null;
+  const s = parseCellRef(parts[0]);
+  const e = parseCellRef(parts[1]);
+  if (!s || !e) return null;
+  return {
+    ref: ref.trim().toUpperCase(),
+    startRow: Math.min(s.row, e.row),
+    endRow: Math.max(s.row, e.row),
+    startCol: Math.min(s.col, e.col),
+    endCol: Math.max(s.col, e.col),
+  };
 }
 
 interface SharedFormulaAnchor {
@@ -449,7 +486,13 @@ async function streamSingleWorksheetRows(params: {
   maxSheetRows: number;
   maxSheetCols: number;
   remainingCellBudget: number;
-}): Promise<{ rows: StreamedXlsxRow[]; totalCells: number }> {
+}): Promise<{
+  rows: StreamedXlsxRow[];
+  totalCells: number;
+  hiddenRowCount: number;
+  formulaCount: number;
+  mergedRanges: StreamedXlsxMergeRange[];
+}> {
   const {
     buf,
     entry,
@@ -468,13 +511,34 @@ async function streamSingleWorksheetRows(params: {
   }
 
   const rows: StreamedXlsxRow[] = [];
+  const mergedRanges: StreamedXlsxMergeRange[] = [];
   const sharedFormulas = new Map<string, SharedFormulaAnchor>();
   let totalCells = 0;
+  let hiddenRowCount = 0;
+  let formulaCount = 0;
   let bytesRead = 0;
   let carry = '';
+  let postSheetDataTail = '';
+  let pastSheetData = false;
   let sequentialRow = 0;
+  const MAX_CAPTURED_MERGES = 25_000;
+  const MAX_TAIL_CAPTURE_BYTES = 2 * 1024 * 1024;
   const rowCloseRe = /<\/(?:[a-zA-Z0-9_]+:)?row>/g;
   const rowOpenRe = /<(?:[a-zA-Z0-9_]+:)?row\b([^>]*)>/;
+  const mergeCellRe = /<(?:[a-zA-Z0-9_]+:)?mergeCell\b[^>]*\bref\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*\/?>/g;
+
+  const extractMergesFromBuffer = (text: string) => {
+    if (mergedRanges.length >= MAX_CAPTURED_MERGES) return;
+    mergeCellRe.lastIndex = 0;
+    let mm: RegExpExecArray | null;
+    while ((mm = mergeCellRe.exec(text)) !== null) {
+      const parsed = parseMergeCellRef(mm[1] ?? mm[2] ?? '');
+      if (parsed) {
+        mergedRanges.push(parsed);
+        if (mergedRanges.length >= MAX_CAPTURED_MERGES) break;
+      }
+    }
+  };
 
   for await (const chunk of createEntryReadable(buf, entry)) {
     const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -484,7 +548,28 @@ async function streamSingleWorksheetRows(params: {
         `UBOQ_XLSX_LIMIT_EXCEEDED: Sheet "${sheetName}" exceeded the ${(maxSheetXmlBytes / (1024 * 1024)).toFixed(0)} MB streaming limit`
       );
     }
-    carry += b.toString('utf8');
+    const chunkText = b.toString('utf8');
+
+    if (pastSheetData) {
+      if (postSheetDataTail.length < MAX_TAIL_CAPTURE_BYTES) {
+        postSheetDataTail += chunkText;
+        const mergeCloseIdx = postSheetDataTail.indexOf('</mergeCells>');
+        if (mergeCloseIdx >= 0) {
+          extractMergesFromBuffer(postSheetDataTail.slice(0, mergeCloseIdx));
+          postSheetDataTail = '';
+        } else if (postSheetDataTail.length > 512 * 1024) {
+          // Process complete mergeCell tags incrementally while keeping last 128 chars for split tag boundary
+          const safeCut = postSheetDataTail.lastIndexOf('>');
+          if (safeCut > 0) {
+            extractMergesFromBuffer(postSheetDataTail.slice(0, safeCut + 1));
+            postSheetDataTail = postSheetDataTail.slice(safeCut + 1);
+          }
+        }
+      }
+      continue;
+    }
+
+    carry += chunkText;
 
     // Discard pre-sheetData preamble (<cols><col max="16384"/>, styles, sheetViews) immediately without allocating column objects
     const sheetDataOpen = carry.indexOf('<sheetData');
@@ -508,6 +593,8 @@ async function streamSingleWorksheetRows(params: {
       const rowAttrs = openMatch[1] ?? '';
       const rowInner = openSlice.slice(openMatch.index + openMatch[0].length);
       const rAttr = parseXmlAttr(rowAttrs, 'r');
+      const hiddenAttr = (parseXmlAttr(rowAttrs, 'hidden') || '').trim().toLowerCase();
+      const isRowHidden = hiddenAttr === '1' || hiddenAttr === 'true';
       const rowNumber = rAttr ? Number.parseInt(rAttr, 10) : sequentialRow + 1;
       sequentialRow = Number.isFinite(rowNumber) && rowNumber > 0 ? rowNumber : sequentialRow + 1;
 
@@ -528,30 +615,45 @@ async function streamSingleWorksheetRows(params: {
       }
 
       totalCells += cells.length;
+      if (isRowHidden) hiddenRowCount++;
+      for (const c of cells) {
+        if (c.formula) formulaCount++;
+      }
       if (totalCells > remainingCellBudget) {
         throw new Error(
           `UBOQ_XLSX_LIMIT_EXCEEDED: Workbook exceeds the aggregate cell processing budget. Remove unrelated supporting sheets and retry with only the BOQ sheets.`
         );
       }
 
-      rows.push({ rowNumber: sequentialRow, cells });
+      rows.push({ rowNumber: sequentialRow, ...(isRowHidden ? { hidden: true } : {}), cells });
     }
 
     if (lastEnd > 0) {
       carry = carry.slice(lastEnd);
-    } else if (carry.length > 8 * 1024 * 1024) {
-      // If we are past </sheetData> (e.g. huge mergeCells/conditionalFormatting/extLst tail), stop scanning safely
-      if (carry.includes('</sheetData>')) {
-        carry = '';
-      } else {
-        throw new Error(
-          `UBOQ_XLSX_LIMIT_EXCEEDED: Sheet "${sheetName}" contains an oversized XML row exceeding safe streaming memory`
-        );
+    }
+
+    const sheetDataCloseIdx = carry.indexOf('</sheetData>');
+    if (sheetDataCloseIdx >= 0) {
+      pastSheetData = true;
+      postSheetDataTail = carry.slice(sheetDataCloseIdx + '</sheetData>'.length);
+      carry = '';
+      const mergeCloseIdx = postSheetDataTail.indexOf('</mergeCells>');
+      if (mergeCloseIdx >= 0) {
+        extractMergesFromBuffer(postSheetDataTail.slice(0, mergeCloseIdx));
+        postSheetDataTail = '';
       }
+    } else if (carry.length > 8 * 1024 * 1024) {
+      throw new Error(
+        `UBOQ_XLSX_LIMIT_EXCEEDED: Sheet "${sheetName}" contains an oversized XML row exceeding safe streaming memory`
+      );
     }
   }
 
-  return { rows, totalCells };
+  if (postSheetDataTail.length > 0) {
+    extractMergesFromBuffer(postSheetDataTail);
+  }
+
+  return { rows, totalCells, hiddenRowCount, formulaCount, mergedRanges };
 }
 
 /**
@@ -564,12 +666,17 @@ export async function streamVerifiedXlsxWorksheets(
   onSheet: (sheet: {
     readonly sheetName: string;
     readonly displayOrder: number;
+    readonly visibility: StreamedXlsxSheetVisibility;
+    readonly isHidden: boolean;
     readonly rows: ReadonlyArray<StreamedXlsxRow>;
+    readonly mergedRanges: ReadonlyArray<StreamedXlsxMergeRange>;
   }) => void,
   limits?: StreamedXlsxLimits
 ): Promise<{
   readonly sheetsProcessed: ReadonlyArray<StreamedXlsxSheetStats>;
   readonly totalCellsParsed: number;
+  readonly totalFormulasParsed: number;
+  readonly externalLinkCount: number;
   readonly skippedNonDataEntries: number;
 }> {
   const maxWorksheets = limits?.maxWorksheets ?? MAX_XLSX_WORKSHEETS;
@@ -583,8 +690,12 @@ export async function streamVerifiedXlsxWorksheets(
 
   const { entries } = listVerifiedOfficeZipEntries(buffer);
   const byName = new Map<string, VerifiedOfficeZipEntry>();
+  let externalLinkCount = 0;
   for (const e of entries) {
     byName.set(e.name, e);
+    if (/^xl\/externalLinks\/externalLink\d+\.xml$/i.test(e.name)) {
+      externalLinkCount++;
+    }
   }
 
   const wbEntry = byName.get('xl/workbook.xml');
@@ -608,7 +719,7 @@ export async function streamVerifiedXlsxWorksheets(
 
   // Enforce aggregate worksheet XML budget BEFORE expanding any worksheet
   let totalPlannedSheetXmlBytes = 0;
-  const resolvedSheets: Array<{ name: string; entry: VerifiedOfficeZipEntry }> = [];
+  const resolvedSheets: Array<{ name: string; visibility: StreamedXlsxSheetVisibility; entry: VerifiedOfficeZipEntry }> = [];
   for (const st of sheetTargets) {
     const entry = byName.get(st.target);
     if (!entry) continue;
@@ -623,7 +734,7 @@ export async function streamVerifiedXlsxWorksheets(
         `UBOQ_XLSX_LIMIT_EXCEEDED: Combined worksheet XML (${(totalPlannedSheetXmlBytes / (1024 * 1024)).toFixed(1)} MB) exceeds the ${(maxTotalSheetXmlBytes / (1024 * 1024)).toFixed(0)} MB limit. Remove large supporting sheets and retry.`
       );
     }
-    resolvedSheets.push({ name: st.name, entry });
+    resolvedSheets.push({ name: st.name, visibility: st.visibility, entry });
   }
 
   const sstEntry = byName.get('xl/sharedStrings.xml');
@@ -633,11 +744,13 @@ export async function streamVerifiedXlsxWorksheets(
 
   const sheetsProcessed: StreamedXlsxSheetStats[] = [];
   let totalCellsParsed = 0;
+  let totalFormulasParsed = 0;
 
   for (let idx = 0; idx < resolvedSheets.length; idx++) {
-    const { name, entry } = resolvedSheets[idx];
+    const { name, visibility, entry } = resolvedSheets[idx];
+    const isHidden = visibility !== 'visible';
     const remainingBudget = maxTotalCells - totalCellsParsed;
-    const { rows, totalCells } = await streamSingleWorksheetRows({
+    const { rows, totalCells, hiddenRowCount, formulaCount, mergedRanges } = await streamSingleWorksheetRows({
       buf: buffer,
       entry,
       sheetName: name,
@@ -648,18 +761,27 @@ export async function streamVerifiedXlsxWorksheets(
       remainingCellBudget: remainingBudget,
     });
     totalCellsParsed += totalCells;
+    totalFormulasParsed += formulaCount;
     sheetsProcessed.push({
       sheetName: name,
       displayOrder: idx + 1,
+      visibility,
+      isHidden,
       xmlBytes: entry.uncompressedSize,
       rowCount: rows.length,
+      hiddenRowCount,
       cellCount: totalCells,
+      formulaCount,
+      mergedRangeCount: mergedRanges.length,
     });
     // Hand off this sheet immediately and allow its rows to be GC'd before streaming the next sheet
     onSheet({
       sheetName: name,
       displayOrder: idx + 1,
+      visibility,
+      isHidden,
       rows,
+      mergedRanges,
     });
   }
 
@@ -667,6 +789,8 @@ export async function streamVerifiedXlsxWorksheets(
   return {
     sheetsProcessed,
     totalCellsParsed,
+    totalFormulasParsed,
+    externalLinkCount,
     skippedNonDataEntries: Math.max(0, entries.length - parsedEntryCount),
   };
 }

@@ -14,6 +14,7 @@ import ContractReconciliationBanner from '../ContractReconciliationBanner';
 import {
   buildProjectContractExtractionSummary,
   loadProjectDocumentProcessingOverlays,
+  mergeDocumentMetadataWithOverlay,
 } from '@/lib/uboq/document-processing-overlay';
 import {
   reconcileImportedAwardedBoqCandidates,
@@ -338,19 +339,34 @@ export default async function ProjectUboqWorkbenchPage({
       ? `Draft (${latestDraft.versionLabel})`
       : 'No BOQ Saved Yet';
 
-  const latestBoqDocRaw = sourceDocumentsRaw.find((d) => d.documentRole === 'CONTRACT_BOQ') ?? sourceDocumentsRaw[0] ?? null;
+  const latestBoqDocRaw =
+    sourceDocumentsRaw.find((d) => {
+      const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+      return d.documentRole === 'CONTRACT_BOQ' || m.effectiveDocumentRole === 'CONTRACT_BOQ';
+    }) ??
+    sourceDocumentsRaw.find((d) => {
+      const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+      return Boolean(m.awardedBoqVerification);
+    }) ??
+    sourceDocumentsRaw[0] ??
+    null;
+
+  const latestBoqMergedMeta = latestBoqDocRaw
+    ? mergeDocumentMetadataWithOverlay(latestBoqDocRaw.metadataJson, reprocessOverlays[latestBoqDocRaw.id])
+    : {};
+  const effectiveLatestBoqRole =
+    typeof latestBoqMergedMeta.effectiveDocumentRole === 'string'
+      ? latestBoqMergedMeta.effectiveDocumentRole
+      : (latestBoqDocRaw?.documentRole ?? '');
+
   // Separate review workflows (VisualMappingReviewClient + SnapshotApprovalPanel) are preserved
   // strictly for non-awarded draft estimates or proposed variations — NEVER for final Awarded BOQs.
   const isDraftEstimateOrVariationReview = Boolean(
-    latestBoqDocRaw && ['AGENCY_ESTIMATE', 'DUPA', 'VARIATION_ORDER'].includes(latestBoqDocRaw.documentRole)
+    latestBoqDocRaw && ['AGENCY_ESTIMATE', 'DUPA', 'VARIATION_ORDER'].includes(effectiveLatestBoqRole)
   );
   const boqVerification: AwardedBoqVerificationReport | null = latestBoqDocRaw
     ? (() => {
-        const meta =
-          latestBoqDocRaw.metadataJson && typeof latestBoqDocRaw.metadataJson === 'object'
-            ? (latestBoqDocRaw.metadataJson as Record<string, unknown>)
-            : {};
-        const persistedSummary = (meta.awardedBoqVerification ?? null) as Partial<AwardedBoqVerificationReport> | null;
+        const persistedSummary = (latestBoqMergedMeta.awardedBoqVerification ?? null) as Partial<AwardedBoqVerificationReport> | null;
         return reconcileImportedAwardedBoqCandidates(
           latestBoqDocRaw.candidates.map((c) => {
             const pJson =
@@ -497,6 +513,7 @@ export default async function ProjectUboqWorkbenchPage({
         hasWorkspaceBoq={(project._count?.awardedBoqItems ?? 0) > 0}
         isBoqLocked={Boolean(project.boqLocked)}
         canPopulateWorkspaceBoq={canApprove}
+        canReprocess={canSyncSchedule && !accessContext.isSimulating}
         isSimulatingRole={accessContext.isSimulating}
         showWorkspaceCta
       />

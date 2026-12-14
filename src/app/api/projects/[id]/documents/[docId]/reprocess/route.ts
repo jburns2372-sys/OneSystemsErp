@@ -8,6 +8,7 @@ import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-p
 import { resolveUboqVaultStorageProvider } from '@/lib/uboq/storage/vault-storage';
 import { extractUniversalDocumentPackage } from '@/lib/uboq/intake/parsers';
 import { streamVerifiedXlsxWorksheets } from '@/lib/uboq/intake/xlsx-streaming-reader';
+import type { Prisma } from '@prisma/client';
 import type { ReconcilerWorksheetInput } from '@/lib/uboq/awarded-boq-reconciler';
 import {
   buildSignalsFromContractExtraction,
@@ -149,6 +150,9 @@ export async function POST(
         let fieldRelevance: unknown = existingMeta.fieldRelevance ?? null;
         let projectRelevance: DocumentRelevanceAssessment | null =
           (existingMeta.projectRelevance as DocumentRelevanceAssessment | null) ?? null;
+        let compactBoqVerification: Record<string, unknown> | null = null;
+        let effectiveDocumentRole: string = doc.documentRole;
+        let extractedForStaging: Awaited<ReturnType<typeof extractUniversalDocumentPackage>> | null = null;
         let extractionVerified = false;
         let extractionErrorCode: string | null = null;
 
@@ -158,12 +162,40 @@ export async function POST(
             doc.mimeType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
           if (isXlsx && doc.documentRole !== 'CONTRACT') {
             const previewSheets: ReconcilerWorksheetInput[] = [];
-            await streamVerifiedXlsxWorksheets(buffer, ({ sheetName, rows }) => {
-              if (previewSheets.length < 4) {
+            await streamVerifiedXlsxWorksheets(buffer, ({ sheetName, isHidden, rows }) => {
+              if (!isHidden && previewSheets.length < 4) {
                 previewSheets.push({ sheetName, rows: rows.slice(0, 15) });
               }
             });
-            const wbSignals = extractWorkbookIdentitySignals(doc.fileName, previewSheets, doc.documentRole);
+            const extracted = await extractUniversalDocumentPackage(doc.fileName, buffer, {
+              declaredMimeType: doc.mimeType,
+            });
+            extractedForStaging = extracted;
+
+            const ver = extracted.awardedBoqVerification;
+            if (ver && (ver.counts.payItems > 0 || (ver.financialSummary?.detailedPayItemCount ?? 0) > 0)) {
+              compactBoqVerification = {
+                calculationCheck: ver.calculationCheck,
+                formulaCheck: ver.formulaCheck,
+                workbookStatedGrandTotal: ver.workbookStatedGrandTotal,
+                recalculatedTotal: ver.recalculatedTotal,
+                roundingDecimals: ver.roundingDecimals,
+                counts: ver.counts,
+                ...(ver.worksheetRoles ? { worksheetRoles: ver.worksheetRoles } : {}),
+                ...(ver.financialSummary ? { financialSummary: ver.financialSummary } : {}),
+                priceComponents: ver.priceComponents,
+                discrepancies: ver.discrepancies.slice(0, 100),
+              };
+              if (
+                doc.documentRole === 'AGENCY_ESTIMATE' &&
+                (/\bawarded\b/i.test(doc.fileName) ||
+                  ver.worksheetRoles?.some((w) => w.role === 'PRIMARY_BOQ' && (w.pricedItemCount ?? 0) > 0))
+              ) {
+                effectiveDocumentRole = 'CONTRACT_BOQ';
+              }
+            }
+
+            const wbSignals = extractWorkbookIdentitySignals(doc.fileName, previewSheets, effectiveDocumentRole);
             projectRelevance = classifyDocumentProjectRelevance(selectedIdentity, wbSignals);
             fieldRelevance = classifyExtractedFieldRelevance({ workbookSignals: wbSignals });
             extractionVerified = true;
@@ -239,9 +271,11 @@ export async function POST(
           lastDiagnosticRef: extractionErrorCode ? diagnosticRef : null,
           reprocessedAt: new Date().toISOString(),
           reprocessedByUserId: actor.userId,
+          effectiveDocumentRole,
           reviewState: extractionVerified ? 'PENDING_AUTHORIZATION_CONFIRMATION' : 'UNVERIFIED_EXTRACTION_HOLD',
           financialProcessingHeld: true, // Always requires explicit authorized confirmation before live contract mutation
           operationalProcessingHeld: !extractionVerified,
+          ...(compactBoqVerification ? { awardedBoqVerification: compactBoqVerification } : {}),
           ...(contractExtraction ? { contractExtraction } : {}),
           ...(fieldRelevance ? { fieldRelevance } : {}),
           ...(projectRelevance ? { projectRelevance } : {}),
@@ -258,14 +292,77 @@ export async function POST(
             : {}),
         };
 
-        // Persist derived extraction overlay in append-only AuditLog so UboqSourceDocument remains
+        // Persist L1 sections & L2 extraction candidates ONLY if none exist yet for this immutable
+        // source document (idempotent backfill when a multi-sheet BOQ was initially stored evidence-only),
+        // and persist the derived extraction overlay in append-only AuditLog so UboqSourceDocument remains
         // strictly immutable under least-privilege runtime DB custody (SELECT + INSERT only).
+        let persistedCandidateCount = 0;
         await prisma.$transaction(async (tx) => {
           await applyProjectRlsSessionVars(tx, {
             projectId,
             userId: actor.userId,
             sessionVersion: actor.sessionVersion,
           });
+
+          if (extractedForStaging && extractedForStaging.candidates.length > 0 && compactBoqVerification) {
+            const existingCandCount = await tx.uboqExtractionCandidate.count({
+              where: { sourceDocumentId: doc.id },
+            });
+            if (existingCandCount === 0) {
+              const existingSections = await tx.uboqDocumentSection.findMany({
+                where: { sourceDocumentId: doc.id },
+                select: { id: true, sheetOrPageRef: true },
+              });
+              const sectionByRef = new Map<string, string>(
+                existingSections.map((s) => [s.sheetOrPageRef, s.id])
+              );
+              for (const sec of extractedForStaging.sections) {
+                if (!sectionByRef.has(sec.sheetOrPageRef)) {
+                  const createdSec = await tx.uboqDocumentSection.create({
+                    data: {
+                      sourceDocumentId: doc.id,
+                      sectionType: sec.sectionType,
+                      sheetOrPageRef: sec.sheetOrPageRef,
+                      sectionTitle: sec.sectionTitle,
+                      displayOrder: sec.displayOrder,
+                      layoutMetaJson: sec.headerMap,
+                    },
+                  });
+                  sectionByRef.set(sec.sheetOrPageRef, createdSec.id);
+                }
+              }
+
+              const isAwardedContractBoq = effectiveDocumentRole === 'CONTRACT_BOQ';
+              const rowsToCreate = extractedForStaging.candidates.map((cand) => {
+                const alertsCount = Array.isArray(cand.securityAlerts) ? cand.securityAlerts.length : 0;
+                const isClassified = Boolean(cand.rowClassification);
+                const effectiveRequiresReview =
+                  isAwardedContractBoq && isClassified ? alertsCount > 0 : Boolean(cand.requiresHumanReview);
+                return {
+                  sourceDocumentId: doc.id,
+                  sectionId: sectionByRef.get(cand.sheetOrPageRef) ?? null,
+                  sourceRowNumber: cand.sourceRowNumber,
+                  sourceCellRef: cand.sourceCellRef,
+                  mappedCanonicalId: Object.keys(cand.mappedFields).join(','),
+                  rawValueText: JSON.stringify(cand.mappedFields),
+                  rawFormulaText: Object.keys(cand.rawFormulas).length > 0 ? JSON.stringify(cand.rawFormulas) : null,
+                  parsedJson: {
+                    mappedFields: cand.mappedFields,
+                    cellCoordinates: cand.cellCoordinates ?? {},
+                    ...(cand.rowClassification ? { rowClassification: cand.rowClassification } : {}),
+                  } as unknown as Prisma.InputJsonValue,
+                  confidenceScore: cand.confidenceScore,
+                  extractionMethod: cand.extractionMethod,
+                  requiresHumanReview: effectiveRequiresReview,
+                  reviewDecision: effectiveRequiresReview ? 'PENDING_HUMAN_REVIEW' : 'AUTO_VERIFIED_DETERMINISTIC',
+                };
+              });
+
+              await tx.uboqExtractionCandidate.createMany({ data: rowsToCreate });
+              persistedCandidateCount = rowsToCreate.length;
+            }
+          }
+
           await tx.auditLog.create({
             data: {
               userId: actor.userId,
@@ -287,10 +384,13 @@ export async function POST(
           {
             id: doc.id,
             sha256Hash: doc.sha256Hash,
+            effectiveDocumentRole,
             processingStatus,
             extractionVerified,
             extractionErrorCode,
             diagnosticRef: extractionErrorCode ? diagnosticRef : null,
+            persistedCandidateCount,
+            awardedBoqVerification: compactBoqVerification,
             contractExtraction,
             projectRelevance,
             boqReconciliationPreview: nextMeta.boqReconciliationPreview ?? null,

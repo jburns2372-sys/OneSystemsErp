@@ -103,9 +103,9 @@ export default async function ProjectDetailsPage({
             orderBy: { createdAt: 'desc' },
           },
           uboqSourceDocuments: {
-            where: { documentRole: 'CONTRACT_BOQ' },
+            where: { documentRole: { in: ['CONTRACT_BOQ', 'AGENCY_ESTIMATE'] } },
             orderBy: { createdAt: 'desc' },
-            take: 1,
+            take: 5,
             include: {
               candidates: {
                 orderBy: [{ sourceRowNumber: 'asc' }, { createdAt: 'asc' }],
@@ -166,13 +166,19 @@ export default async function ProjectDetailsPage({
     );
   }
 
-  const latestBoqDoc = project.uboqSourceDocuments?.[0] ?? null;
+  const latestBoqDoc =
+    project.uboqSourceDocuments?.find((d) => {
+      const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+      return d.documentRole === 'CONTRACT_BOQ' || m.effectiveDocumentRole === 'CONTRACT_BOQ';
+    }) ??
+    project.uboqSourceDocuments?.find((d) => {
+      const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+      return Boolean(m.awardedBoqVerification);
+    }) ??
+    null;
   const boqVerification: AwardedBoqVerificationReport | null = latestBoqDoc
     ? (() => {
-        const meta =
-          latestBoqDoc.metadataJson && typeof latestBoqDoc.metadataJson === 'object'
-            ? (latestBoqDoc.metadataJson as Record<string, unknown>)
-            : {};
+        const meta = mergeDocumentMetadataWithOverlay(latestBoqDoc.metadataJson, reprocessOverlays[latestBoqDoc.id]);
         const persistedSummary = (meta.awardedBoqVerification ?? null) as Partial<AwardedBoqVerificationReport> | null;
         return reconcileImportedAwardedBoqCandidates(
           latestBoqDoc.candidates.map((c) => {
