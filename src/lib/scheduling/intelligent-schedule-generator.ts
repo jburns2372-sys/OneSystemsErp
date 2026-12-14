@@ -1078,6 +1078,12 @@ export async function generateAndPersistIntelligentMasterSchedule(input: {
             },
           });
 
+          const highestRev = await tx.projectSchedule.aggregate({
+            where: { projectId: input.projectId },
+            _max: { revisionNumber: true },
+          });
+          const nextRevisionNumber = (highestRev._max.revisionNumber ?? 0) + 1;
+
           const createdSchedule = await tx.projectSchedule.create({
             data: {
               projectId: input.projectId,
@@ -1085,7 +1091,7 @@ export async function generateAndPersistIntelligentMasterSchedule(input: {
               status: 'DRAFT',
               workflowStatus: 'AI_GENERATED_DRAFT',
               reviewRound: 1,
-              revisionNumber: 1,
+              revisionNumber: nextRevisionNumber,
               lockedBOQVersionId: study.lockedBoqVersionId,
               lockedBOQChecksum: plan.boqChecksum,
               awardedContractAmount: toMoney(plan.awardedContractAmount),
