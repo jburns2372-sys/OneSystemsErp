@@ -154,7 +154,7 @@ export default async function ProjectBillingTab({ projectId }: { projectId: stri
                   </span>
                 </td>
                 <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                  <ProjectBillingRowActions billingId={b.id} status={b.status} />
+                  <ProjectBillingRowActions projectId={projectId} billingId={b.id} status={b.status} />
                   {['APPROVED', 'PARTIALLY_PAID'].includes(b.status) && b.balance > 0.009 && (
                     <Link
                       href={`/collections/${b.id}/receive`}

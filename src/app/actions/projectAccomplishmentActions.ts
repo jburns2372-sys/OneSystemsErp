@@ -1,5 +1,6 @@
 'use server';
 
+import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
@@ -291,6 +292,7 @@ export async function submitProjectAccomplishmentAction(input: SubmitAccomplishm
 
 export interface RecordAccomplishmentInspectionInput {
   readonly accomplishmentId: string;
+  readonly projectId?: string;
   readonly inspectorName?: string;
   readonly inspectionFindings?: string;
   readonly dateInspected?: string;
@@ -299,6 +301,18 @@ export interface RecordAccomplishmentInspectionInput {
     readonly actualQuantityVerified: number;
     readonly remarks?: string;
   }>;
+}
+
+async function resolveScopedProjectId(explicitProjectId?: string | null): Promise<string | null> {
+  const direct = String(explicitProjectId || '').trim();
+  if (direct) return direct;
+  try {
+    const cookieStore = await cookies();
+    const active = String(cookieStore.get('activeProjectId')?.value || '').trim();
+    return active || null;
+  } catch {
+    return null;
+  }
 }
 
 export async function recordAccomplishmentInspectionAction(input: RecordAccomplishmentInspectionInput) {
@@ -315,11 +329,15 @@ export async function recordAccomplishmentInspectionAction(input: RecordAccompli
       return { success: false as const, error: 'Accomplishment ID is required.' };
     }
 
-    const header = await prisma.accomplishment.findUnique({
-      where: { id: accomplishmentId },
-      select: { id: true, projectId: true, status: true },
-    });
-    if (!header) {
+    let resolvedProjectId = await resolveScopedProjectId(input.projectId);
+    if (!resolvedProjectId) {
+      const header = await prisma.accomplishment.findUnique({
+        where: { id: accomplishmentId },
+        select: { id: true, projectId: true, status: true },
+      });
+      resolvedProjectId = header?.projectId ?? null;
+    }
+    if (!resolvedProjectId) {
       return { success: false as const, error: 'Accomplishment record not found.' };
     }
 
@@ -330,15 +348,15 @@ export async function recordAccomplishmentInspectionAction(input: RecordAccompli
 
     const inspectorName = (input.inspectorName || '').trim() || actor.email || actor.userId;
     const findings = (input.inspectionFindings || '').trim() || 'Field physical accomplishment verified on site.';
-    const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: header.projectId };
+    const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: resolvedProjectId };
 
     const result = await withUboqRlsContext(rlsCtx, async () => {
       await assertProjectGraphOwnership(prisma, {
         userId: actor.userId,
         userRole: actor.role,
-        projectId: header.projectId,
+        projectId: resolvedProjectId!,
       });
-      await assertNotReadOnlyProjectAssignment(prisma, actor, header.projectId);
+      await assertNotReadOnlyProjectAssignment(prisma, actor, resolvedProjectId!);
 
       return await prisma.$transaction(async (tx) => {
         await applyProjectRlsSessionVars(tx, rlsCtx);
@@ -347,7 +365,7 @@ export async function recordAccomplishmentInspectionAction(input: RecordAccompli
           where: { id: accomplishmentId },
           include: { items: true },
         });
-        if (!acc || acc.projectId !== header.projectId) {
+        if (!acc || acc.projectId !== resolvedProjectId) {
           throw new Error('Accomplishment record not found.');
         }
         if (!['DRAFT', 'SUBMITTED', 'FOR_REVIEW'].includes(acc.status)) {
@@ -403,7 +421,7 @@ export async function recordAccomplishmentInspectionAction(input: RecordAccompli
           });
         }
 
-        return { accomplishmentId, projectId: header.projectId, inspectedCount, inspectorName };
+        return { accomplishmentId, projectId: resolvedProjectId!, inspectedCount, inspectorName };
       }, { maxWait: 10000, timeout: 20000 });
     });
 
@@ -417,7 +435,7 @@ export async function recordAccomplishmentInspectionAction(input: RecordAccompli
   }
 }
 
-export async function approveProjectAccomplishmentAction(accomplishmentId: string) {
+export async function approveProjectAccomplishmentAction(accomplishmentId: string, projectId?: string) {
   try {
     const actor = await verifyOperationalSession();
     if (!actor) {
@@ -426,23 +444,27 @@ export async function approveProjectAccomplishmentAction(accomplishmentId: strin
 
     await assertAccomplishmentApprovalAuthority(actor);
 
-    const header = await prisma.accomplishment.findUnique({
-      where: { id: accomplishmentId },
-      select: { id: true, projectId: true },
-    });
-    if (!header) {
+    let resolvedProjectId = await resolveScopedProjectId(projectId);
+    if (!resolvedProjectId) {
+      const header = await prisma.accomplishment.findUnique({
+        where: { id: accomplishmentId },
+        select: { id: true, projectId: true },
+      });
+      resolvedProjectId = header?.projectId ?? null;
+    }
+    if (!resolvedProjectId) {
       return { success: false as const, error: 'Accomplishment record not found.' };
     }
 
-    const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: header.projectId };
+    const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: resolvedProjectId };
 
     const approved = await withUboqRlsContext(rlsCtx, async () => {
       await assertProjectGraphOwnership(prisma, {
         userId: actor.userId,
         userRole: actor.role,
-        projectId: header.projectId,
+        projectId: resolvedProjectId!,
       });
-      await assertNotReadOnlyProjectAssignment(prisma, actor, header.projectId);
+      await assertNotReadOnlyProjectAssignment(prisma, actor, resolvedProjectId!);
 
       return await prisma.$transaction(async (tx) => {
         await applyProjectRlsSessionVars(tx, rlsCtx);
@@ -451,7 +473,7 @@ export async function approveProjectAccomplishmentAction(accomplishmentId: strin
         const claimed = await tx.accomplishment.updateMany({
           where: {
             id: accomplishmentId,
-            projectId: header.projectId,
+            projectId: resolvedProjectId!,
             status: { in: ['DRAFT', 'SUBMITTED', 'FOR_REVIEW'] },
           },
           data: { status: 'APPROVED' },
@@ -489,14 +511,14 @@ export async function approveProjectAccomplishmentAction(accomplishmentId: strin
         // Serialize concurrent approvals touching the same AwardedBOQItem rows in deterministic sorted order
         const sortedBoqIds = [...boqIdsInClaim].sort();
         if (typeof tx.$queryRaw === 'function') {
-          await tx.$queryRaw`SELECT id FROM public."AwardedBOQItem" WHERE "projectId" = ${header.projectId} AND id = ANY(${sortedBoqIds}::text[]) ORDER BY id ASC FOR UPDATE`;
+          await tx.$queryRaw`SELECT id FROM public."AwardedBOQItem" WHERE "projectId" = ${resolvedProjectId!} AND id = ANY(${sortedBoqIds}::text[]) ORDER BY id ASC FOR UPDATE`;
         }
 
         // Re-read locked AwardedBOQItem rows inside the transaction for fresh cumulative totals
         const lockedBoqRows =
           typeof tx.awardedBOQItem?.findMany === 'function'
             ? await tx.awardedBOQItem.findMany({
-                where: { id: { in: sortedBoqIds }, projectId: header.projectId },
+                where: { id: { in: sortedBoqIds }, projectId: resolvedProjectId! },
               })
             : acc.items.map((i) => i.boqItem).filter(Boolean);
         const lockedBoqById = new Map(lockedBoqRows.map((b) => [b.id, b]));
@@ -506,7 +528,7 @@ export async function approveProjectAccomplishmentAction(accomplishmentId: strin
 
         for (const item of sortedItems) {
           const boq = lockedBoqById.get(item.boqItemId) ?? item.boqItem;
-          if (!boq || boq.projectId !== header.projectId) {
+          if (!boq || boq.projectId !== resolvedProjectId) {
             throw new Error('CROSS_PROJECT_BOQ_ITEM_DENIED');
           }
 
@@ -590,7 +612,7 @@ export async function approveProjectAccomplishmentAction(accomplishmentId: strin
           data: { approvedAmount: Number(totalApprovedAmount.toFixed(2)) },
         });
 
-        return { id: accomplishmentId, projectId: header.projectId, approvedAmount: Number(totalApprovedAmount.toFixed(2)) };
+        return { id: accomplishmentId, projectId: resolvedProjectId!, approvedAmount: Number(totalApprovedAmount.toFixed(2)) };
       }, { maxWait: 10000, timeout: 20000 });
     });
 
@@ -606,7 +628,7 @@ export async function approveProjectAccomplishmentAction(accomplishmentId: strin
   }
 }
 
-export async function rejectProjectAccomplishmentAction(accomplishmentId: string, reason?: string) {
+export async function rejectProjectAccomplishmentAction(accomplishmentId: string, reason?: string, projectId?: string) {
   try {
     const actor = await verifyOperationalSession();
     if (!actor) return { success: false as const, error: 'Unauthorized: Please sign in again.' };
@@ -614,34 +636,46 @@ export async function rejectProjectAccomplishmentAction(accomplishmentId: string
     // Enforce the same approval/rejection capability required for approval
     await assertAccomplishmentApprovalAuthority(actor);
 
-    const header = await prisma.accomplishment.findUnique({
-      where: { id: accomplishmentId },
-      select: { id: true, projectId: true, remarks: true },
-    });
-    if (!header) return { success: false as const, error: 'Accomplishment record not found.' };
+    let resolvedProjectId = await resolveScopedProjectId(projectId);
+    if (!resolvedProjectId) {
+      const header = await prisma.accomplishment.findUnique({
+        where: { id: accomplishmentId },
+        select: { id: true, projectId: true, remarks: true },
+      });
+      resolvedProjectId = header?.projectId ?? null;
+    }
+    if (!resolvedProjectId) return { success: false as const, error: 'Accomplishment record not found.' };
 
-    const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: header.projectId };
+    const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: resolvedProjectId };
 
     await withUboqRlsContext(rlsCtx, async () => {
       await assertProjectGraphOwnership(prisma, {
         userId: actor.userId,
         userRole: actor.role,
-        projectId: header.projectId,
+        projectId: resolvedProjectId!,
       });
-      await assertNotReadOnlyProjectAssignment(prisma, actor, header.projectId);
+      await assertNotReadOnlyProjectAssignment(prisma, actor, resolvedProjectId!);
 
       await prisma.$transaction(async (tx) => {
         await applyProjectRlsSessionVars(tx, rlsCtx);
 
+        const existing = await tx.accomplishment.findUnique({
+          where: { id: accomplishmentId },
+          select: { id: true, projectId: true, remarks: true },
+        });
+        if (!existing || existing.projectId !== resolvedProjectId) {
+          throw new Error('Accomplishment record not found.');
+        }
+
         const updated = await tx.accomplishment.updateMany({
           where: {
             id: accomplishmentId,
-            projectId: header.projectId,
+            projectId: resolvedProjectId!,
             status: { in: ['DRAFT', 'SUBMITTED', 'FOR_REVIEW'] },
           },
           data: {
             status: 'REJECTED',
-            remarks: reason?.trim() ? `${header.remarks ? header.remarks + ' | ' : ''}Rejected: ${reason.trim()}` : header.remarks,
+            remarks: reason?.trim() ? `${existing.remarks ? existing.remarks + ' | ' : ''}Rejected: ${reason.trim()}` : existing.remarks,
           },
         });
         if (updated.count !== 1) {
@@ -658,7 +692,7 @@ export async function rejectProjectAccomplishmentAction(accomplishmentId: string
     });
 
     revalidatePath('/accomplishments');
-    revalidatePath(`/projects/${header.projectId}`);
+    revalidatePath(`/projects/${resolvedProjectId}`);
     return { success: true as const };
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to reject accomplishment.';

@@ -10,10 +10,12 @@ import {
 } from '@/app/actions/projectAccomplishmentActions';
 
 export default function ProjectAccomplishmentRowActions({
+  projectId,
   accomplishmentId,
   status,
   allItemsInspected = false,
 }: {
+  projectId?: string;
   accomplishmentId: string;
   status: string;
   allItemsInspected?: boolean;
@@ -28,7 +30,7 @@ export default function ProjectAccomplishmentRowActions({
   const handleInspect = async () => {
     setBusy(true);
     try {
-      const res = await recordAccomplishmentInspectionAction({ accomplishmentId });
+      const res = await recordAccomplishmentInspectionAction({ accomplishmentId, projectId });
       if (!res.success) {
         toast.error(res.error || 'Failed to record site inspection.');
       } else {
@@ -43,7 +45,7 @@ export default function ProjectAccomplishmentRowActions({
   const handleApprove = async () => {
     setBusy(true);
     try {
-      const res = await approveProjectAccomplishmentAction(accomplishmentId);
+      const res = await approveProjectAccomplishmentAction(accomplishmentId, projectId);
       if (!res.success) {
         toast.error(res.error || 'Approval failed.');
       } else {
@@ -58,7 +60,7 @@ export default function ProjectAccomplishmentRowActions({
   const handleReject = async () => {
     setBusy(true);
     try {
-      const res = await rejectProjectAccomplishmentAction(accomplishmentId);
+      const res = await rejectProjectAccomplishmentAction(accomplishmentId, undefined, projectId);
       if (!res.success) {
         toast.error(res.error || 'Rejection failed.');
       } else {
