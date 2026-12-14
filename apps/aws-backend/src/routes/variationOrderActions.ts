@@ -202,15 +202,23 @@ function pickVoHeaderUpdateInput(raw: Record<string, unknown>) {
 function pickVoItemCreateInput(raw: Record<string, unknown>) {
   const num = (k: string, fallback = 0) => asOptionalNumber(raw[k]) ?? fallback;
   return {
-    voItemNumber: asOptionalString(raw.voItemNumber) ?? null,
-    itemClassification: typeof raw.itemClassification === 'string' && raw.itemClassification.trim()
-      ? raw.itemClassification.trim()
-      : 'ADDITIONAL_WORKS',
-    description: typeof raw.description === 'string' && raw.description.trim()
-      ? raw.description.trim()
-      : 'New Work Item',
+    voItemNumber:
+      typeof raw.voItemNumber === 'string' && raw.voItemNumber.trim()
+        ? raw.voItemNumber.trim()
+        : 'VO-ITEM',
+    itemClassification:
+      typeof raw.itemClassification === 'string' && raw.itemClassification.trim()
+        ? raw.itemClassification.trim()
+        : 'ADDITIONAL_WORKS',
+    workCategory: asOptionalString(raw.workCategory) ?? null,
+    location: asOptionalString(raw.location) ?? null,
+    description:
+      typeof raw.description === 'string' && raw.description.trim()
+        ? raw.description.trim()
+        : 'New Work Item',
     unit: typeof raw.unit === 'string' && raw.unit.trim() ? raw.unit.trim() : 'lot',
     originalQuantity: num('originalQuantity', 0),
+    previouslyApprovedQuantity: num('previouslyApprovedQuantity', 0),
     currentProposedQuantity: num('currentProposedQuantity', 0),
     revisedQuantity: num('revisedQuantity', 0),
     originalUnitCost: num('originalUnitCost', 0),
@@ -220,17 +228,22 @@ function pickVoItemCreateInput(raw: Record<string, unknown>) {
     additionalAmount: Math.max(0, num('additionalAmount', 0)),
     deductiveAmount: Math.max(0, num('deductiveAmount', 0)),
     netAmount: num('netAmount', 0),
-    originalBoqItemId: typeof raw.originalBoqItemId === 'string' && raw.originalBoqItemId.trim()
-      ? raw.originalBoqItemId.trim()
-      : null,
+    costSource: asOptionalString(raw.costSource) ?? null,
+    pricingBasis: asOptionalString(raw.pricingBasis) ?? null,
+    originalBoqItemId:
+      typeof raw.originalBoqItemId === 'string' && raw.originalBoqItemId.trim()
+        ? raw.originalBoqItemId.trim()
+        : null,
     materialCost: num('materialCost', 0),
     laborCost: num('laborCost', 0),
     equipmentCost: num('equipmentCost', 0),
     subcontractCost: num('subcontractCost', 0),
-    otherDirectCost: num('otherDirectCost', 0),
+    transportationCost: num('transportationCost', 0),
+    consumables: num('consumables', 0),
     overhead: num('overhead', 0),
-    profit: num('profit', 0),
-    vat: num('vat', 0),
+    profitMarkup: num('profitMarkup', num('profit', 0)),
+    tax: num('tax', num('vat', 0)),
+    otherDirectCost: num('otherDirectCost', 0),
   };
 }
 
