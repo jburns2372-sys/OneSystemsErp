@@ -111,9 +111,14 @@ export async function buildAuthenticatedBackendRequest(
   }
 
   const cookieStore = await cookies();
-  // Bind a directory deletion to the selected row. The backend verifies the administrator and empty-project constraint.
+  // Bind project-scoped directory mutations (DELETE / assign-manager / dates) to the target project ID
+  // so an unrelated Topbar activeProjectId cookie never causes a spurious cross-project 403 conflict.
   const deleteTarget = init.method === 'DELETE' && ['SUPER_ADMIN','SYSTEM_ADMIN'].includes(actor.role)
     ? /^\/api\/projects\/([a-zA-Z0-9_-]+)$/.exec(rawTarget)?.[1] : undefined;
+  const projectActionTarget =
+    init.method === 'POST'
+      ? /^\/api\/projects\/([a-zA-Z0-9_-]+)\/(?:assign-manager|dates)$/.exec(rawTarget)?.[1]
+      : undefined;
   // A canvass URL carries a form ID. Bind the signed request to its verified owner.
   let formProject: string | undefined;
   const match = /^\/api\/canvass\/([a-zA-Z0-9_-]+)(?:\/|$)/.exec(rawTarget);
@@ -153,7 +158,7 @@ export async function buildAuthenticatedBackendRequest(
     await withUboqRlsContext(ctx,()=>assertProjectGraphOwnership(prisma,{...ctx,userRole:actor.role,poId:payload.poId}));
     formProject=ctx.projectId;
   }
-  const activeProjectId = formProject || deleteTarget || cookieStore.get('activeProjectId')?.value || undefined;
+  const activeProjectId = formProject || deleteTarget || projectActionTarget || cookieStore.get('activeProjectId')?.value || undefined;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || undefined;
   const allowedSimulatedRole =
     rawSimulatedRole && PRIVILEGED_SIMULATION_ROLES.has(actor.role)

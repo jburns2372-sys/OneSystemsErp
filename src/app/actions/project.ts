@@ -75,14 +75,28 @@ export async function deleteProject(projectId: string) {
   }
 }
 
-export async function updateProjectDates(projectId: string, startDateStr: string, durationDays: number) {
+export async function updateProjectDates(
+  projectId: string,
+  startDateStr: string,
+  durationDays?: number | null,
+  options?: { targetCompletionDateStr?: string | null; mode?: 'INITIAL' | 'REVISION' }
+) {
   try {
-    return await fetchWithAuth(`/api/projects/${projectId}/dates`, {
+    const res = await fetchWithAuth(`/api/projects/${projectId}/dates`, {
       method: 'POST',
-      body: JSON.stringify({ startDateStr, durationDays })
+      body: JSON.stringify({
+        startDateStr,
+        durationDays: durationDays ?? undefined,
+        targetCompletionDateStr: options?.targetCompletionDateStr ?? undefined,
+        mode: options?.mode,
+      }),
     });
-  } catch {
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath(`/projects/${projectId}/scheduling`);
+    revalidatePath('/projects');
+    return res;
+  } catch (err: any) {
     console.error('Error updating project dates');
-    return { success: false, error: 'Failed to update project dates' };
+    return { success: false, error: err?.message || 'Failed to update project dates' };
   }
 }

@@ -34,7 +34,7 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     const opSession = {
       userId: user.id,
       email: user.email || '',
-      sessionVersion: user.sessionVersion || 1,
+      sessionVersion: user.sessionVersion ?? 0,
       accountActive: user.status === 'ACTIVE',
       accountLocked: false,
       mustChangePassword: user.mustChangePassword || false

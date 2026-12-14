@@ -4,10 +4,15 @@ import {
   Wallet, DollarSign, Activity, AlertCircle, FileText, Briefcase, Truck, HardHat, Calendar, Clock, BarChart3, Receipt
 } from 'lucide-react';
 import ProjectTimelineEditor from './ProjectTimelineEditor';
+import { computeProjectTimelineMonitoring, formatHumanDateUtc } from '@/lib/projects/timeline';
 
 export default async function ProjectSummaryTab({ projectId }: { projectId: string }) {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
+    include: {
+      manager: { select: { id: true, name: true, email: true, role: true } },
+      projectSchedule: { select: { id: true, workflowStatus: true } },
+    },
   });
 
   if (!project) return null;
@@ -111,20 +116,22 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
   const pendingMRs = materialRequests.filter(mr => mr.status === 'PENDING').length;
   const approvedMRs = materialRequests.filter(mr => mr.status === 'APPROVED').length;
 
-  // Timeline Calculations
-  const startDate = project.startDate ? new Date(project.startDate) : null;
-  const endDate = project.revisedCompletionDate ? new Date(project.revisedCompletionDate) : (project.originalCompletionDate ? new Date(project.originalCompletionDate) : null);
-  
-  let daysElapsed = 0;
-  let totalDays = 0;
-  let timeProgress = 0;
-
-  if (startDate && endDate) {
-    const now = new Date();
-    totalDays = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 3600 * 24)));
-    daysElapsed = Math.max(0, Math.ceil((Math.min(now.getTime(), endDate.getTime()) - startDate.getTime()) / (1000 * 3600 * 24)));
-    timeProgress = Math.min(100, Math.max(0, (daysElapsed / totalDays) * 100));
-  }
+  // Authoritative UTC Timeline Monitoring (strictly separate from physical accomplishment)
+  const timelineMonitor = computeProjectTimelineMonitoring({
+    startDate: project.startDate,
+    originalContractDuration: project.originalContractDuration,
+    originalCompletionDate: project.originalCompletionDate,
+    revisedCompletionDate: project.revisedCompletionDate,
+    endDate: project.endDate,
+  });
+  const hasApprovedBaseline =
+    Boolean(project.boqLocked) ||
+    (Array.isArray(project.projectSchedule) &&
+      project.projectSchedule.some((s) => s.workflowStatus === 'ACTIVE_BASELINE'));
+  const hasRevisedCompletion =
+    Boolean(timelineMonitor.revisedCompletionDate) &&
+    formatHumanDateUtc(timelineMonitor.revisedCompletionDate) !==
+      formatHumanDateUtc(timelineMonitor.originalCompletionDate);
 
   const formatCurrency = (amount: number) => `₱ ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -213,7 +220,7 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           </div>
         </div>
 
-        {/* Timeline Status */}
+        {/* Project Management & Timeline Status */}
         <div style={{ 
           background: 'var(--glass-bg)', 
           border: '1px solid var(--glass-border)', 
@@ -221,34 +228,87 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           padding: '24px',
           boxShadow: '0 4px 20px rgba(0,0,0,0.1)'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-            <div style={{ padding: '10px', background: 'rgba(167, 139, 250, 0.1)', borderRadius: '8px' }}>
-              <Calendar size={24} color="#a855f7" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+            <div style={{ padding: '10px', background: 'rgba(34, 211, 238, 0.12)', borderRadius: '8px' }}>
+              <Calendar size={24} color="#22d3ee" />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-secondary)' }}>Project Timeline</h3>
-              <p style={{ margin: 0, fontSize: '1.2rem', fontWeight: 'bold', color: '#a855f7' }}>
-                {totalDays ? `${daysElapsed} / ${totalDays} Days` : 'Pending'}
+              <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-secondary)' }}>Project Profile &amp; Timeline</h3>
+              <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 'bold', color: timelineMonitor.isPastDue ? '#f87171' : '#22d3ee' }}>
+                {timelineMonitor.hasConfirmedTimeline
+                  ? timelineMonitor.isPastDue
+                    ? `${timelineMonitor.overdueDays} Days Past Target`
+                    : `${timelineMonitor.daysRemaining} Days Remaining`
+                  : 'Pending Timeline'}
               </p>
             </div>
-            <ProjectTimelineEditor 
-              projectId={projectId} 
-              initialStartDate={project.startDate?.toISOString() || null} 
-              initialDuration={project.originalContractDuration || totalDays || null} 
+            <ProjectTimelineEditor
+              projectId={projectId}
+              initialStartDate={project.startDate?.toISOString() || null}
+              initialDuration={timelineMonitor.originalDurationDays}
+              initialCompletionDate={timelineMonitor.effectiveCompletionDate?.toISOString() || null}
+              hasApprovedBaseline={hasApprovedBaseline}
             />
           </div>
-          
-          <div style={{ marginTop: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '8px' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Time Elapsed</span>
-              <span style={{ fontWeight: 'bold' }}>{totalDays ? `${timeProgress.toFixed(1)}%` : 'Pending'}</span>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 12px', fontSize: '0.82rem', marginBottom: '14px' }}>
+            <div>
+              <span style={{ color: 'var(--text-secondary)', display: 'block' }}>Project Manager</span>
+              <strong style={{ color: 'var(--text-primary)' }}>
+                {project.manager?.name || 'Unassigned'}
+              </strong>
+            </div>
+            <div>
+              <span style={{ color: 'var(--text-secondary)', display: 'block' }}>Project Status</span>
+              <strong style={{ color: '#22d3ee' }}>{project.status}</strong>
+            </div>
+            <div>
+              <span style={{ color: 'var(--text-secondary)', display: 'block' }}>Start Date</span>
+              <strong style={{ color: 'var(--text-primary)' }}>{formatHumanDateUtc(timelineMonitor.startDate)}</strong>
+            </div>
+            <div>
+              <span style={{ color: 'var(--text-secondary)', display: 'block' }}>Original Duration</span>
+              <strong style={{ color: 'var(--text-primary)' }}>
+                {timelineMonitor.originalDurationDays ? `${timelineMonitor.originalDurationDays} calendar days` : 'Pending'}
+              </strong>
+            </div>
+            <div>
+              <span style={{ color: 'var(--text-secondary)', display: 'block' }}>Original Completion</span>
+              <strong style={{ color: 'var(--text-primary)' }}>{formatHumanDateUtc(timelineMonitor.originalCompletionDate)}</strong>
+            </div>
+            <div>
+              <span style={{ color: 'var(--text-secondary)', display: 'block' }}>
+                {hasRevisedCompletion ? 'Revised Completion' : 'Days Remaining'}
+              </span>
+              <strong style={{ color: hasRevisedCompletion ? '#fbbf24' : 'var(--text-primary)' }}>
+                {hasRevisedCompletion
+                  ? formatHumanDateUtc(timelineMonitor.revisedCompletionDate)
+                  : timelineMonitor.hasConfirmedTimeline
+                    ? `${timelineMonitor.daysRemaining} days`
+                    : 'Pending'}
+              </strong>
+            </div>
+          </div>
+
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: '6px' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Contractual Time Elapsed (not physical progress)</span>
+              <span style={{ fontWeight: 'bold' }}>
+                {timelineMonitor.hasConfirmedTimeline && timelineMonitor.timeElapsedPercent !== null
+                  ? `${timelineMonitor.daysElapsed} / ${timelineMonitor.effectiveDurationDays}d (${timelineMonitor.timeElapsedPercent.toFixed(1)}%)`
+                  : 'Pending'}
+              </span>
             </div>
             <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.1)', borderRadius: '4px', overflow: 'hidden' }}>
-              <div style={{ width: `${timeProgress}%`, height: '100%', background: '#a855f7', borderRadius: '4px', transition: 'width 1s ease-in-out' }} />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginTop: '8px', color: 'var(--text-secondary)' }}>
-              <span>Start: {startDate ? startDate.toLocaleDateString() : 'N/A'}</span>
-              <span>Target: {endDate ? endDate.toLocaleDateString() : 'N/A'}</span>
+              <div
+                style={{
+                  width: `${timelineMonitor.timeElapsedPercent ?? 0}%`,
+                  height: '100%',
+                  background: timelineMonitor.isPastDue ? '#ef4444' : '#22d3ee',
+                  borderRadius: '4px',
+                  transition: 'width 0.6s ease-in-out',
+                }}
+              />
             </div>
           </div>
         </div>

@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { invokeH02ProjectMutation } from '../lib/h02ProjectMutation';
+import { calculateBackendCompletionDate } from '../lib/projectTimeline';
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 
@@ -745,12 +746,31 @@ router.post('/:id/assign-manager', async (req, res) => {
       }
     }
 
-    const { managerId } = req.body;
+    const rawManagerId = req.body?.managerId;
+    let nextManagerId: string | null = null;
+    if (rawManagerId !== null && rawManagerId !== undefined && String(rawManagerId).trim() !== '') {
+      const candidateId = String(rawManagerId).trim();
+      const targetUser = await prisma.user.findUnique({
+        where: { id: candidateId },
+        select: { id: true, status: true, role: true, lockedUntil: true },
+      });
+      if (!targetUser) {
+        return res.status(400).json({ success: false, error: 'Selected Project Manager does not exist.' });
+      }
+      if (targetUser.status !== 'ACTIVE' || (targetUser.lockedUntil && targetUser.lockedUntil > new Date())) {
+        return res.status(422).json({ success: false, error: 'Selected Project Manager is inactive or locked.' });
+      }
+      if (GUEST_ROLE_CODES.has(targetUser.role)) {
+        return res.status(422).json({ success: false, error: 'Guest users cannot be assigned as Project Manager.' });
+      }
+      nextManagerId = targetUser.id;
+    }
+
     await prisma.project.update({
       where: { id },
-      data: { managerId }
+      data: { managerId: nextManagerId },
     });
-    res.json({ success: true });
+    res.json({ success: true, managerId: nextManagerId });
   } catch {
     console.error('Error assigning manager');
     res.status(500).json({ error: 'Failed to assign manager' });
@@ -955,29 +975,70 @@ router.post('/:id/dates', async (req, res) => {
       return res.status(403).json({ success: false, error: 'Forbidden: PROJECT_MANAGEMENT edit permission required' });
     }
 
-    const { startDateStr, durationDays } = req.body || {};
-    const parsedDuration = Number(durationDays);
-    const startDate = new Date(startDateStr);
-    if (!startDateStr || Number.isNaN(startDate.getTime()) || !Number.isFinite(parsedDuration) || parsedDuration <= 0) {
-      return res.status(400).json({ success: false, error: 'Invalid project start date or duration' });
+    const { startDateStr, durationDays, targetCompletionDateStr, mode } = req.body || {};
+    const calc = calculateBackendCompletionDate(startDateStr, durationDays, targetCompletionDateStr, 'DAY1_INCLUSIVE');
+    if ('error' in calc) {
+      return res.status(400).json({ success: false, error: calc.error });
     }
-    const originalCompletionDate = new Date(startDate);
-    originalCompletionDate.setDate(originalCompletionDate.getDate() + parsedDuration);
+
+    const existingProject = await prisma.project.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        boqLocked: true,
+        originalCompletionDate: true,
+        originalContractDuration: true,
+        startDate: true,
+        projectSchedule: { select: { id: true, workflowStatus: true } },
+      },
+    });
+    if (!existingProject) {
+      return res.status(404).json({ success: false, error: 'Project not found' });
+    }
+
+    const hasApprovedBaseline =
+      Boolean(existingProject.boqLocked) ||
+      (Array.isArray(existingProject.projectSchedule) &&
+        existingProject.projectSchedule.some((s: any) => s.workflowStatus === 'ACTIVE_BASELINE'));
+    const isRevisionUpdate =
+      mode === 'REVISION' ||
+      (hasApprovedBaseline && Boolean(existingProject.originalCompletionDate));
+
+    const updateData = isRevisionUpdate
+      ? {
+          // Preserve original approved contractual start, duration & completion baseline
+          revisedCompletionDate: calc.completionDate,
+          endDate: calc.completionDate,
+        }
+      : {
+          startDate: calc.startDate,
+          originalContractDuration: calc.durationDays,
+          originalCompletionDate: calc.completionDate,
+          endDate: calc.completionDate,
+        };
 
     const project = await prisma.project.update({
       where: { id },
-      data: {
-        startDate,
-        originalContractDuration: parsedDuration,
-        originalCompletionDate,
-        revisedCompletionDate: originalCompletionDate,
-      },
+      data: updateData,
       include: {
-        projectSchedule: true
-      }
+        projectSchedule: { select: { id: true, workflowStatus: true } },
+      },
     });
 
-    res.json({ success: true, hasSchedule: !!project.projectSchedule });
+    const hasSchedule = Array.isArray(project.projectSchedule)
+      ? project.projectSchedule.length > 0
+      : Boolean(project.projectSchedule);
+
+    res.json({
+      success: true,
+      hasSchedule,
+      isRevision: isRevisionUpdate,
+      startDate: project.startDate,
+      originalContractDuration: project.originalContractDuration,
+      originalCompletionDate: project.originalCompletionDate,
+      revisedCompletionDate: project.revisedCompletionDate,
+      endDate: project.endDate,
+    });
   } catch {
     console.error('Error updating project dates');
     res.status(500).json({ success: false, error: 'Failed to update project dates' });
