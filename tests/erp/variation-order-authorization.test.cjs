@@ -99,4 +99,14 @@ const mrf = routeBody('createMRFFromVO');
 assert.ok(!/\|\|\s*userId/.test(mrf), 'createMRFFromVO must not fall back to client userId');
 assert.ok(mrf.includes('requesterId: actor.userId'), 'createMRFFromVO must bind requesterId to verified actor');
 
-console.log(`PASS: All ${READ_ROUTES.length + WRITE_ROUTES.length} Variation Order backend routes hardened & verified`);
+// Next final-approve route must preserve immutable Original Project.contractAmount (preventing VO double-counting)
+const nextApproveSrc = fs.readFileSync(
+  path.join(process.cwd(), 'src/app/api/projects/[id]/variation-orders/[voId]/approve/route.ts'),
+  'utf8'
+);
+assert.ok(
+  !/contractAmount:\s*\{\s*increment:/.test(nextApproveSrc),
+  'Next VO final-approve route must NOT increment Project.contractAmount (causes VO double-counting in Workspace/Collections)'
+);
+
+console.log(`PASS: All ${READ_ROUTES.length + WRITE_ROUTES.length} Variation Order backend routes + VO double-counting guard verified`);
