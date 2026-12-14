@@ -681,11 +681,13 @@ export async function executeBaselineActivationMutation({
     }
 
     // 7. Dynamic Locked BOQ checksum validation (matches THIS project's locked BOQ version, never hardcoded to PGH!)
-    const activeBoqVersion = await tx.projectBOQVersion.findFirst({
-      where: { projectId, status: 'LOCKED' },
-      orderBy: { versionNumber: 'desc' },
-      select: { id: true, checksum: true },
-    });
+    const activeBoqVersion = await tx.projectBOQVersion
+      .findFirst({
+        where: { projectId, status: 'LOCKED' },
+        orderBy: { versionNumber: 'desc' },
+        select: { id: true, checksum: true },
+      })
+      .catch(() => null);
     if (!schedule.lockedBOQChecksum || schedule.lockedBOQChecksum.trim().length < 16) {
       throw new Error('Schedule is missing a verified locked BOQ checksum');
     }

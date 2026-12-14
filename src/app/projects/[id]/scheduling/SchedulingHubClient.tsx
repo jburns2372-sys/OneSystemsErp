@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
@@ -22,9 +23,18 @@ import {
 } from 'lucide-react';
 import ProjectTimelineEditor from '../ProjectTimelineEditor';
 import GanttChartView from './gantt/GanttChartView';
-import PERTNetworkDiagram from './pert/PERTNetworkDiagram';
 import DelayAndRecoveryTab from './delays/DelayAndRecoveryTab';
 import ScheduleReviewPanel from './review/ScheduleReviewPanel';
+
+// Load browser-only @xyflow/react + dagre diagram client-side only so Next.js 16 Turbopack SSR never evaluates DOM/canvas internals.
+const PERTNetworkDiagram = dynamic(() => import('./pert/PERTNetworkDiagram'), {
+  ssr: false,
+  loading: () => (
+    <div style={{ padding: '24px', color: '#94a3b8', fontSize: '0.85rem' }}>
+      Loading interactive PERT/CPM network diagram…
+    </div>
+  ),
+});
 import {
   SCHEDULING_REPORT_CATALOG,
   type GeneratedSchedulingReport,
@@ -433,7 +443,7 @@ export default function SchedulingHubClient({
               <div style={{ padding: '14px', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155' }}>
                 <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Detected Project Type</div>
                 <div style={{ fontSize: '0.98rem', fontWeight: 700, color: '#22d3ee', marginTop: '4px' }}>
-                  {study.classification.primaryType.replace(/_/g, ' ')}
+                  {study?.classification?.primaryType?.replace(/_/g, ' ') || 'General Building'}
                 </div>
                 <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '4px' }}>
                   Disciplines: {study.classification.detectedDisciplines.join(', ')}
