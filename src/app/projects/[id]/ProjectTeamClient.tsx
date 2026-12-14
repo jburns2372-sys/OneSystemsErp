@@ -5,10 +5,12 @@ import { updateProjectAssignment, deleteProjectAssignment } from '@/app/actions/
 
 export default function ProjectTeamClient({ 
   projectId, 
-  teamMembers 
+  teamMembers,
+  projectManager = null,
 }: { 
   projectId: string;
   teamMembers: any[];
+  projectManager?: { id: string; name: string | null; email: string | null; role: string } | null;
 }) {
   const handleStatusChange = async (id: string, newStatus: string) => {
     if (confirm(`Change status to ${newStatus}?`)) {
@@ -31,8 +33,24 @@ export default function ProjectTeamClient({
       boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
       backdropFilter: 'blur(10px)'
     }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <h2 style={{ margin: 0, color: 'var(--text-primary)' }}>Project Team Access</h2>
+        <div
+          data-testid="team-designated-manager"
+          style={{
+            padding: '8px 14px',
+            borderRadius: '8px',
+            background: 'rgba(34, 211, 238, 0.1)',
+            border: '1px solid rgba(34, 211, 238, 0.3)',
+            fontSize: '0.85rem',
+            color: '#e2e8f0',
+          }}
+        >
+          <span style={{ color: '#94a3b8' }}>Designated Project Manager: </span>
+          <strong style={{ color: '#22d3ee' }}>
+            {projectManager ? `${projectManager.name || projectManager.email} (${projectManager.role.replace(/_/g, ' ')})` : 'Unassigned'}
+          </strong>
+        </div>
       </div>
 
       {teamMembers.length === 0 ? (

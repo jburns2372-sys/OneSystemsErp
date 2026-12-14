@@ -5,6 +5,8 @@ import Link from 'next/link';
 import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
 import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
+import { listEligibleProjectManagers } from '@/lib/projects/manager-eligibility';
+import { formatHumanDateUtc } from '@/lib/projects/timeline';
 import ProjectStartButton from './ProjectStartButton';
 import ManagerAssigner from './ManagerAssigner';
 import DeleteProjectButton from './DeleteProjectButton';
@@ -55,15 +57,18 @@ export default async function ProjectsPage() {
   const projects = discovery.projects;
   const recentOnly = discovery.status === 'DISCOVERY_RPC_UNAVAILABLE' && projects.length > 0;
 
-  const canAssignManager = permissions?.PROJECT_MANAGEMENT?.canUpdate || false;
-  let users: Array<{ id: string; name: string; role: string }> = [];
-  if (canAssignManager || permissions?.PROJECT_MANAGEMENT?.canCreate) {
-    const rawUsers = await prisma.user.findMany({ 
-      select: { id: true, name: true, role: true },
-      orderBy: { name: 'asc' }
-    });
-    users = rawUsers.map((u) => ({ id: u.id, name: u.name ?? '', role: u.role }));
-  }
+  const canAssignManager = Boolean(
+    !permissions?.IS_GUEST_USER &&
+      (permissions?.IS_ADMIN ||
+        permissions?.PROJECT_MANAGEMENT?.canEditDraft ||
+        permissions?.PROJECT_MANAGEMENT?.canApprove ||
+        permissions?.PROJECT_MANAGEMENT?.canUpdate)
+  );
+  const eligibleManagers =
+    canAssignManager || permissions?.PROJECT_MANAGEMENT?.canCreate
+      ? await listEligibleProjectManagers(prisma)
+      : [];
+  const users = eligibleManagers.map((u) => ({ id: u.id, name: u.name, role: u.role }));
 
   return (
     <div className={styles.container}>
@@ -74,7 +79,7 @@ export default async function ProjectsPage() {
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           <PermissionGuard permissions={permissions} moduleName="PROJECT_MANAGEMENT" action="canCreate">
-            <ProjectStartButton />
+            <ProjectStartButton eligibleManagers={eligibleManagers} canAssignManager={canAssignManager} />
           </PermissionGuard>
         </div>
       </header>
@@ -144,7 +149,7 @@ export default async function ProjectsPage() {
                 <td colSpan={7} className={styles.emptyState}>No projects yet. Create a project first, then add its contract, BOQ and supporting documents.</td>
               </tr>
             ) : projects.map(project => {
-              const formatDate = (d: Date | string | null | undefined) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'TBA';
+              const formatDate = (d: Date | string | null | undefined) => formatHumanDateUtc(d, 'Pending');
               const consolidatedCost = project.consolidatedBoqItems?.reduce((sum, i) => sum + (i.totalCost || 0), 0) || 0;
               return (
               <tr key={project.id}>

@@ -6,6 +6,7 @@ import {
   normalizeLiveDashboardStats,
 } from '@/lib/dashboardStatsState';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -50,6 +51,9 @@ export async function getDashboardStats() {
 }
 
 export async function assignProjectManager(projectId: string, managerId: string | null) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(projectId)) {
+    return { success: false, error: 'Invalid project identifier.' };
+  }
   try {
     return await fetchWithAuth(`/api/projects/${projectId}/assign-manager`, {
       method: 'POST',
@@ -75,14 +79,38 @@ export async function deleteProject(projectId: string) {
   }
 }
 
-export async function updateProjectDates(projectId: string, startDateStr: string, durationDays: number) {
+export async function updateProjectDates(
+  projectId: string,
+  startDateStr: string,
+  durationDays?: number | null,
+  options?: { targetCompletionDateStr?: string | null; mode?: 'INITIAL' | 'REVISION' }
+) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(projectId)) {
+    return { success: false, error: 'Invalid project identifier.' };
+  }
   try {
-    return await fetchWithAuth(`/api/projects/${projectId}/dates`, {
+    const res = await fetchWithAuth(`/api/projects/${projectId}/dates`, {
       method: 'POST',
-      body: JSON.stringify({ startDateStr, durationDays })
+      body: JSON.stringify({
+        startDateStr,
+        durationDays: durationDays ?? undefined,
+        targetCompletionDateStr: options?.targetCompletionDateStr ?? undefined,
+        mode: options?.mode,
+      }),
     });
-  } catch {
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath(`/projects/${projectId}/scheduling`);
+    revalidatePath('/projects');
+    if (res && (res as any).success !== false) {
+      await notifyProjectScheduleImpact({
+        projectId,
+        eventType: 'PROJECT_TIMELINE_UPDATED',
+        sourceId: `${projectId}:${startDateStr}:${durationDays ?? ''}`,
+      });
+    }
+    return res;
+  } catch (err: any) {
     console.error('Error updating project dates');
-    return { success: false, error: 'Failed to update project dates' };
+    return { success: false, error: err?.message || 'Failed to update project dates' };
   }
 }

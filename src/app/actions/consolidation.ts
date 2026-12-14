@@ -1,13 +1,34 @@
 'use server';
 import { fetchAuthenticatedBackend } from '@/lib/backendAuth';
-import { verifySession } from '@/lib/dal/auth';
+import { verifyOperationalSession } from '@/lib/dal/auth';
 
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import * as xlsx from 'xlsx';
-import { uploadToS3 as put } from '@/lib/s3'; // S3 upload utility remains in Next.js Server Action
+import { scanUploadedDocumentSecurity } from '@/lib/uboq/intake/security-guard';
 
 const API_ROUTE_PREFIX = '/api/consolidation'; // The base route name for the AWS backend
+const MAX_MATERIALS_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
+const CONSOLIDATION_WRITE_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'PROJECT_DIRECTOR',
+  'PROJECT_MANAGER',
+  'COMMERCIAL_DIRECTOR',
+  'COST_CONTROL_MANAGER',
+  'PROJECT_ENGINEER',
+  'QUANTITY_SURVEYOR',
+]);
+
+function assertSafeProjectId(projectId: string): string {
+  const clean = String(projectId || '').trim();
+  if (!clean || !/^[a-zA-Z0-9_-]+$/.test(clean)) {
+    throw new Error('Invalid project identifier.');
+  }
+  return clean;
+}
 
 // fetchWithAuth wrapper to handle session/project headers and backend response structure
 async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
@@ -31,49 +52,58 @@ async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
 // --- Original Exported Functions (now acting as proxies) ---
 
 export async function autoConsolidateBOQ(projectId: string, force: boolean = false) {
-  await fetchWithAuth(`${API_ROUTE_PREFIX}/${projectId}/auto-consolidate`, {
+  const safeProjectId = assertSafeProjectId(projectId);
+  await fetchWithAuth(`${API_ROUTE_PREFIX}/${safeProjectId}/auto-consolidate`, {
     method: 'POST',
     body: JSON.stringify({ force })
   });
 
-  revalidatePath(`/projects/${projectId}`);
+  revalidatePath(`/projects/${safeProjectId}`);
 }
 
 export async function uploadMasterMaterialsList(formData: FormData) {
-  const projectId = formData.get('projectId') as string;
+  // 1) Authenticate, block active role simulation, and enforce RBAC BEFORE reading/parsing any upload bytes
+  const actor = await verifyOperationalSession();
+  if (!actor) {
+    throw new Error('Unauthorized: Active authenticated session required.');
+  }
+  const cookieStore = await cookies();
+  if (cookieStore.get('simulatedRole')?.value) {
+    throw new Error('SIMULATION_WRITE_BLOCKED: Cannot upload Master Materials while role simulation is active.');
+  }
+  if (!CONSOLIDATION_WRITE_ROLES.has(actor.role.toUpperCase())) {
+    throw new Error('FORBIDDEN: Insufficient authority to upload Master Materials List.');
+  }
+
+  const projectId = assertSafeProjectId(String(formData.get('projectId') || ''));
   const materialsFile = formData.get('materialsFile') as File | null;
   if (!materialsFile || materialsFile.size === 0) {
     throw new Error('No file uploaded');
   }
+  if (materialsFile.size > MAX_MATERIALS_UPLOAD_BYTES) {
+    throw new Error('File exceeds the 25 MB maximum size limit.');
+  }
 
   const buffer = Buffer.from(await materialsFile.arrayBuffer());
-
-  let blobUrl = '';
-  // S3 upload logic remains in this Next.js Server Action as it's file storage, not Prisma logic
-  if (process.env.BLOB_READ_WRITE_TOKEN || process.env.AWS_ACCESS_KEY_ID) {
-    const blob = await put(`templates/${projectId}/master-materials-template.xlsx`, buffer, {
-      access: 'public',
-      addRandomSuffix: true,
-    });
-    blobUrl = blob.url;
-  } else {
-    // Local filesystem fallback should be handled carefully in a Vercel/AWS environment.
-    // For this migration, we'll log a warning and provide a mock URL.
-    console.warn("BLOB_READ_WRITE_TOKEN is missing. In a production AWS environment, S3 upload is expected.");
-    // In a real scenario, you might throw an error or use a robust fallback storage.
-    blobUrl = `/uploads/templates/${projectId}/${materialsFile.name}-${Date.now()}.xlsx`; // Mock local path
+  // Enforce ZIP-bomb, magic-byte, macro & embedded-object security scan before parsing
+  const securityScan = scanUploadedDocumentSecurity(materialsFile.name, buffer, materialsFile.type || undefined);
+  if (!securityScan.safe || !['XLSX', 'XLS', 'CSV'].includes(securityScan.detectedFormat)) {
+    throw new Error('SECURITY_BLOCKED: Uploaded file failed security validation or is not a valid spreadsheet (.xlsx/.xls/.csv).');
   }
+
+  // Keep proprietary pricing private — never expose Master Materials workbooks on public blob URLs
+  const safeFileName = materialsFile.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+  const privateDocRef = `/vault-ref/master-materials/${projectId}/${securityScan.sha256Hash.slice(0, 16)}-${safeFileName}`;
 
   const documentData = {
     title: 'Master Materials Template',
-    fileUrl: blobUrl,
+    fileUrl: privateDocRef,
     fileType: materialsFile.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     fileSize: buffer.length
   };
 
-  // Excel parsing and item consolidation logic remains in this Next.js Server Action
-  // as it prepares the data (`parsedItems`) to be sent to the backend.
-  const workbook = xlsx.read(buffer, { type: 'buffer' });
+  // Bounded Excel parsing (sheetRows cap prevents memory exhaustion)
+  const workbook = xlsx.read(buffer, { type: 'buffer', sheetRows: 5000 });
   const sheetName = workbook.SheetNames[0];
   const sheet = workbook.Sheets[sheetName];
   const rows = xlsx.utils.sheet_to_json<any[]>(sheet, { header: 1 });
@@ -108,16 +138,16 @@ export async function uploadMasterMaterialsList(formData: FormData) {
         const cellValue = row[colIndex];
         if (cellValue === undefined || cellValue === null) return;
         
-        if (header.includes('item no') || header.includes('item code')) itemCode = cellValue.toString().trim();
-        else if (header.includes('desc')) itemDesc = cellValue.toString().trim();
-        else if (header === 'unit') unit = cellValue.toString().trim();
+        if (header.includes('item no') || header.includes('item code') || header === 'code' || header === 'item') itemCode = cellValue.toString().trim();
+        else if (header.includes('desc') || header.includes('material') || header.includes('scope')) itemDesc = cellValue.toString().trim();
+        else if (header === 'unit' || header === 'uom') unit = cellValue.toString().trim();
         else if (header.includes('qty') || header.includes('quantity')) {
           quantity = parseFloat(cellValue.toString().replace(/,/g, ''));
         }
-        else if (header.includes('unit cost') || header.includes('price')) {
+        else if (header.includes('unit cost') || header.includes('unit price') || header.includes('price') || header.includes('rate')) {
           unitCost = parseFloat(cellValue.toString().replace(/,/g, ''));
         }
-        else if (header.includes('category')) category = cellValue.toString().trim();
+        else if (header.includes('category') || header.includes('section') || header.includes('discipline')) category = cellValue.toString().trim();
       });
 
       if (itemDesc) {
@@ -155,7 +185,9 @@ export async function uploadMasterMaterialsList(formData: FormData) {
   let index = 1;
 
   for (const group of groups.values()) {
-    const consolidatedCode = `C${index.toString().padStart(3, '0')}`;
+    const consolidatedCode = group.itemCodePrefix && group.itemCodePrefix.length <= 24
+      ? group.itemCodePrefix
+      : `C${index.toString().padStart(3, '0')}`;
     parsedItems.push({
       itemCode: consolidatedCode,
       category: group.category || group.itemCodePrefix,
@@ -170,12 +202,14 @@ export async function uploadMasterMaterialsList(formData: FormData) {
   }
 
   // Call the AWS backend with the pre-processed document data and parsed items
-  await fetchWithAuth(`${API_ROUTE_PREFIX}/${projectId}/upload`, {
+  const response = await fetchWithAuth(`${API_ROUTE_PREFIX}/${projectId}/upload`, {
     method: 'POST',
     body: JSON.stringify({ documentData, parsedItems })
   });
 
   revalidatePath(`/projects/${projectId}`);
+  revalidatePath(`/projects/${projectId}/scheduling`);
+  return { success: true, itemCount: parsedItems.length, message: response?.message || 'Uploaded successfully.' };
 }
 
 export async function addManualConsolidatedItem(data: {
@@ -187,25 +221,28 @@ export async function addManualConsolidatedItem(data: {
   quantity: number;
   unitCost: number;
 }) {
+  const safeProjectId = assertSafeProjectId(data.projectId);
   await fetchWithAuth(`${API_ROUTE_PREFIX}/items`, {
     method: 'POST',
-    body: JSON.stringify(data)
+    body: JSON.stringify({ ...data, projectId: safeProjectId })
   });
 
-  revalidatePath(`/projects/${data.projectId}`);
+  revalidatePath(`/projects/${safeProjectId}`);
 }
 
 export async function deleteMasterMaterialsList(projectId: string) {
-  await fetchWithAuth(`${API_ROUTE_PREFIX}/${projectId}`, {
+  const safeProjectId = assertSafeProjectId(projectId);
+  await fetchWithAuth(`${API_ROUTE_PREFIX}/${safeProjectId}`, {
     method: 'DELETE'
   });
 
-  revalidatePath(`/projects/${projectId}`);
+  revalidatePath(`/projects/${safeProjectId}`);
 }
 
 export async function downloadMasterMaterialsTemplate(projectId: string): Promise<string> {
+  const safeProjectId = assertSafeProjectId(projectId);
   // The AWS backend now handles the template fetching, modification, and returns a base64 string
-  const result = await fetchWithAuth(`${API_ROUTE_PREFIX}/${projectId}/download-template`, {
+  const result = await fetchWithAuth(`${API_ROUTE_PREFIX}/${safeProjectId}/download-template`, {
     method: 'POST' // Using POST for consistency with other backend routes
   });
   // The backend's response will have the base64 file data in the 'file' property

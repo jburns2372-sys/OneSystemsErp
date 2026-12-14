@@ -204,6 +204,17 @@ export async function executeAddRequiredReviewCommentsMutation({
       throw new Error('Comments already exist');
     }
 
+    const phaseCount = await tx.scheduleWBS.count({ where: { scheduleId, level: 2 } });
+    const startText = currentSchedule.projectStartDate
+      ? currentSchedule.projectStartDate.toISOString().slice(0, 10)
+      : 'pending contractual start date';
+    const endText = currentSchedule.projectCompletionDate
+      ? currentSchedule.projectCompletionDate.toISOString().slice(0, 10)
+      : 'pending contractual completion date';
+    const cpmFinishText = currentSchedule.currentFinishDate
+      ? currentSchedule.currentFinishDate.toISOString().slice(0, 10)
+      : 'uncalculated';
+
     const comments = [
       {
         projectId,
@@ -213,7 +224,7 @@ export async function executeAddRequiredReviewCommentsMutation({
         createdByNameSnapshot: actorNameSnapshot,
         commentType: 'TECHNICAL' as any,
         reviewRound: currentSchedule.reviewRound,
-        comment: 'Reviewed the draft schedule against the locked awarded BOQ and the 12-phase WBS. Discipline coverage, Testing and Commissioning, and Project Acceptance and Demobilization are present and suitable for technical review.'
+        comment: `Reviewed the draft schedule against the approved Working BOQ and the ${phaseCount}-phase WBS. Scope coverage, Testing and Commissioning, and Turnover/Acceptance are present and suitable for technical review.`
       },
       {
         projectId,
@@ -223,7 +234,7 @@ export async function executeAddRequiredReviewCommentsMutation({
         createdByNameSnapshot: actorNameSnapshot,
         commentType: 'SEQUENCE' as any,
         reviewRound: currentSchedule.reviewRound,
-        comment: 'The work sequence is acceptable for review. Mobilization and preparation precede mechanical and electrical installation, followed by testing, commissioning, acceptance, and demobilization. Mechanical and electrical interfaces must remain coordinated.'
+        comment: 'The execution sequence is acceptable for review: preconstruction, mobilization, technical submittals and procurement precede primary installation, followed by integration, testing/commissioning and formal turnover.'
       },
       {
         projectId,
@@ -233,7 +244,7 @@ export async function executeAddRequiredReviewCommentsMutation({
         createdByNameSnapshot: actorNameSnapshot,
         commentType: 'DURATION' as any,
         reviewRound: currentSchedule.reviewRound,
-        comment: 'The schedule remains within the contract period of 12 June 2026 to 9 December 2026. The CPM finish of 18 October 2026 provides contractual float. Durations and dependencies must be monitored before baseline activation.'
+        comment: `Evaluated schedule against contractual window (${startText} to ${endText}) with unclamped CPM forecast completion of ${cpmFinishText}. Durations, lead times and critical path dependencies were reviewed before baseline activation.`
       },
       {
         projectId,
@@ -243,7 +254,7 @@ export async function executeAddRequiredReviewCommentsMutation({
         createdByNameSnapshot: actorNameSnapshot,
         commentType: 'CREW' as any,
         reviewRound: currentSchedule.reviewRound,
-        comment: 'Crew planning is acceptable for draft review provided separate mechanical, electrical, testing, and commissioning teams are assigned and concurrent activities do not over-allocate shared personnel.'
+        comment: 'Crew and equipment assumptions are acceptable for baseline review provided discipline teams are assigned without over-allocating shared resources.'
       }
     ];
 
@@ -315,6 +326,9 @@ export async function executeAddFinanceReviewCommentMutation({
       throw new Error('Comments already exist');
     }
 
+    const scheduledAmtNum = Number(currentSchedule.scheduledAmount || 0);
+    const awardedAmtNum = Number(currentSchedule.awardedContractAmount || 0);
+    const diffNum = Number((awardedAmtNum - scheduledAmtNum).toFixed(2));
     const comment = {
       projectId,
       scheduleId,
@@ -323,7 +337,7 @@ export async function executeAddFinanceReviewCommentMutation({
       createdByNameSnapshot: actorNameSnapshot,
       commentType: 'FINANCIAL' as any,
       reviewRound: currentSchedule.reviewRound,
-      comment: 'Financial review confirms that the scheduled amount of PHP 43,106,674.89 equals the locked awarded contract amount, with a zero financial difference. The BOQ allocations reconcile to the approved total. This comment records financial review only and does not constitute approval or baseline activation.'
+      comment: `Financial review confirms scheduled allocation of PHP ${scheduledAmtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} against awarded contract amount of PHP ${awardedAmtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (difference: PHP ${diffNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}). This records financial review only and does not itself activate the baseline.`
     };
 
     await tx.scheduleReviewComment.create({ data: comment });
@@ -654,18 +668,31 @@ export async function executeBaselineActivationMutation({
       throw new Error('Financial difference must be zero');
     }
 
-    // 6. Check phases (Testing and Commissioning, Project Acceptance and Demobilization)
+    // 6. Check contractual readiness & mandatory closing phases (universal, non-PGH-hardcoded)
+    if (!schedule.projectStartDate || !schedule.projectCompletionDate) {
+      throw new Error('Contractual start date and completion date must be confirmed before activating an official baseline');
+    }
     const phaseNames = schedule.wbsNodes.map(w => w.name.toLowerCase());
     if (!phaseNames.some(n => n.includes('testing') || n.includes('commissioning') || n.includes('inspection'))) {
-       throw new Error('Missing Testing and Commissioning phase');
+       throw new Error('Missing Testing and Commissioning / Inspection phase');
     }
-    if (!phaseNames.some(n => n.includes('acceptance') || n.includes('demobilization'))) {
-       throw new Error('Missing Project Acceptance and Demobilization phase');
+    if (!phaseNames.some(n => n.includes('turnover') || n.includes('acceptance') || n.includes('demobilization') || n.includes('closeout'))) {
+       throw new Error('Missing Turnover / Acceptance phase');
     }
 
-    // 7. Locked BOQ checksum validation
-    if (schedule.lockedBOQChecksum !== '514c4bd4a7b188391c5ec7f04f198c2963035021a94b295a7b15d408ba831e17') {
-      throw new Error('Locked BOQ checksum does not match required baseline checksum');
+    // 7. Dynamic Locked BOQ checksum validation (matches THIS project's locked BOQ version, never hardcoded to PGH!)
+    const activeBoqVersion = await tx.projectBOQVersion
+      .findFirst({
+        where: { projectId, status: 'LOCKED' },
+        orderBy: { versionNumber: 'desc' },
+        select: { id: true, checksum: true },
+      })
+      .catch(() => null);
+    if (!schedule.lockedBOQChecksum || schedule.lockedBOQChecksum.trim().length < 16) {
+      throw new Error('Schedule is missing a verified locked BOQ checksum');
+    }
+    if (activeBoqVersion?.checksum && schedule.lockedBOQChecksum !== activeBoqVersion.checksum) {
+      throw new Error('Locked BOQ checksum does not match the project active locked BOQ version');
     }
 
     // 8. Determine codes
@@ -695,9 +722,46 @@ export async function executeBaselineActivationMutation({
       });
     }
 
-    // Hash calculation logic from existing workflow
-    const jsonStr = JSON.stringify({ reviewRound: schedule.reviewRound, lockedBOQChecksum: schedule.lockedBOQChecksum });
-    const fakeHash = require('crypto').createHash('sha256').update(jsonStr).digest('hex');
+    // Compute canonical SHA-256 snapshot hash over schedule activities & allocations
+    const scheduleActsForFreeze = await tx.scheduleActivity.findMany({
+      where: { scheduleId },
+      orderBy: { activityCode: 'asc' },
+      select: {
+        id: true,
+        activityCode: true,
+        plannedStartDate: true,
+        plannedFinishDate: true,
+        plannedDuration: true,
+        allocatedAmount: true,
+      },
+    });
+    const canonicalPayload = JSON.stringify({
+      projectId,
+      scheduleId,
+      reviewRound: schedule.reviewRound,
+      lockedBOQChecksum: schedule.lockedBOQChecksum,
+      awardedContractAmount: schedule.awardedContractAmount?.toString(),
+      scheduledAmount: schedule.scheduledAmount?.toString(),
+      activities: scheduleActsForFreeze.map((a) => ({
+        code: a.activityCode,
+        s: a.plannedStartDate?.toISOString().slice(0, 10) ?? null,
+        f: a.plannedFinishDate?.toISOString().slice(0, 10) ?? null,
+        d: a.plannedDuration,
+        amt: a.allocatedAmount?.toString() ?? '0',
+      })),
+    });
+    const snapshotHash = require('crypto').createHash('sha256').update(canonicalPayload).digest('hex');
+
+    // Freeze baselineStartDate and baselineFinishDate on every ScheduleActivity upon activation
+    for (const act of scheduleActsForFreeze) {
+      await tx.scheduleActivity.update({
+        where: { id: act.id },
+        data: {
+          baselineStartDate: act.plannedStartDate,
+          baselineFinishDate: act.plannedFinishDate,
+        },
+      });
+    }
 
     // 9. Create Activation
     await tx.baselineActivation.create({
@@ -707,8 +771,8 @@ export async function executeBaselineActivationMutation({
         revisionCode: nextRevCode,
         reviewRound: schedule.reviewRound,
         validationSnapshot: 'PASS',
-        snapshotVersion: "1.0",
-        scheduleSnapshotHash: fakeHash,
+        snapshotVersion: '2.2',
+        scheduleSnapshotHash: snapshotHash,
         activatedByNameSnapshot: actorNameSnapshot,
         activatedByRoleSnapshot: actorRoleSnapshot,
         previousBaselineId: existingActive?.id,
@@ -718,7 +782,7 @@ export async function executeBaselineActivationMutation({
       }
     });
 
-    // 10. Update ProjectSchedule atomically
+    // 10. Update ProjectSchedule atomically (preserving Original Baseline dates!)
     const updateResult = await tx.projectSchedule.updateMany({
       where: { id: scheduleId, projectId, rowVersion: expectedRowVersion },
       data: {
@@ -727,9 +791,11 @@ export async function executeBaselineActivationMutation({
         revisionNumber: nextRevNum,
         revisionCode: nextRevCode,
         baselineCode: nextBaselineCode,
+        baselineStartDate: schedule.baselineStartDate ?? schedule.currentStartDate ?? schedule.projectStartDate,
+        baselineFinishDate: schedule.baselineFinishDate ?? schedule.currentFinishDate ?? schedule.projectCompletionDate,
         activatedById: actorUserId,
         activatedAt: new Date(),
-        activationSnapshotHash: fakeHash,
+        activationSnapshotHash: snapshotHash,
         rowVersion: { increment: 1 }
       }
     });

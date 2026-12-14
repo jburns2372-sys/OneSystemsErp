@@ -7,14 +7,40 @@ import ExcelJS from 'exceljs'; // ExcelJS is used for modifying and creating Exc
 
 const router = Router();
 
-async function guardMaterialWrite(projectId:string, res:any, replacing:boolean) {
+const CONSOLIDATION_WRITE_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'PROJECT_DIRECTOR',
+  'PROJECT_MANAGER',
+  'COMMERCIAL_DIRECTOR',
+  'COST_CONTROL_MANAGER',
+  'PROJECT_ENGINEER',
+  'QUANTITY_SURVEYOR',
+]);
+
+async function guardMaterialWrite(projectId:string, req:any, res:any, replacing:boolean) {
   if (!projectId) return res.status(400).json({success:false,error:'Project required.'});
+  if (req.pbacContext?.simulatedRole) {
+    return res.status(403).json({success:false,error:'SIMULATION_WRITE_BLOCKED: Material list writes are prohibited during role simulation.'});
+  }
+  const effectiveRole = String(req.user?.role || '').toUpperCase();
+  if (!CONSOLIDATION_WRITE_ROLES.has(effectiveRole)) {
+    return res.status(403).json({success:false,error:'FORBIDDEN: Insufficient authority to modify the Master Materials List.'});
+  }
   const project=await prisma.project.findUnique({
     where:{id:projectId},select:{consolidatedBOQLocked:true,uboqGovernanceEnabled:true}
   });
-  if (!project || project.consolidatedBOQLocked || project.uboqGovernanceEnabled)
-    return res.status(409).json({success:false,error:'Project unavailable or materials protected.'});
-  if (replacing && (await prisma.materialRequest.count({where:{projectId}}) ||
+  if (!project || project.consolidatedBOQLocked)
+    return res.status(409).json({success:false,error:'Project unavailable or materials locked.'});
+  const existingCount = await prisma.consolidatedBOQItem.count({ where: { projectId } });
+  const govItemsCount = await prisma.consolidatedBOQItem.count({ where: { projectId, isUboqResourceGoverned: true } });
+  // Preserve strict UBOQ protection against destructive overwrite once governed/existing items exist;
+  // allow initial non-destructive Master Materials population when the project currently has 0 items!
+  if (govItemsCount > 0 || (project.uboqGovernanceEnabled && existingCount > 0))
+    return res.status(409).json({success:false,error:'UBOQ_PROTECTED_CONSOLIDATED_BOQ: Destructive overwrite is blocked on UBOQ-governed projects with existing materials.'});
+  if (replacing && existingCount > 0 && (await prisma.materialRequest.count({where:{projectId}}) ||
       await prisma.commitmentLedger.count({where:{projectId}})))
     return res.status(409).json({success:false,error:'Requests or commitments protect these materials.'});
   return null;
@@ -27,7 +53,7 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
   try {
     const { projectId } = req.params;
     const { force } = req.body;
-    if (force && await guardMaterialWrite(projectId,res,true)) return;
+    if (await guardMaterialWrite(projectId,req,res,Boolean(force))) return;
 
     // Full auto-consolidation logic migrated from Next.js Server Actions
     const project = await prisma.project.findUnique({
@@ -152,75 +178,129 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
 router.post('/:projectId/upload', async (req, res) => {
   try {
     const { projectId } = req.params;
-    if (await guardMaterialWrite(projectId,res,true)) return;
-    const govProj = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { uboqGovernanceEnabled: true },
-    });
-    const govItems = await prisma.consolidatedBOQItem.count({
-      where: { projectId, isUboqResourceGoverned: true },
-    });
-    if (govProj?.uboqGovernanceEnabled || govItems > 0) {
-      return res.status(409).json({
-        success: false,
-        error: 'UBOQ_PROTECTED_CONSOLIDATED_BOQ: Destructive Master Materials overwrite is blocked on UBOQ-governed projects',
-      });
-    }
+    if (await guardMaterialWrite(projectId,req,res,true)) return;
+    const existingCount = await prisma.consolidatedBOQItem.count({ where: { projectId } });
 
     // The Next.js Server Action preprocesses the file and sends documentData and parsedItems.
     const { documentData, parsedItems } = req.body;
+    if (!Array.isArray(parsedItems) || parsedItems.length === 0) {
+      return res.status(400).json({ success: false, error: 'At least one parsed material item is required.' });
+    }
 
-    // 1. Create or Update document record
-    const existingDocument = await prisma.document.findFirst({
-      where: { projectId, title: documentData.title },
-    });
-
-    let documentRecord;
-    if (existingDocument) {
-      documentRecord = await prisma.document.update({
-        where: { id: existingDocument.id },
-        data: {
-          fileUrl: documentData.fileUrl,
-          fileType: documentData.fileType,
-          fileSize: documentData.fileSize,
-          updatedAt: new Date(),
-        },
+    // 1. Create or Update document record (gracefully tolerate missing Document permissions if restricted)
+    try {
+      const existingDocument = await prisma.document.findFirst({
+        where: { projectId, title: documentData.title },
       });
-    } else {
-      documentRecord = await prisma.document.create({
-        data: {
-          projectId,
-          title: documentData.title,
-          category: 'MASTER_MATERIALS_LIST', // Assign a specific category for this document type
-          fileUrl: documentData.fileUrl,
-          fileType: documentData.fileType,
-          fileSize: documentData.fileSize,
-        },
+
+      if (existingDocument) {
+        await prisma.document.update({
+          where: { id: existingDocument.id },
+          data: {
+            fileUrl: documentData.fileUrl,
+            fileType: documentData.fileType,
+            fileSize: documentData.fileSize,
+            updatedAt: new Date(),
+          },
+        });
+      } else {
+        await prisma.document.create({
+          data: {
+            projectId,
+            title: documentData.title,
+            category: 'MASTER_MATERIALS_LIST',
+            fileUrl: documentData.fileUrl,
+            fileType: documentData.fileType,
+            fileSize: documentData.fileSize,
+          },
+        });
+      }
+    } catch (docErr: any) {
+      console.warn('Master Materials document metadata write skipped:', docErr?.message);
+    }
+
+    // Validate finite non-negative numbers on all items BEFORE modifying database state
+    const sanitizedItems: Array<{
+      itemCode: string;
+      category: string;
+      description: string;
+      unit: string;
+      quantity: number;
+      unitCost: number;
+      totalCost: number;
+      status: string;
+    }> = [];
+    for (const item of parsedItems.slice(0, 5000)) {
+      const qty = Number(item?.quantity);
+      const unitCost = Number(item?.unitCost);
+      const totalCost = Number(item?.totalCost);
+      if (
+        !Number.isFinite(qty) || qty < 0 ||
+        !Number.isFinite(unitCost) || unitCost < 0 ||
+        !Number.isFinite(totalCost) || totalCost < 0
+      ) {
+        return res.status(400).json({ success: false, error: 'Invalid non-finite or negative quantity/cost in parsed items.' });
+      }
+      sanitizedItems.push({
+        itemCode: String(item.itemCode || '').trim().slice(0, 60) || 'ITEM',
+        category: String(item.category || '').trim().slice(0, 120),
+        description: String(item.description || '').trim().slice(0, 300) || 'Material Item',
+        unit: String(item.unit || 'lot').trim().slice(0, 40),
+        quantity: qty,
+        unitCost,
+        totalCost,
+        status: 'PENDING',
       });
     }
 
-    // 2. Clear existing consolidated items for this project before adding new ones
-    await prisma.consolidatedBOQItem.deleteMany({
+    // 2 & 3. Atomic transaction for replace/create + AwardedBOQItem BOQMapping linkage
+    const awardedItems = await prisma.awardedBOQItem.findMany({
       where: { projectId },
+      select: { id: true, itemCode: true },
     });
+    const awardedByCode = new Map(awardedItems.map((a) => [String(a.itemCode || '').trim().toUpperCase(), a.id]));
 
-    // 3. Create new consolidated items
-    await prisma.consolidatedBOQItem.createMany({
-      data: parsedItems.map((item: any) => ({
-        projectId,
-        itemCode: item.itemCode,
-        category: item.category,
-        description: item.description,
-        unit: item.unit,
-        quantity: item.quantity,
-        revisedQuantity: item.quantity,
-        unitCost: item.unitCost,
-        totalCost: item.totalCost,
-        status: item.status,
-      })),
-    });
+    const createdCount = await prisma.$transaction(async (tx) => {
+      if (existingCount > 0) {
+        await tx.consolidatedBOQItem.deleteMany({
+          where: { projectId },
+        });
+      }
 
-    res.json({ success: true, message: 'Master materials list uploaded and consolidated successfully.' });
+      let count = 0;
+      for (const item of sanitizedItems) {
+        const created = await tx.consolidatedBOQItem.create({
+          data: {
+            projectId,
+            itemCode: item.itemCode,
+            category: item.category,
+            description: item.description,
+            unit: item.unit,
+            quantity: item.quantity,
+            revisedQuantity: item.quantity,
+            remainingBenchmarkQuantity: item.quantity,
+            unitCost: item.unitCost,
+            totalCost: item.totalCost,
+            status: item.status,
+          },
+        });
+        count++;
+        const matchedAwardedId = awardedByCode.get(item.itemCode.toUpperCase());
+        if (matchedAwardedId) {
+          await tx.bOQMapping.create({
+            data: {
+              mappingType: 'ONE_TO_ONE',
+              status: 'APPROVED',
+              awardedBoqItemId: matchedAwardedId,
+              consolidatedBoqItemId: created.id,
+            },
+          });
+        }
+      }
+      return count;
+    }, { maxWait: 10000, timeout: 60000 });
+
+    res.json({ success: true, itemCount: createdCount, message: `Master materials list uploaded (${createdCount} items consolidated).` });
   } catch (error: any) {
     console.error('AWS Backend Error in uploadMasterMaterialsList:', error);
     res.status(500).json({ success: false, error: error.message });
@@ -231,7 +311,7 @@ router.post('/items', async (req, res) => {
   try {
     const { projectId, itemCode, category, description, unit, quantity, unitCost } = req.body;
 
-    if (await guardMaterialWrite(projectId,res,false)) return;
+    if (await guardMaterialWrite(projectId,req,res,false)) return;
     const newConsolidatedItem = await prisma.consolidatedBOQItem.create({
       data: {
         projectId,
@@ -260,7 +340,7 @@ router.delete('/:projectId', async (req, res) => {
   try {
     const { projectId } = req.params;
 
-    if (await guardMaterialWrite(projectId,res,true)) return;
+    if (await guardMaterialWrite(projectId,req,res,true)) return;
     const govProj = await prisma.project.findUnique({
       where: { id: projectId },
       select: { uboqGovernanceEnabled: true },

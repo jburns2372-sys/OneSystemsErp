@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { formatHumanDateUtc } from '@/lib/projects/timeline';
 import styles from '../page.module.css';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
@@ -109,6 +110,7 @@ export default async function ProjectDetailsPage({
       prisma.project.findUnique({
         where: { id },
         include: {
+          manager: { select: { id: true, name: true, email: true, role: true } },
           materialRequests: true,
           awardedBoqItems: { orderBy: { createdAt: 'asc' } },
           procurementBenchmarkItems: true,
@@ -466,9 +468,13 @@ export default async function ProjectDetailsPage({
             {project.contractAmount ? '₱ ' + project.contractAmount.toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2}) : 'Contract pending'}
           </div>
           <ProjectStatusOverride projectId={project.id} currentStatus={project.status} />
+          <div style={{ color: 'var(--text-secondary)' }}>Project Manager: {project.manager?.name || 'Unassigned'}</div>
           <div style={{ color: 'var(--text-secondary)' }}>Location: {project.location || 'N/A'}</div>
-          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {new Date(project.startDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>}
-          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Target Completion: {new Date(project.originalCompletionDate).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>}
+          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {formatHumanDateUtc(project.startDate)}</div>}
+          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Original Completion: {formatHumanDateUtc(project.originalCompletionDate)}</div>}
+          {project.revisedCompletionDate && formatHumanDateUtc(project.revisedCompletionDate) !== formatHumanDateUtc(project.originalCompletionDate) && (
+            <div style={{ color: '#fbbf24' }}>Revised Completion: {formatHumanDateUtc(project.revisedCompletionDate)}</div>
+          )}
         </div>
       </header>
 
@@ -538,6 +544,7 @@ export default async function ProjectDetailsPage({
         <ProjectTeamClient 
           projectId={project.id}
           teamMembers={project.userAssignments || []}
+          projectManager={project.manager || null}
         />
       )}
 

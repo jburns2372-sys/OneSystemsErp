@@ -2,6 +2,7 @@
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import {
@@ -619,6 +620,12 @@ export async function approveProjectAccomplishmentAction(accomplishmentId: strin
     revalidatePath('/accomplishments');
     revalidatePath(`/projects/${approved.projectId}`);
     revalidatePath(`/progress-billings/${approved.projectId}/generate`);
+    await notifyProjectScheduleImpact({
+      projectId: approved.projectId,
+      eventType: 'ACCOMPLISHMENT_APPROVED',
+      sourceId: approved.id,
+      idempotencyKey: `ACCOMPLISHMENT_APPROVED:${approved.id}`,
+    });
 
     return { success: true as const, data: approved };
   } catch (error: unknown) {
@@ -693,6 +700,12 @@ export async function rejectProjectAccomplishmentAction(accomplishmentId: string
 
     revalidatePath('/accomplishments');
     revalidatePath(`/projects/${resolvedProjectId}`);
+    await notifyProjectScheduleImpact({
+      projectId: resolvedProjectId,
+      eventType: 'ACCOMPLISHMENT_REJECTED',
+      sourceId: accomplishmentId,
+      idempotencyKey: `ACCOMPLISHMENT_REJECTED:${accomplishmentId}`,
+    });
     return { success: true as const };
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to reject accomplishment.';

@@ -405,10 +405,18 @@ function projectFixture({grant=true,failAssignment=false,session=actor}={}) {
     rows.commands.push({sql:strings.join('?'),values});
   }};
   const db={rolePermission:{findFirst:async()=>grant?{id:'grant'}:null},$transaction:async fn=>fn(tx)};
+  const timelineMod=load('src/lib/projects/timeline.ts',{});
+  const managerMod=load('src/lib/projects/manager-eligibility.ts',{});
+  const headerCtxMod={resolveEffectiveHeaderAccessContext:(role,sim)=>({isSimulating:Boolean(sim&&sim!==role),activePreviewRoleCode:sim||null})};
   const action=load('src/app/actions/project-intake.ts',{'@/lib/prisma':{prisma:db},'@/lib/dal/auth':{verifyOperationalSession:async()=>session},
+    'next/headers':{cookies:async()=>({get:()=>undefined})},
+    '@/lib/uboq/ux-helpers':headerCtxMod,
     'node:crypto':{randomUUID:()=> 'new-project'},
     '@/lib/uboq/project-ownership':{applyProjectRlsSessionVars:async(client,ctx)=>{assert.equal(client,tx);rows.contexts.push(ctx);}},
     '@/lib/uboq/document-ownership-guard': ownershipGuard(),
+    '@/lib/uboq/project-discovery':{listAuthorizedProjects:async()=>({status:'OK',projects:[]})},
+    '@/lib/projects/timeline':timelineMod,
+    '@/lib/projects/manager-eligibility':managerMod,
   }).createProjectProfile;
   const form=()=>{const f=new FormData();f.set('name','Synthetic project');f.set('sector','CORPORATE');return f;};
   return {action,form,rows};
@@ -909,6 +917,8 @@ function projectListingFixture(realRole, simulatedRole) {
     './page.module.css': {},
     '@/lib/prisma': { prisma },
     '@/lib/uboq/project-discovery': projectDiscovery,
+    '@/lib/projects/manager-eligibility': load('src/lib/projects/manager-eligibility.ts', {}),
+    '@/lib/projects/timeline': load('src/lib/projects/timeline.ts', {}),
     'next/link': () => null,
     'next/headers': { cookies: async () => {
       cookieReads++;
@@ -980,6 +990,7 @@ function backendStatsFixture(realRole, simulatedRole, activeProjectId = 'unassig
   };
   load('apps/aws-backend/src/routes/projects.ts', {
     '../lib/h02ProjectMutation': { invokeH02ProjectMutation: async () => {} },
+    '../lib/projectTimeline': load('apps/aws-backend/src/lib/projectTimeline.ts', {}),
     '../lib/prismaRls': { backendPrisma: db },
     'express': { Router: () => router },
     '@prisma/client': { PrismaClient: class { constructor() { return db; } } },

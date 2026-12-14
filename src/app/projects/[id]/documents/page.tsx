@@ -26,7 +26,19 @@ export default async function ProjectDocumentsPage({
   if (!actor) redirect('/login');
 
   let data: {
-    project: { id: string; name: string; projectCategory: string | null } | null;
+    project: {
+      id: string;
+      name: string;
+      projectCategory: string | null;
+      client: string | null;
+      contractor: string | null;
+      contractAmount: number;
+      startDate: Date | null;
+      originalCompletionDate: Date | null;
+      revisedCompletionDate: Date | null;
+      originalContractDuration: number | null;
+      manager: { name: string | null; role: string } | null;
+    } | null;
     files: Array<{
       id: string; fileName: string; documentRole: string; byteSize: number;
       createdAt: Date; sha256Hash: string; metadataJson: unknown;
@@ -50,7 +62,19 @@ export default async function ProjectDocumentsPage({
           const [project, files] = await Promise.all([
             tx.project.findUnique({
               where: { id: projectId },
-              select: { id: true, name: true, projectCategory: true },
+              select: {
+                id: true,
+                name: true,
+                projectCategory: true,
+                client: true,
+                contractor: true,
+                contractAmount: true,
+                startDate: true,
+                originalCompletionDate: true,
+                revisedCompletionDate: true,
+                originalContractDuration: true,
+                manager: { select: { name: true, role: true } },
+              },
             }),
             tx.uboqSourceDocument.findMany({
               where: { projectId },
@@ -135,6 +159,9 @@ export default async function ProjectDocumentsPage({
         <h1 style={{margin:'4px 0 6px',fontSize:'clamp(1.3rem, 2.5vw, 1.7rem)'}}>Upload Project Documents &amp; Awarded BOQ</h1>
         <p style={{color:'#94a3b8',margin:0,fontSize:'0.9rem'}}>
           <strong style={{color:'#e2e8f0'}}>{data.project.name}</strong> &middot; Sector: {data.project.projectCategory || 'Not confirmed'}
+          {data.project.manager?.name ? ` · PM: ${data.project.manager.name}` : ''}
+          {data.project.startDate ? ` · Start: ${data.project.startDate.toISOString().slice(0, 10)}` : ''}
+          {data.project.originalContractDuration ? ` (${data.project.originalContractDuration}d)` : ''}
         </p>
       </div>
       {!['GOVERNMENT','CORPORATE','PRIVATE'].includes(data.project.projectCategory || '') && (
@@ -144,6 +171,12 @@ export default async function ProjectDocumentsPage({
         </p>
       )}
       <ContractReconciliationBanner
+        projectClient={data.project.client}
+        projectContractor={data.project.contractor}
+        recordedAmount={data.project.contractAmount}
+        start={data.project.startDate?.toISOString().slice(0, 10) ?? undefined}
+        finish={(data.project.revisedCompletionDate || data.project.originalCompletionDate)?.toISOString().slice(0, 10) ?? undefined}
+        duration={data.project.originalContractDuration}
         reconciliation={contractReconciliation}
         needsConfirmationDocs={needsConfirmationDocs}
       />

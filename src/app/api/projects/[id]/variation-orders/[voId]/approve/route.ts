@@ -6,6 +6,7 @@ import {
   assertProjectGraphOwnership,
   withUboqRlsContext,
 } from '@/lib/uboq/project-ownership';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 const VO_APPROVAL_ROLES = new Set([
   'SUPER_ADMIN',
@@ -227,6 +228,15 @@ export async function POST(
         },
         { maxWait: 5000, timeout: 20000 }
       );
+
+      if (outcome.status === 200) {
+        await notifyProjectScheduleImpact({
+          projectId,
+          eventType: 'VARIATION_ORDER_APPROVED',
+          sourceId: voId,
+          idempotencyKey: `VARIATION_ORDER_APPROVED:${voId}`,
+        });
+      }
 
       return NextResponse.json(outcome.body, {
         status: outcome.status,
