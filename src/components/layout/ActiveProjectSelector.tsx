@@ -2,7 +2,7 @@
 
 import React, { useTransition, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter, useParams } from 'next/navigation';
+import { useRouter, useParams, usePathname } from 'next/navigation';
 import { setActiveProjectCookie } from '@/app/actions/activeProject';
 
 export default function ActiveProjectSelector({ 
@@ -19,7 +19,9 @@ export default function ActiveProjectSelector({
   const [isPending, startTransition] = useTransition();
   const syncedUrlProjectRef = useRef<string | null>(null);
 
-  const urlProjectId = (params?.id || params?.projectId) as string | undefined;
+  const path = usePathname();
+  const candidate = params?.projectId || (path?.startsWith('/projects/') ? params?.id : undefined);
+  const urlProjectId = typeof candidate === 'string' ? candidate : undefined;
   const displayProjectId = urlProjectId || activeProjectId;
 
   useEffect(() => {
@@ -136,7 +138,7 @@ export default function ActiveProjectSelector({
                 Access: {currentAssignment.accessLevel.replace(/_/g, ' ').toUpperCase()}
               </span>
               <span style={{ fontSize: '0.72rem', color: 'var(--accent-color)', fontWeight: 600 }}>
-                Contract: ₱{(currentAssignment.project.contractAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                Contract: {currentAssignment.project.contractAmount ? `₱${currentAssignment.project.contractAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Pending'}
               </span>
             </div>
           </div>
@@ -145,3 +147,4 @@ export default function ActiveProjectSelector({
     </div>
   );
 }
+

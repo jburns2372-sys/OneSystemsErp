@@ -44,9 +44,9 @@ export default function AdminMaintenancePanel() {
     try {
       let res;
       if (modalAction === 'ALL') {
-        res = await clearAllSimulationData(archiveBeforeClear);
+        res = await clearAllSimulationData(archiveBeforeClear, typedConfirmation);
       } else if (modalAction === 'CURRENT' && currentRunId) {
-        res = await clearCurrentSimulationRun(currentRunId, archiveBeforeClear);
+        res = await clearCurrentSimulationRun(currentRunId, archiveBeforeClear, typedConfirmation);
       }
       
       alert(res?.message || 'Data cleared.');
@@ -82,14 +82,14 @@ export default function AdminMaintenancePanel() {
             <Trash2 size={16} /> Danger Zone: Clear Data
           </h4>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '15px', fontSize: '0.9rem', cursor: 'pointer' }}>
-            <input 
-              type="checkbox" 
-              checked={archiveBeforeClear} 
-              onChange={e => setArchiveBeforeClear(e.target.checked)} 
-              style={{ accentColor: '#3b82f6' }}
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '15px', fontSize: '0.9rem' }}>
+            <input
+              type="checkbox"
+              checked={true}
+              readOnly
+              style={{ accentColor: '#10b981' }}
             />
-            <Archive size={16} /> Archive data before clearing
+            <Archive size={16} /> Mandatory archive before clearing (enforced by PostgreSQL RPC)
           </label>
 
           <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', marginBottom: '15px' }}>

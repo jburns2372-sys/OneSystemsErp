@@ -4,10 +4,11 @@ import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetchAuthenticatedBackend(endpoint, options);
+  const response = await fetchAuthenticatedBackend(endpoint, {...options,signal:AbortSignal.timeout(45000)});
 
   if (!response.ok) {
     const errorText = await response.text();
@@ -51,9 +52,20 @@ export async function approveDelivery(deliveryId: string) {
   });
 
   if (result.success) {
+    revalidatePath('/inventory/stocks');
+    revalidatePath('/supplier-payables');
     revalidatePath(`/deliveries/${deliveryId}`);
     revalidatePath('/deliveries');
     revalidatePath('/inventory');
+    const committedProjectId = result.projectId || result.delivery?.po?.mr?.projectId;
+    if (committedProjectId) {
+      await notifyProjectScheduleImpact({
+        projectId: committedProjectId,
+        eventType: 'DELIVERY_ACCEPTED',
+        sourceId: deliveryId,
+        idempotencyKey: `DELIVERY_ACCEPTED:${deliveryId}`,
+      });
+    }
   }
 
   return result;

@@ -1,42 +1,33 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { createCanvassForm } from '@/app/actions/canvass';
 
 export default function StartCanvassPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const mrId = searchParams?.get('mrId');
-
-  useEffect(() => {
-    async function start() {
-      if (!mrId) {
-        alert('No MRF ID provided');
-        router.push('/procurement/canvassing');
-        return;
-      }
-
-      const res = await createCanvassForm(mrId);
-      if (res.success && res.canvassId) {
-        router.push(`/procurement/canvassing/${res.canvassId}`);
-      } else {
-        alert(res.error || 'Failed to start canvass');
-        router.push('/procurement/canvassing');
-      }
+  const mrId = useSearchParams()?.get('mrId');
+  const busy = useRef(false);
+  const [message,setMessage] = useState('');
+  async function start() {
+    if (!mrId || busy.current) return;
+    busy.current=true;
+    setMessage('Preparing form…');
+    try {
+      const res=await createCanvassForm(mrId);
+      if (!res.success || !res.canvassId) throw new Error();
+      router.replace('/procurement/canvassing/'+encodeURIComponent(res.canvassId));
+    } catch {
+      setMessage('Could not confirm creation. Check Active Canvass Forms before retrying.');
+      busy.current=false;
     }
-    
-    start();
-  }, [mrId, router]);
-
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '60vh' }}>
-      <div style={{ textAlign: 'center' }}>
-        <h2 style={{ color: 'var(--accent-color)', textShadow: '0 0 10px var(--accent-glow)' }}>
-          Preparing Canvass Form...
-        </h2>
-        <p style={{ color: 'var(--text-secondary)' }}>Extracting BOQ items from the approved Material Request.</p>
-      </div>
-    </div>
-  );
+  }
+  return <section><h1>Prepare canvass form</h1>
+    {mrId ? <><p><Link href={'/material-requests/'+encodeURIComponent(mrId)}>Review approved request</Link></p>
+      <p>Create a draft from the approved items. No supplier emails will be sent.</p>
+      <button disabled={busy.current} onClick={start}>Create or open draft</button></> : <p>Select a request first.</p>}
+    <p role="status">{message}</p>
+    <Link href="/procurement/canvassing">Return to Canvassing</Link>
+  </section>;
 }

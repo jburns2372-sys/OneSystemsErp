@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import styles from '../projects/page.module.css';
 import CreateIssuanceModal from './CreateIssuanceModal';
 import IssuanceDetailsModal from './IssuanceDetailsModal';
@@ -12,7 +13,9 @@ import PermissionGuard from '@/components/PermissionGuard';
 export default function MaterialIssuanceClient({ issuances, projects, users, returns = [], permissions }: { issuances: any[], projects: any[], users: any[], returns?: any[], permissions?: any }) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isCreateReturnOpen, setIsCreateReturnOpen] = useState(false);
-  const [selectedIssuance, setSelectedIssuance] = useState<any>(null);
+  const slip = useSearchParams()?.get('slip');
+  const requested = slip ? issuances.find(item => item.id === slip) : null;
+  const [selectedIssuance, setSelectedIssuance] = useState<any>(requested ?? null);
   const [selectedReturn, setSelectedReturn] = useState<any>(null);
   const [activeTab, setActiveTab] = useState('ISSUANCES');
 
@@ -203,6 +206,7 @@ export default function MaterialIssuanceClient({ issuances, projects, users, ret
         />
       )}
 
+      {slip && !requested && <p role="alert">This slip is unavailable. Check the active project and your access.</p>}
       {selectedIssuance && (
         <IssuanceDetailsModal 
           issuance={selectedIssuance}

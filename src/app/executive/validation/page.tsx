@@ -1,3 +1,4 @@
+import { previewProjects } from '../PreviewProjects';
 import { verifySession } from '@/lib/dal/auth';
 import React from 'react';
 import { prisma } from '@/lib/prisma';
@@ -46,6 +47,7 @@ async function getValidationDashboardData() {
 }
 
 export default async function AIValidationDashboardPage() {
+
   const cookieStore = await cookies();
   const currentProjectId = cookieStore.get('executive_projectId')?.value || 'ALL';
 
@@ -53,6 +55,8 @@ export default async function AIValidationDashboardPage() {
     redirect(`/executive/validation/${currentProjectId}`);
   }
 
+  const preview = await previewProjects('validation');
+  if (preview) return preview;
   const scores = await getValidationDashboardData();
 
   const getRiskColors = (level: string) => {
@@ -196,3 +200,4 @@ export default async function AIValidationDashboardPage() {
     </div>
   );
 }
+

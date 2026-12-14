@@ -2,6 +2,7 @@
 import { fetchAuthenticatedBackend } from '@/lib/backendAuth';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 // Placeholder for fetchWithAuth function
 // In a real application, this would handle authentication tokens etc.
@@ -50,6 +51,16 @@ export async function processMaterialReturn(returnId: string, warehousemanId: st
     if (result.success) {
       revalidatePath('/material-issuance');
       revalidatePath('/inventory');
+      revalidatePath('/inventory/stocks');
+      const committedProjectId = result.projectId || result.returnSlip?.projectId;
+      if (committedProjectId) {
+        await notifyProjectScheduleImpact({
+          projectId: committedProjectId,
+          eventType: 'MATERIAL_RETURNED',
+          sourceId: returnId,
+          idempotencyKey: `MATERIAL_RETURNED:${returnId}`,
+        });
+      }
     }
     return result;
   } catch (error: any) {

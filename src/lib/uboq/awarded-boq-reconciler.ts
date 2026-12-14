@@ -26,6 +26,7 @@ export type AwardedBoqRowClassification =
   | 'SUBTOTAL'
   | 'GRAND_TOTAL'
   | 'PRICE_COMPONENT'
+  | 'NEGOTIATED_CONTRACT'
   | 'HEADER_META';
 
 export type AwardedBoqDiscrepancyCode =
@@ -35,6 +36,7 @@ export type AwardedBoqDiscrepancyCode =
   | 'FORMULA_BROKEN_REFERENCE'
   | 'FORMULA_CIRCULAR_REFERENCE'
   | 'FORMULA_UNSUPPORTED'
+  | 'FORMULA_EXTERNAL_REF_UNRESOLVED'
   | 'FORMULA_CACHED_VALUE_MISMATCH'
   | 'SUBTOTAL_MISMATCH'
   | 'GRAND_TOTAL_MISMATCH'
@@ -94,17 +96,54 @@ export type AwardedBoqOutcomeCategory =
 
 export type WorkbookWorksheetRole =
   | 'PRIMARY_BOQ'
+  | 'DETAILED_BOQ'
   | 'PROGRAM_OF_WORKS'
   | 'DUPA_COST_ANALYSIS'
   | 'SCHEDULE'
   | 'CASH_FLOW'
-  | 'SUPPORTING_INFO';
+  | 'SUPPORTING_INFO'
+  | 'HIDDEN_EXCLUDED';
 
 export interface ClassifiedWorkbookWorksheet {
   readonly sheetName: string;
   readonly role: WorkbookWorksheetRole;
+  readonly visibility?: 'visible' | 'hidden' | 'veryHidden';
   readonly includedInBoqTotal: boolean;
   readonly reason: string;
+  readonly rowCount?: number;
+  readonly hiddenRowCount?: number;
+  readonly pricedItemCount?: number;
+  readonly directCostTotal?: number | null;
+  readonly formulaCount?: number;
+  readonly externalRefCount?: number;
+  readonly summaryNote?: string | null;
+}
+
+export interface AwardedBoqFinancialSummary {
+  readonly generalRequirementsSubtotal: number | null;
+  readonly directWorksSubtotal: number | null;
+  readonly estimatedDirectCost: number | null;
+  readonly indirectWorksTotal: number | null;
+  readonly calculatedTotalCost: number | null;
+  readonly workbookNegotiatedContractAmount: number | null;
+  readonly workbookNegotiatedContractLabel: string | null;
+  readonly workbookNegotiatedContractCellRef: string | null;
+  readonly negotiatedVariance: number | null;
+  readonly consolidatedSheetName: string | null;
+  readonly consolidatedPayItemCount: number;
+  readonly consolidatedDirectCost: number | null;
+  readonly detailedSheetName: string | null;
+  readonly detailedPayItemCount: number;
+  readonly detailedDirectCost: number | null;
+  readonly consolidatedVsDetailedDiff: number | null;
+  readonly externalWorkbookLinkCount: number;
+  readonly visibleWorksheetCount: number;
+  readonly hiddenWorksheetCount: number;
+  readonly totalWorkbookFormulas: number;
+  readonly primaryBoqFormulasChecked: number;
+  readonly primaryBoqFormulasValid: number;
+  readonly externalRefFormulaCount: number;
+  readonly hiddenSheetFormulaCount: number;
 }
 
 export interface AwardedBoqVerificationReport {
@@ -113,8 +152,8 @@ export interface AwardedBoqVerificationReport {
   readonly outcomeLabel: string;
   readonly unableToVerifyReason: string | null;
   readonly headline: string;
-  readonly calculationCheck: 'PASS' | 'FAIL';
-  readonly formulaCheck: 'PASS' | 'FAIL' | 'NO_FORMULAS';
+  readonly calculationCheck: 'PASS' | 'FAIL' | 'NOT_EVALUATED';
+  readonly formulaCheck: 'PASS' | 'FAIL' | 'NO_FORMULAS' | 'NOT_EVALUATED' | 'VERIFIED_WITH_WARNINGS';
   readonly officialAwardedContractAmount: number | null;
   readonly workbookStatedGrandTotal: number | null;
   readonly recalculatedTotal: number;
@@ -132,12 +171,16 @@ export interface AwardedBoqVerificationReport {
     readonly brokenFormulas: number;
     readonly cachedValueMismatches: number;
     readonly unsupportedFormulas: number;
+    readonly externalRefFormulas?: number;
+    readonly hiddenSheetFormulas?: number;
     readonly discrepancies: number;
   };
   readonly worksheetRoles?: ReadonlyArray<ClassifiedWorkbookWorksheet>;
+  readonly financialSummary?: AwardedBoqFinancialSummary | null;
   readonly priceComponents: ReadonlyArray<AwardedBoqPriceComponent>;
   readonly discrepancies: ReadonlyArray<AwardedBoqDiscrepancy>;
   readonly classifiedRows: ReadonlyArray<ClassifiedAwardedBoqRow>;
+  readonly detailedClassifiedRows?: ReadonlyArray<ClassifiedAwardedBoqRow>;
 }
 
 export interface ReconcilerGridCell {
@@ -150,11 +193,22 @@ export interface ReconcilerGridCell {
 
 export interface ReconcilerGridRow {
   readonly rowNumber: number;
+  readonly hidden?: boolean;
   readonly cells: ReadonlyArray<ReconcilerGridCell>;
+}
+
+export interface ReconcilerMergeRange {
+  readonly startRow: number;
+  readonly endRow: number;
+  readonly startCol: number;
+  readonly endCol: number;
 }
 
 export interface ReconcilerWorksheetInput {
   readonly sheetName: string;
+  readonly visibility?: 'visible' | 'hidden' | 'veryHidden';
+  readonly isHidden?: boolean;
+  readonly mergedRanges?: ReadonlyArray<ReconcilerMergeRange>;
   readonly rows: ReadonlyArray<ReconcilerGridRow>;
 }
 
@@ -162,12 +216,14 @@ export const MSG_VERIFIED_MATCH = 'BOQ Verified — Total Matches Awarded Contra
 export const MSG_CONTRACT_AMOUNT_REQUIRED = 'Awarded contract amount required to complete reconciliation';
 
 const EXCEL_ERROR_REGEX = /^#(REF!|VALUE!|DIV\/0!|NAME\?|N\/A|NUM!|NULL!|CALC!|SPILL!)$/i;
+const NEGOTIATED_CONTRACT_LABEL_REGEX =
+  /\b(final\s+negotiated\s+con(?:t)?ract|negotiated\s+con(?:t)?ract(?:\s+(?:amount|price|cost))?|awarded\s+negotiated\s+(?:amount|price|contract))\b/i;
 const GRAND_TOTAL_LABEL_REGEX =
-  /\b(grand\s+total|total\s+project\s+cost|total\s+contract\s+(?:amount|price|cost)|total\s+bid\s+(?:amount|price)|overall\s+total|net\s+contract\s+amount|contract\s+grand\s+total)\b/i;
+  /\b(grand\s+total|total\s+project\s+cost|total\s+contract\s+(?:amount|price|cost)|total\s+bid\s+(?:amount|price)|overall\s+total|net\s+contract\s+amount|contract\s+grand\s+total|total\s+estimated\s+cost|total\s+cost)\b/i;
 const SUBTOTAL_LABEL_REGEX =
-  /^(sub[\s-]?total\b|total\s+(?:for\s+|of\s+|part\b|division\b|section\b|phase\b|direct\s+cost|indirect\s+cost|items?\b|page\b|carried|brought)|total$)/i;
+  /^(sub[\s-]?total\b|total\s+(?:for\s+|of\s+|part\b|division\b|section\b|phase\b|direct\s+cost|indirect\s+cost|mark-?ups?\b|items?\b|page\b|carried|brought)|est(?:i)?mated\s+direct\s+cost\b|total$)/i;
 const PRICE_COMPONENT_LABEL_REGEX =
-  /\b(vat|value[\s-]added\s+tax|e-?vat|output\s+tax|discount|less\s*:|provisional\s+sum|contingency|contingencies|escalation|price\s+adjustment|add\s*:)\b/i;
+  /\b(vat|value[\s-]added\s+tax|e-?vat|output\s+tax|discount|less\s*:|provisional\s+sum|contingency|contingencies|escalation|price\s+adjustment|add\s*:|mobilization|demobilization|\bocm\b|overhead|contractor'?s?\s+profit|profit\s*\(\d)\b/i;
 const NON_PAYABLE_NOTE_VALUE_REGEX =
   /^(by\s+client|by\s+owner|included|incl\.?|excluded|excl\.?|n\/a|not\s+applicable|not\s+included|for\s+reference|see\s+note|waived|free\s+of\s+charge|foc|tbd|existing|others?)$/i;
 const DESCRIPTIVE_IN_WORDS_NOTE_REGEX =
@@ -178,74 +234,124 @@ const ROMAN_OR_PART_HEADING_REGEX =
 /**
  * Classifies a worksheet's actual purpose inside a multi-sheet project workbook so ONLY
  * primary BOQ worksheet(s) contribute payable items and totals to BOQ reconciliation,
- * while POW, DUPA, Schedule, Cash Flow, and Supporting sheets retain their distinct roles.
+ * while Detailed Estimates, POW, DUPA, Schedule, Cash Flow, Supporting, and Hidden sheets
+ * retain their distinct roles without double-counting.
  */
 export function classifyWorkbookWorksheetRole(
   sheetName: string,
-  allSheetNames: ReadonlyArray<string>
+  allSheetNames: ReadonlyArray<string>,
+  meta?: {
+    readonly visibility?: 'visible' | 'hidden' | 'veryHidden';
+    readonly isHidden?: boolean;
+  }
 ): ClassifiedWorkbookWorksheet {
   const raw = String(sheetName ?? '').trim();
+  const visibility = meta?.visibility ?? (meta?.isHidden ? 'hidden' : 'visible');
+  if (meta?.isHidden || visibility === 'hidden' || visibility === 'veryHidden') {
+    return {
+      sheetName: raw,
+      role: 'HIDDEN_EXCLUDED',
+      visibility,
+      includedInBoqTotal: false,
+      reason: 'Hidden worksheet excluded from active financial consolidation and contract totals',
+    };
+  }
+
+  const normRaw = raw.replace(/_/g, ' ');
   const singleSheet = allSheetNames.length <= 1;
 
-  if (/\b(dupa|detailed\s+unit\s+price|unit\s+price\s+analysis|unit\s+rate\s+analysis)\b/i.test(raw)) {
+  if (/\bdupa(?:\s*\d+|\b)|\b(detailed\s+unit\s+price|unit\s+price\s+analysis|unit\s+rate\s+analysis)\b/i.test(normRaw)) {
     return {
       sheetName: raw,
       role: 'DUPA_COST_ANALYSIS',
+      visibility,
       includedInBoqTotal: false,
       reason: 'Detailed unit price / cost analysis sheet (supporting derivation, excluded from BOQ grand total)',
     };
   }
-  if (/\b(program\s+of\s+works|\bpow\b)\b/i.test(raw) && !/\b(bill\s+of\s+quantities|\bboq\b)\b/i.test(raw)) {
+  if (/\b(program\s+of\s+works|\bpow\b)\b/i.test(normRaw) && !/\b(bill\s+of\s+quantities|\bboq\b)\b/i.test(normRaw)) {
     return {
       sheetName: raw,
       role: 'PROGRAM_OF_WORKS',
+      visibility,
       includedInBoqTotal: false,
       reason: 'Program of Works / ABC summary sheet (derived summary, excluded from BOQ pay-item summation)',
     };
   }
-  if (/\b(cash\s*flow|financial\s+projection|quarterly\s+cash)\b/i.test(raw)) {
+  if (/\b(cash\s*flow|financial\s+projection|quarterly\s+cash)\b/i.test(normRaw)) {
     return {
       sheetName: raw,
       role: 'CASH_FLOW',
+      visibility,
       includedInBoqTotal: false,
       reason: 'Cash flow / financial projection sheet (excluded from BOQ grand total)',
     };
   }
-  if (/\b(pert|cpm|gantt|s-?curve|manpower|equipment\s+sched|schedule|sched\b|timeline|bar\s+chart)\b/i.test(raw)) {
-    return {
-      sheetName: raw,
-      role: 'SCHEDULE',
-      includedInBoqTotal: false,
-      reason: 'Project schedule / manpower / equipment plan sheet (excluded from BOQ grand total)',
-    };
-  }
-  if (/\b(bill\s+of\s+quantities|\bboq\b|awarded\s+boq|pay\s+items|contract\s+boq)\b/i.test(raw)) {
+  if (
+    /\b(bill\s+of\s+quantities|\bboq\b|awarded\s+boq|pay\s+items|contract\s+boq|schedule\s+of\s+(?:prices|values|rates)|(?:price|pricing|bid)\s+schedule)\b/i.test(
+      normRaw
+    )
+  ) {
     return {
       sheetName: raw,
       role: 'PRIMARY_BOQ',
+      visibility,
       includedInBoqTotal: true,
-      reason: 'Primary Bill of Quantities worksheet',
+      reason: 'Primary Consolidated Bill of Quantities / Schedule of Prices worksheet',
     };
   }
-  if (!singleSheet && /\b(summary|cover|abc|approved\s+budget|general\s+notes|notes|reference|appendix|index|instructions|materials\s+list)\b/i.test(raw)) {
+  if (/\b(pert|cpm|gantt|s-?curve|manpower|equipment\s+sched|schedule|sched\b|timeline|bar\s+chart)\b/i.test(normRaw)) {
     return {
       sheetName: raw,
-      role: 'SUPPORTING_INFO',
+      role: 'SCHEDULE',
+      visibility,
       includedInBoqTotal: false,
-      reason: 'Supporting project reference / summary sheet (excluded from BOQ grand total)',
+      reason: 'Project schedule / S-curve / manpower plan sheet (excluded from BOQ grand total)',
     };
   }
 
-  // If another sheet in this workbook is explicitly named BOQ / Bill of Quantities,
-  // treat generically named companion sheets as supporting unless single-sheet.
   const workbookHasExplicitBoq =
     !singleSheet &&
-    allSheetNames.some((n) => /\b(bill\s+of\s+quantities|\bboq\b|awarded\s+boq|pay\s+items)\b/i.test(String(n)));
+    allSheetNames.some((n) =>
+      /\b(bill\s+of\s+quantities|\bboq\b|awarded\s+boq|pay\s+items|schedule\s+of\s+(?:prices|values|rates)|(?:price|pricing|bid)\s+schedule)\b/i.test(
+        String(n).replace(/_/g, ' ')
+      )
+    );
+
+  if (/\b(detailed\s+estimates?|detail(?:ed)?\s+boq|itemized\s+(?:boq|estimate))\b/i.test(raw)) {
+    if (workbookHasExplicitBoq) {
+      return {
+        sheetName: raw,
+        role: 'DETAILED_BOQ',
+        visibility,
+        includedInBoqTotal: false,
+        reason: 'Detailed Estimates / itemized BOQ breakdown (cross-reconciled with Consolidated BOQ without double-counting)',
+      };
+    }
+    return {
+      sheetName: raw,
+      role: 'PRIMARY_BOQ',
+      visibility,
+      includedInBoqTotal: true,
+      reason: 'Detailed Estimates primary BOQ worksheet',
+    };
+  }
+
+  if (!singleSheet && /\b(summary|cover|abc|approved\s+budget|general\s+notes|notes|reference|appendix|index|instructions|materials\s+list|training|maintenance)\b/i.test(raw)) {
+    return {
+      sheetName: raw,
+      role: 'SUPPORTING_INFO',
+      visibility,
+      includedInBoqTotal: false,
+      reason: 'Supporting project reference / cost breakdown sheet (excluded from BOQ grand total)',
+    };
+  }
 
   if (workbookHasExplicitBoq) {
     return {
       sheetName: raw,
       role: 'SUPPORTING_INFO',
+      visibility,
       includedInBoqTotal: false,
       reason: 'Companion worksheet alongside explicit Bill of Quantities sheet',
     };
@@ -254,6 +360,7 @@ export function classifyWorkbookWorksheetRole(
   return {
     sheetName: raw,
     role: 'PRIMARY_BOQ',
+    visibility,
     includedInBoqTotal: true,
     reason: singleSheet ? 'Single-worksheet BOQ workbook' : 'Primary BOQ worksheet',
   };
@@ -329,12 +436,13 @@ export function classifyAwardedBoqRow(input: {
   hasFormula?: boolean;
   amountFormula?: string | null;
   isSummaryZone?: boolean;
+  isParentGroupOfNextRow?: boolean;
 }): AwardedBoqRowClassification {
   const itemCode = String(input.itemCode ?? '').trim();
-  const desc = String(input.description ?? '').trim();
+  const desc = String(input.description ?? '').replace(/\s+/g, ' ').trim();
   const unit = String(input.unit ?? '').trim();
-  const combined = `${itemCode} ${desc}`.trim();
-  const rawTexts = (input.rawTextValues ?? []).map((t) => t.trim()).filter(Boolean);
+  const combined = `${itemCode} ${desc}`.replace(/\s+/g, ' ').trim();
+  const rawTexts = (input.rawTextValues ?? []).map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const amtFormula = String(input.amountFormula ?? '').trim().toUpperCase();
 
   // 1. Multi-row header / numbering / legend rows like "(1) (2) (3) (4) (5a-1) (5a) = E+F+G (6) = D×M"
@@ -352,20 +460,40 @@ export function classifyAwardedBoqRow(input: {
     return 'HEADER_META';
   }
 
-  // 2. Grand Total / Subtotal (explicit label when quantity is absent, OR pure aggregate SUM/SUBTOTAL formula with no qty/unitPrice)
-  if (GRAND_TOTAL_LABEL_REGEX.test(combined) && input.quantity === null) {
-    return 'GRAND_TOTAL';
+  // 1b. Workbook-stated Negotiated Contract line (e.g. "FINAL NEGOTIATED CONTRACT" / "FINAL NEGOTIATED CONRACT")
+  if (
+    (NEGOTIATED_CONTRACT_LABEL_REGEX.test(combined) || rawTexts.some((t) => NEGOTIATED_CONTRACT_LABEL_REGEX.test(t))) &&
+    input.quantity === null &&
+    input.unitPrice === null
+  ) {
+    return 'NEGOTIATED_CONTRACT';
   }
+
+  // 2. Subtotal BEFORE Grand Total / Price Component so "Sub-Total Indirect Works", "Total Markup (=SUM(...))",
+  //    and "ESTIMATED DIRECT COST" / "ESTMATED DIRECT COST" are never double-counted.
   if (
     ((SUBTOTAL_LABEL_REGEX.test(desc) || SUBTOTAL_LABEL_REGEX.test(combined)) && input.quantity === null) ||
-    (/^=\s*(?:SUM|SUBTOTAL)\s*\(/i.test(amtFormula) && input.quantity === null && input.unitPrice === null)
+    (/^=\s*(?:SUM|SUBTOTAL)\s*\(/i.test(amtFormula) &&
+      input.quantity === null &&
+      input.unitPrice === null &&
+      !GRAND_TOTAL_LABEL_REGEX.test(combined) &&
+      !PRICE_COMPONENT_LABEL_REGEX.test(combined))
   ) {
     return 'SUBTOTAL';
   }
 
-  // 3. Price components (VAT, Discounts, Provisional Sums, Contingencies) when not a qty*rate pay item
+  // 2b. Grand Total / Total Cost (explicit label when quantity is absent)
   if (
-    PRICE_COMPONENT_LABEL_REGEX.test(combined) &&
+    (GRAND_TOTAL_LABEL_REGEX.test(combined) || rawTexts.some((t) => GRAND_TOTAL_LABEL_REGEX.test(t))) &&
+    input.quantity === null
+  ) {
+    return 'GRAND_TOTAL';
+  }
+
+  // 3. Price components (Mobilization/Demobilization, OCM, Profit, VAT, Discounts, Provisional Sums, Contingencies)
+  //    when not a qty*rate pay item
+  if (
+    (PRICE_COMPONENT_LABEL_REGEX.test(combined) || rawTexts.some((t) => PRICE_COMPONENT_LABEL_REGEX.test(t))) &&
     input.quantity === null &&
     input.unitPrice === null &&
     (input.lineAmount !== null || input.hasFormula)
@@ -382,6 +510,16 @@ export function classifyAwardedBoqRow(input: {
       DESCRIPTIVE_IN_WORDS_NOTE_REGEX.test(desc))
   ) {
     return 'NOTE';
+  }
+
+  // 4b. Parent group heading row that carries a summary quantity/unit (e.g. "2.5 | Installation of Fans | 1 | lot")
+  //     without unit price or amount immediately before its itemized children ("2.5.1", "2.5.2", ...)
+  if (
+    input.isParentGroupOfNextRow &&
+    (input.unitPrice === null || input.unitPrice === undefined) &&
+    (input.lineAmount === null || input.lineAmount === undefined)
+  ) {
+    return 'SUBHEADING';
   }
 
   // 5. Priced Pay Item (has quantity, unitPrice, or lineAmount)
@@ -439,7 +577,8 @@ type EvalResult =
         | 'FORMULA_ERROR_VALUE'
         | 'FORMULA_BROKEN_REFERENCE'
         | 'FORMULA_CIRCULAR_REFERENCE'
-        | 'FORMULA_UNSUPPORTED';
+        | 'FORMULA_UNSUPPORTED'
+        | 'FORMULA_EXTERNAL_REF_UNRESOLVED';
       readonly message: string;
     };
 
@@ -455,7 +594,7 @@ type FormulaToken =
   | { readonly type: 'RPAREN' }
   | { readonly type: 'COMMA' };
 
-function tokenizeFormula(rawFormula: string): { ok: true; tokens: FormulaToken[] } | { ok: false; code: 'FORMULA_SYNTAX_ERROR' | 'FORMULA_ERROR_VALUE'; message: string } {
+function tokenizeFormula(rawFormula: string): { ok: true; tokens: FormulaToken[] } | { ok: false; code: 'FORMULA_SYNTAX_ERROR' | 'FORMULA_ERROR_VALUE' | 'FORMULA_EXTERNAL_REF_UNRESOLVED'; message: string } {
   const src = rawFormula.trim().replace(/^=/, '').trim();
   const tokens: FormulaToken[] = [];
   let i = 0;
@@ -517,6 +656,13 @@ function tokenizeFormula(rawFormula: string): { ok: true; tokens: FormulaToken[]
       if (j >= src.length || src[j + 1] !== '!') {
         return { ok: false, code: 'FORMULA_SYNTAX_ERROR', message: `Malformed quoted sheet reference near "${src.slice(i, i + 24)}"` };
       }
+      if (/^\[\d+\]/.test(sheetName)) {
+        return {
+          ok: false,
+          code: 'FORMULA_EXTERNAL_REF_UNRESOLVED',
+          message: `External workbook link "${sheetName}" cannot be independently verified without the linked external workbook (cached value preserved; external link not fetched).`,
+        };
+      }
       const afterBang = src.slice(j + 2);
       const rangeMatch = /^(\$?[A-Za-z]{1,4}\$?\d{1,7}):(\$?[A-Za-z]{1,4}\$?\d{1,7})/.exec(afterBang);
       if (rangeMatch) {
@@ -548,9 +694,13 @@ function tokenizeFormula(rawFormula: string): { ok: true; tokens: FormulaToken[]
     if (/[A-Za-z_$]/.test(ch)) {
       const rest = src.slice(i);
 
-      // External workbook reference [1]Sheet!A1 -> unsupported/broken external link
+      // External workbook reference [1]Sheet!A1 -> unresolved external link (never fetched/executed)
       if (rest.startsWith('[')) {
-        return { ok: false, code: 'FORMULA_SYNTAX_ERROR', message: 'External workbook reference is not self-contained' };
+        return {
+          ok: false,
+          code: 'FORMULA_EXTERNAL_REF_UNRESOLVED',
+          message: 'External workbook link cannot be independently verified without the linked external workbook (cached value preserved; external link not fetched).',
+        };
       }
 
       // Unquoted Sheet!A1:B2 or Sheet!A1
@@ -601,7 +751,11 @@ function tokenizeFormula(rawFormula: string): { ok: true; tokens: FormulaToken[]
     }
 
     if (ch === '[') {
-      return { ok: false, code: 'FORMULA_SYNTAX_ERROR', message: 'External workbook link cannot be independently verified' };
+      return {
+        ok: false,
+        code: 'FORMULA_EXTERNAL_REF_UNRESOLVED',
+        message: 'External workbook link cannot be independently verified without the linked external workbook (cached value preserved; external link not fetched).',
+      };
     }
     if (ch === '(') { tokens.push({ type: 'LPAREN' }); i++; continue; }
     if (ch === ')') { tokens.push({ type: 'RPAREN' }); i++; continue; }
@@ -1270,8 +1424,11 @@ class WorkbookFormulaEvaluator {
 
 interface DetectedBoqColumns {
   readonly headerRowIndex: number;
+  readonly headerExcelRow: number;
   readonly itemCodeCol: number | null;
+  readonly itemCodeCols: ReadonlyArray<number>;
   readonly descriptionCol: number | null;
+  readonly descriptionCols: ReadonlyArray<number>;
   readonly unitCol: number | null;
   readonly qtyCol: number | null;
   readonly unitPriceCol: number | null;
@@ -1280,85 +1437,215 @@ interface DetectedBoqColumns {
   readonly totalAmountCol: number | null;
 }
 
-function detectWorksheetBoqColumns(rows: ReadonlyArray<ReconcilerGridRow>): DetectedBoqColumns | null {
+function normalizeReconcilerItemCode(raw: string): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '';
+  if (/^\d+\.\d{8,}$/.test(trimmed)) {
+    const n = Number(trimmed);
+    if (Number.isFinite(n)) return String(Number(n.toPrecision(12)));
+  }
+  return trimmed;
+}
+
+function computeHeaderSpanCols(
+  startCol: number,
+  headerExcelRow: number,
+  nextHeaderExcelRow: number | null,
+  allMappedColsSorted: ReadonlyArray<number>,
+  mergedRanges?: ReadonlyArray<ReconcilerMergeRange>,
+  inferGap = false
+): number[] {
+  let endCol = startCol;
+  const maxHeaderRow = nextHeaderExcelRow ?? headerExcelRow;
+  if (mergedRanges && mergedRanges.length > 0) {
+    const m = mergedRanges.find(
+      (mr) => mr.startCol === startCol && mr.startRow <= maxHeaderRow && mr.endRow >= headerExcelRow
+    );
+    if (m && m.endCol > startCol) {
+      endCol = m.endCol;
+    }
+  }
+  const nextMapped = allMappedColsSorted.find((c) => c > startCol);
+  if (inferGap && endCol === startCol && nextMapped !== undefined && nextMapped > startCol + 1) {
+    endCol = nextMapped - 1;
+  }
+  if (nextMapped !== undefined && endCol >= nextMapped) {
+    endCol = nextMapped - 1;
+  }
+  const cols: number[] = [];
+  for (let c = startCol; c <= endCol; c++) cols.push(c);
+  return cols;
+}
+
+function detectWorksheetBoqColumns(
+  rows: ReadonlyArray<ReconcilerGridRow>,
+  mergedRanges?: ReadonlyArray<ReconcilerMergeRange>
+): DetectedBoqColumns | null {
   let bestScore = 0;
   let best: DetectedBoqColumns | null = null;
   const maxScan = Math.min(rows.length, 30);
 
   for (let i = 0; i < maxScan; i++) {
     const r = rows[i];
+    if (r.hidden) continue;
     // Combine current row + next row text per column to handle two-row headers (e.g., DPWH Detailed Estimates)
-    const nextRow = i + 1 < rows.length ? rows[i + 1] : null;
+    const nextRow = i + 1 < rows.length && !rows[i + 1].hidden ? rows[i + 1] : null;
     const colText = new Map<number, string>();
     for (const c of r.cells) {
       colText.set(c.colNumber, String(c.text ?? '').trim());
     }
+    const scoreColumns = (colsMap: Map<number, string>) => {
+      let itemCodeCol: number | null = null;
+      let descriptionCol: number | null = null;
+      let unitCol: number | null = null;
+      let qtyCol: number | null = null;
+      let unitPriceCol: number | null = null;
+      let directCostCol: number | null = null;
+      let indirectCostCol: number | null = null;
+      let totalAmountCol: number | null = null;
+      let score = 0;
+
+      for (const [colNum, rawLabel] of colsMap.entries()) {
+        const label = rawLabel.replace(/\s+/g, ' ').trim();
+        if (!label) continue;
+        const isPerUnitCol = /\/\s*unit\b|\bper\s+unit\b/i.test(label);
+
+        if (
+          itemCodeCol === null &&
+          /^(items?(\s*(no\.?|code|#))?|pay\s+item(\s*no\.?)?|wbs\s*(code|no\.?|id|item)|ref\s*code|line\s*(id|no\.?)|code|boq\s+(line|code|no\.?))$/i.test(
+            label
+          )
+        ) {
+          itemCodeCol = colNum;
+          score += 2;
+        } else if (
+          descriptionCol === null &&
+          /\b(description|scope\s+of\s+work|scope\s+particulars|particulars|work\s+item|bill\s+item)\b/i.test(label)
+        ) {
+          descriptionCol = colNum;
+          score += 3;
+        } else if (unitCol === null && /^(unit|uom|u\/m|meas\.?|unit\s*(of\s*)?measure)$/i.test(label)) {
+          unitCol = colNum;
+          score += 2;
+        } else if (
+          qtyCol === null &&
+          /\b(boq\s*(?:qty|quantity|vol\.?)|qty\.?|quantity|quantities|(?:contract|awarded|approved|est\.?)?\s*vol(?:ume)?\.?|contract\s+qty|awarded\s+qty)\b/i.test(
+            label
+          )
+        ) {
+          qtyCol = colNum;
+          score += 3;
+        } else if (
+          unitPriceCol === null &&
+          (/\b(total\s+unit\s+(?:bid\s+)?(?:cost|price|rate)|unit\s*(?:bid\s*)?(?:cost|price|rate))\b/i.test(label) ||
+            /^(?:rate|price|cost)\s*\/\s*unit$/i.test(label) ||
+            /^(?:rate|price)\s+per\s+unit$/i.test(label)) &&
+          !/\b(direct|indirect|ocm|profit|vat|labor|equipment|material)\b/i.test(label)
+        ) {
+          unitPriceCol = colNum;
+          score += 3;
+        } else if (directCostCol === null && !isPerUnitCol && /\b(estimated\s+direct\s+cost|direct\s+cost)\b/i.test(label)) {
+          directCostCol = colNum;
+          score += 2;
+        } else if (indirectCostCol === null && !isPerUnitCol && /\b(total\s+indirect\s+cost|indirect\s+cost)\b/i.test(label)) {
+          indirectCostCol = colNum;
+          score += 1;
+        } else if (
+          /\b(total\s*(?:bid\s*)?(?:cost|amount|price|value)|line\s+(?:amount|total|value)|contract\s+(?:amount|price|value)|extended\s+(?:amount|amt|price|value)|bid\s+total|amount)\b/i.test(
+            label
+          ) &&
+          !/\b(unit|indirect|direct|mark-?up|vat|labor|equipment|material|ocm|profit)\b/i.test(label)
+        ) {
+          totalAmountCol = colNum;
+          score += 3;
+        }
+      }
+
+      return {
+        itemCodeCol,
+        descriptionCol,
+        unitCol,
+        qtyCol,
+        unitPriceCol,
+        directCostCol,
+        indirectCostCol,
+        totalAmountCol,
+        score,
+      };
+    };
+
+    const singleResult = scoreColumns(colText);
+    let chosenResult = singleResult;
+    let usedNextRow = false;
+
     if (nextRow) {
       const nextCells = nextRow.cells;
-      const looksLikeSubHeader = nextCells.length > 0 && nextCells.every((c) => parseNumericStrictOrNull(c.text) === null);
+      const looksLikeSubHeader =
+        nextCells.length > 0 &&
+        nextCells.every((c) => parseNumericStrictOrNull(c.text) === null) &&
+        !nextCells.some((c) => /^\(\d+\)$/.test(String(c.text ?? '').trim()));
       if (looksLikeSubHeader) {
+        const mergedColText = new Map<number, string>(colText);
         for (const c of nextCells) {
-          const prev = colText.get(c.colNumber) ?? '';
-          colText.set(c.colNumber, `${prev} ${String(c.text ?? '').trim()}`.trim());
+          const prev = mergedColText.get(c.colNumber) ?? '';
+          mergedColText.set(c.colNumber, `${prev} ${String(c.text ?? '').trim()}`.trim());
+        }
+        const mergedResult = scoreColumns(mergedColText);
+        if (mergedResult.score > singleResult.score) {
+          chosenResult = mergedResult;
+          usedNextRow = true;
         }
       }
     }
 
-    let itemCodeCol: number | null = null;
-    let descriptionCol: number | null = null;
-    let unitCol: number | null = null;
-    let qtyCol: number | null = null;
-    let unitPriceCol: number | null = null;
-    let directCostCol: number | null = null;
-    let indirectCostCol: number | null = null;
-    let totalAmountCol: number | null = null;
-    let score = 0;
-
-    for (const [colNum, rawLabel] of colText.entries()) {
-      const label = rawLabel.replace(/\s+/g, ' ').trim();
-      if (!label) continue;
-      const isPerUnitCol = /\/\s*unit\b|\bper\s+unit\b/i.test(label);
-
-      if (itemCodeCol === null && /^(item\s*(no\.?|code|#)|pay\s+item(\s*no\.?)?|code|boq\s+line)$/i.test(label)) {
-        itemCodeCol = colNum;
-        score += 2;
-      } else if (descriptionCol === null && /\b(description|scope\s+of\s+work|particulars|work\s+item)\b/i.test(label)) {
-        descriptionCol = colNum;
-        score += 3;
-      } else if (unitCol === null && /^(unit|uom|u\/m)$/i.test(label)) {
-        unitCol = colNum;
-        score += 2;
-      } else if (qtyCol === null && /\b(boq\s*(?:qty|quantity)|qty\.?|quantity|quantities|volume|contract\s+qty|awarded\s+qty)\b/i.test(label)) {
-        qtyCol = colNum;
-        score += 3;
-      } else if (
-        unitPriceCol === null &&
-        /\b(total\s+unit\s+(?:bid\s+)?(?:cost|price|rate)|unit\s*(?:bid\s*)?(?:cost|price|rate))\b/i.test(label) &&
-        !/\b(direct|indirect|ocm|profit|vat|labor|equipment|material)\b/i.test(label)
-      ) {
-        unitPriceCol = colNum;
-        score += 3;
-      } else if (directCostCol === null && !isPerUnitCol && /\b(estimated\s+direct\s+cost|direct\s+cost)\b/i.test(label)) {
-        directCostCol = colNum;
-        score += 2;
-      } else if (indirectCostCol === null && !isPerUnitCol && /\b(total\s+indirect\s+cost|indirect\s+cost)\b/i.test(label)) {
-        indirectCostCol = colNum;
-        score += 1;
-      } else if (
-        /\b(total\s*(?:bid\s*)?(?:cost|amount|price)|line\s+amount|contract\s+amount|extended\s+amount|amount)\b/i.test(label) &&
-        !/\b(unit|indirect|direct|mark-?up|vat|labor|equipment|material|ocm|profit)\b/i.test(label)
-      ) {
-        totalAmountCol = colNum;
-        score += 3;
-      }
-    }
+    const {
+      itemCodeCol,
+      descriptionCol,
+      unitCol,
+      qtyCol,
+      unitPriceCol,
+      directCostCol,
+      indirectCostCol,
+      totalAmountCol,
+      score,
+    } = chosenResult;
 
     if (descriptionCol !== null && (qtyCol !== null || unitPriceCol !== null || totalAmountCol !== null) && score > bestScore) {
       bestScore = score;
-      best = {
-        headerRowIndex: i,
+      const allMappedCols = [
         itemCodeCol,
         descriptionCol,
+        unitCol,
+        qtyCol,
+        unitPriceCol,
+        directCostCol,
+        indirectCostCol,
+        totalAmountCol,
+      ]
+        .filter((c): c is number => c !== null)
+        .sort((a, b) => a - b);
+
+      const nextExcelRow = usedNextRow && nextRow ? nextRow.rowNumber : null;
+      const itemCodeCols =
+        itemCodeCol !== null
+          ? computeHeaderSpanCols(itemCodeCol, r.rowNumber, nextExcelRow, allMappedCols, mergedRanges, true)
+          : [];
+      const descriptionCols = computeHeaderSpanCols(
+        descriptionCol,
+        r.rowNumber,
+        nextExcelRow,
+        allMappedCols,
+        mergedRanges,
+        true
+      );
+
+      best = {
+        headerRowIndex: i,
+        headerExcelRow: r.rowNumber,
+        itemCodeCol,
+        itemCodeCols,
+        descriptionCol,
+        descriptionCols,
         unitCol,
         qtyCol,
         unitPriceCol,
@@ -1372,9 +1659,425 @@ function detectWorksheetBoqColumns(rows: ReadonlyArray<ReconcilerGridRow>): Dete
   return best;
 }
 
+interface SheetBoqExtractionResult {
+  readonly sheetName: string;
+  readonly classifiedRows: ClassifiedAwardedBoqRow[];
+  readonly priceComponents: AwardedBoqPriceComponent[];
+  readonly discrepancies: AwardedBoqDiscrepancy[];
+  readonly payItemsCount: number;
+  readonly headingsAndNotesCount: number;
+  readonly subtotalsCount: number;
+  readonly grandTotalsCount: number;
+  readonly sumOfPayItems: number;
+  readonly sumOfPriceComponents: number;
+  readonly generalRequirementsSubtotal: number | null;
+  readonly directWorksSubtotal: number | null;
+  readonly estimatedDirectCost: number | null;
+  readonly indirectWorksTotal: number | null;
+  readonly workbookStatedGrandTotal: number | null;
+  readonly workbookRecalculatedGrandTotal: number | null;
+  readonly grandTotalMeta: { worksheet: string; cellRef: string; label: string; formulaText: string | null } | null;
+  readonly negotiatedContractAmount: number | null;
+  readonly negotiatedContractLabel: string | null;
+  readonly negotiatedContractCellRef: string | null;
+}
+
+function extractSheetBoqBreakdown(
+  sheet: ReconcilerWorksheetInput,
+  evaluator: WorkbookFormulaEvaluator,
+  roundingDecimals: number
+): SheetBoqExtractionResult | null {
+  const cols = detectWorksheetBoqColumns(sheet.rows, sheet.mergedRanges);
+  if (!cols) return null;
+
+  const effectiveAmountCol = cols.totalAmountCol ?? cols.directCostCol;
+  const classifiedRows: ClassifiedAwardedBoqRow[] = [];
+  const priceComponents: AwardedBoqPriceComponent[] = [];
+  const discrepancies: AwardedBoqDiscrepancy[] = [];
+
+  let payItemsCount = 0;
+  let headingsAndNotesCount = 0;
+  let subtotalsCount = 0;
+  let grandTotalsCount = 0;
+  let sumOfPayItems = 0;
+  let sumOfPriceComponents = 0;
+  let generalRequirementsSubtotal: number | null = null;
+  let directWorksSubtotal: number | null = null;
+  let estimatedDirectCost: number | null = null;
+  let indirectWorksTotal: number | null = null;
+  let workbookStatedGrandTotal: number | null = null;
+  let workbookRecalculatedGrandTotal: number | null = null;
+  let grandTotalMeta: { worksheet: string; cellRef: string; label: string; formulaText: string | null } | null = null;
+  let negotiatedContractAmount: number | null = null;
+  let negotiatedContractLabel: string | null = null;
+  let negotiatedContractCellRef: string | null = null;
+
+  const visibleDataRows = sheet.rows
+    .slice(cols.headerRowIndex + 1)
+    .filter((r) => !r.hidden);
+
+  const extractRowItemCodeAndHeading = (byCol: Map<number, ReconcilerGridCell>): { itemCode: string | null; extraLabel: string | null } => {
+    if (cols.itemCodeCols.length === 0) return { itemCode: null, extraLabel: null };
+    const spanCells = cols.itemCodeCols
+      .map((c) => byCol.get(c))
+      .filter((c): c is ReconcilerGridCell => Boolean(c && String(c.text ?? '').trim() !== ''));
+    if (spanCells.length === 0) return { itemCode: null, extraLabel: null };
+    if (spanCells.length >= 2) {
+      const first = normalizeReconcilerItemCode(spanCells[0].text);
+      const second = String(spanCells[1].text ?? '').trim();
+      const secondIsCode = /^[A-Za-z0-9][A-Za-z0-9._-]{0,18}$/.test(second) && !/\s/.test(second);
+      return secondIsCode
+        ? { itemCode: normalizeReconcilerItemCode(second), extraLabel: null }
+        : { itemCode: first, extraLabel: second };
+    }
+    const only = String(spanCells[0].text ?? '').trim();
+    const looksLikeCode = /^[A-Za-z0-9][A-Za-z0-9._-]{0,20}$/.test(only) && !/\s/.test(only);
+    return looksLikeCode
+      ? { itemCode: normalizeReconcilerItemCode(only), extraLabel: null }
+      : { itemCode: null, extraLabel: only };
+  };
+
+  for (let idx = 0; idx < visibleDataRows.length; idx++) {
+    const row = visibleDataRows[idx];
+    const byCol = new Map<number, ReconcilerGridCell>();
+    for (const c of row.cells) byCol.set(c.colNumber, c);
+
+    const getCell = (col: number | null) => (col !== null ? byCol.get(col) ?? null : null);
+    const { itemCode, extraLabel } = extractRowItemCodeAndHeading(byCol);
+
+    const descSpanCells = cols.descriptionCols
+      .map((c) => byCol.get(c))
+      .filter((c): c is ReconcilerGridCell => Boolean(c && String(c.text ?? '').trim() !== ''));
+    const distinctDescParts: string[] = [];
+    for (const dc of descSpanCells) {
+      const part = String(dc.text ?? '').replace(/\s+/g, ' ').trim();
+      if (part && !distinctDescParts.includes(part)) distinctDescParts.push(part);
+    }
+    const descCell = descSpanCells[0] ?? getCell(cols.descriptionCol);
+    const unitCell = getCell(cols.unitCol);
+    const qtyCell = getCell(cols.qtyCol);
+    const rateCell = getCell(cols.unitPriceCol);
+    const directCell = getCell(cols.directCostCol);
+    const indirectCell = getCell(cols.indirectCostCol);
+    const totalCell = getCell(effectiveAmountCol);
+
+    const rawTexts = row.cells.map((c) => String(c.text ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (rawTexts.length === 0) continue;
+
+    const desc = distinctDescParts.join(' — ') || extraLabel || rawTexts[0] || '';
+    const unit = String(unitCell?.text ?? '').trim() || null;
+    const qty = qtyCell ? parseNumericStrictOrNull(qtyCell.numOrText ?? qtyCell.text) : null;
+    const unitPrice = rateCell ? parseNumericStrictOrNull(rateCell.numOrText ?? rateCell.text) : null;
+    const directCost = directCell ? parseNumericStrictOrNull(directCell.numOrText ?? directCell.text) : null;
+    const indirectCost = indirectCell ? parseNumericStrictOrNull(indirectCell.numOrText ?? indirectCell.text) : null;
+    const lineAmount = totalCell ? parseNumericStrictOrNull(totalCell.numOrText ?? totalCell.text) : null;
+
+    // Detect if this row is a parent group heading immediately preceding itemized sub-rows (e.g. "2.5" -> "2.5.1")
+    let isParentGroupOfNextRow = false;
+    if (itemCode && unitPrice === null && lineAmount === null && idx + 1 < visibleDataRows.length) {
+      const nextByCol = new Map<number, ReconcilerGridCell>();
+      for (const c of visibleDataRows[idx + 1].cells) nextByCol.set(c.colNumber, c);
+      const nextCode = extractRowItemCodeAndHeading(nextByCol).itemCode;
+      if (nextCode && nextCode.startsWith(`${itemCode}.`)) {
+        isParentGroupOfNextRow = true;
+      }
+    }
+
+    const combinedLabel = desc || rawTexts.join(' ');
+    const rowHasFormula = row.cells.some((c) => Boolean(c.formula));
+
+    const classification = classifyAwardedBoqRow({
+      itemCode,
+      description: combinedLabel,
+      unit,
+      quantity: qty,
+      unitPrice,
+      lineAmount,
+      rawTextValues: rawTexts,
+      hasFormula: rowHasFormula,
+      amountFormula: totalCell?.formula ?? directCell?.formula ?? null,
+      isParentGroupOfNextRow,
+    });
+
+    const primaryRef = `${sheet.sheetName}!${(totalCell ?? descCell ?? row.cells[0]).cellRef}`;
+    const itemLabel = itemCode ? `${itemCode} — ${desc || combinedLabel}` : (desc || `Row ${row.rowNumber}`);
+    let rowHasDiscrepancy = false;
+    let recalculatedAmount: number | null = lineAmount;
+
+    if (classification === 'HEADER_META' || classification === 'HEADING' || classification === 'SUBHEADING' || classification === 'NOTE') {
+      headingsAndNotesCount++;
+    } else if (classification === 'NEGOTIATED_CONTRACT') {
+      const negCell =
+        totalCell && (lineAmount !== null || totalCell.formula)
+          ? totalCell
+          : [...row.cells].reverse().find((c) => c.formula || parseNumericStrictOrNull(c.numOrText ?? c.text) !== null) ?? null;
+      if (negCell) {
+        let negVal = parseNumericStrictOrNull(negCell.numOrText ?? negCell.text);
+        if (negCell.formula) {
+          const ev = evaluator.evaluateCell(sheet.sheetName, negCell.cellRef);
+          if (ev.ok) negVal = roundCurrency(ev.value, roundingDecimals);
+        }
+        if (negVal !== null) {
+          negotiatedContractAmount = roundCurrency(negVal, roundingDecimals);
+          negotiatedContractLabel = combinedLabel;
+          negotiatedContractCellRef = `${sheet.sheetName}!${negCell.cellRef}`;
+          recalculatedAmount = negotiatedContractAmount;
+        }
+      }
+    } else if (classification === 'SUBTOTAL') {
+      subtotalsCount++;
+      let subVal = lineAmount;
+      if (totalCell?.formula) {
+        const ev = evaluator.evaluateCell(sheet.sheetName, totalCell.cellRef);
+        if (ev.ok) {
+          subVal = roundCurrency(ev.value, roundingDecimals);
+          recalculatedAmount = subVal;
+        }
+      }
+      if (subVal !== null) {
+        const normLbl = combinedLabel.toLowerCase();
+        if (/\bgen(?:eral)?\s+req/i.test(normLbl)) generalRequirementsSubtotal = roundCurrency(subVal, roundingDecimals);
+        else if (/\bdirect\s+works?\b/i.test(normLbl)) directWorksSubtotal = roundCurrency(subVal, roundingDecimals);
+        else if (/\best(?:i)?mated\s+direct\s+cost\b/i.test(normLbl)) estimatedDirectCost = roundCurrency(subVal, roundingDecimals);
+        else if (/\bindirect\s+works?\b/i.test(normLbl)) indirectWorksTotal = roundCurrency(subVal, roundingDecimals);
+      }
+    } else if (classification === 'PRICE_COMPONENT') {
+      const compCell =
+        totalCell && (lineAmount !== null || totalCell.formula)
+          ? totalCell
+          : [...row.cells].reverse().find((c) => c.formula || parseNumericStrictOrNull(c.numOrText ?? c.text) !== null) ?? null;
+
+      let compVal: number | null = compCell ? parseNumericStrictOrNull(compCell.numOrText ?? compCell.text) : null;
+      if (compCell?.formula) {
+        const ev = evaluator.evaluateCell(sheet.sheetName, compCell.cellRef);
+        if (ev.ok) compVal = ev.value;
+      }
+      if (compVal !== null) {
+        // Accumulate full Excel floating-point precision so cumulative totals match Excel's =SUM(...) to the exact centavo
+        sumOfPriceComponents += compVal;
+        const roundedComp = roundCurrency(compVal, roundingDecimals);
+        recalculatedAmount = roundedComp;
+        priceComponents.push({
+          label: combinedLabel,
+          worksheet: sheet.sheetName,
+          cellRef: `${sheet.sheetName}!${compCell!.cellRef}`,
+          amount: roundedComp,
+          formulaText: compCell?.formula ?? null,
+        });
+      }
+    } else if (classification === 'GRAND_TOTAL') {
+      grandTotalsCount++;
+      const gtCell =
+        totalCell && (lineAmount !== null || totalCell.formula)
+          ? totalCell
+          : [...row.cells].reverse().find((c) => c.formula || parseNumericStrictOrNull(c.numOrText ?? c.text) !== null) ?? null;
+      if (gtCell) {
+        const stated = parseNumericStrictOrNull(gtCell.numOrText ?? gtCell.text);
+        let evalGt = stated;
+        if (gtCell.formula) {
+          const ev = evaluator.evaluateCell(sheet.sheetName, gtCell.cellRef);
+          if (ev.ok) evalGt = roundCurrency(ev.value, roundingDecimals);
+        }
+        if (stated !== null) workbookStatedGrandTotal = roundCurrency(stated, roundingDecimals);
+        if (evalGt !== null) {
+          workbookRecalculatedGrandTotal = roundCurrency(evalGt, roundingDecimals);
+          recalculatedAmount = workbookRecalculatedGrandTotal;
+        }
+        grandTotalMeta = {
+          worksheet: sheet.sheetName,
+          cellRef: `${sheet.sheetName}!${gtCell.cellRef}`,
+          label: combinedLabel,
+          formulaText: gtCell.formula,
+        };
+      }
+    } else if (classification === 'PAY_ITEM') {
+      payItemsCount++;
+
+      if ((qty !== null && unitPrice === null && lineAmount === null) || (qty === null && unitPrice !== null && lineAmount === null)) {
+        rowHasDiscrepancy = true;
+        discrepancies.push({
+          code: 'MISSING_PAYABLE_VALUE',
+          severity: 'BLOCKING',
+          item: itemLabel,
+          worksheet: sheet.sheetName,
+          cellRef: primaryRef,
+          expectedValue: 'Complete quantity, unit price, and line amount',
+          actualValue: qty === null ? 'Missing quantity' : 'Missing unit price/amount',
+          difference: null,
+          formulaText: totalCell?.formula ?? null,
+          message: `Payable item "${itemLabel}" at ${primaryRef} is missing a value required to compute its line amount.`,
+        });
+      }
+
+      if (qty !== null && unitPrice !== null) {
+        const rawExpectedProduct = qty * unitPrice;
+        const expectedProduct = roundCurrency(rawExpectedProduct, roundingDecimals);
+
+        if (cols.directCostCol !== null && cols.totalAmountCol !== null && cols.directCostCol !== cols.totalAmountCol) {
+          if (directCost !== null) {
+            const directDiff = roundCurrency(roundCurrency(directCost, roundingDecimals) - expectedProduct, roundingDecimals);
+            if (Math.abs(directDiff) > 0 && Math.abs(directCost - rawExpectedProduct) > 0.005) {
+              rowHasDiscrepancy = true;
+              discrepancies.push({
+                code: 'LINE_CALCULATION_MISMATCH',
+                severity: 'BLOCKING',
+                item: itemLabel,
+                worksheet: sheet.sheetName,
+                cellRef: `${sheet.sheetName}!${directCell!.cellRef}`,
+                expectedValue: expectedProduct,
+                actualValue: roundCurrency(directCost, roundingDecimals),
+                difference: directDiff,
+                formulaText: directCell?.formula ?? null,
+                message: `Direct cost mismatch on "${itemLabel}": Qty (${qty}) × Unit Cost (${unitPrice}) = ${expectedProduct.toFixed(roundingDecimals)}, found ${directCost.toFixed(roundingDecimals)}.`,
+              });
+            }
+          }
+          if (lineAmount !== null) {
+            const rawExpectedTotal =
+              indirectCost !== null
+                ? rawExpectedProduct + indirectCost
+                : totalCell?.formula
+                  ? (() => {
+                      const ev = evaluator.evaluateCell(sheet.sheetName, totalCell.cellRef);
+                      return ev.ok ? ev.value : lineAmount;
+                    })()
+                  : rawExpectedProduct;
+            const expectedTotal = roundCurrency(rawExpectedTotal, roundingDecimals);
+            const totalDiff = roundCurrency(roundCurrency(lineAmount, roundingDecimals) - expectedTotal, roundingDecimals);
+            if (Math.abs(totalDiff) > 0 && Math.abs(lineAmount - rawExpectedTotal) > 0.005) {
+              rowHasDiscrepancy = true;
+              discrepancies.push({
+                code: 'LINE_CALCULATION_MISMATCH',
+                severity: 'BLOCKING',
+                item: itemLabel,
+                worksheet: sheet.sheetName,
+                cellRef: `${sheet.sheetName}!${totalCell!.cellRef}`,
+                expectedValue: expectedTotal,
+                actualValue: roundCurrency(lineAmount, roundingDecimals),
+                difference: totalDiff,
+                formulaText: totalCell?.formula ?? null,
+                message: `Total cost mismatch on "${itemLabel}": expected ${expectedTotal.toFixed(roundingDecimals)}, found ${lineAmount.toFixed(roundingDecimals)}.`,
+              });
+            }
+            recalculatedAmount = expectedTotal;
+          } else {
+            recalculatedAmount = indirectCost !== null ? roundCurrency(expectedProduct + indirectCost, roundingDecimals) : expectedProduct;
+          }
+        } else {
+          recalculatedAmount = expectedProduct;
+          if (lineAmount !== null) {
+            const roundedLine = roundCurrency(lineAmount, roundingDecimals);
+            const diff = roundCurrency(roundedLine - expectedProduct, roundingDecimals);
+            // Compare raw full-precision Excel product so half-centavo boundary floats (e.g. 12038 * 27.0725 = 325898.755)
+            // never trigger false 0.01 discrepancies when Excel's formula already verified exact equality.
+            if (Math.abs(diff) > 0 && Math.abs(lineAmount - rawExpectedProduct) > 0.005) {
+              rowHasDiscrepancy = true;
+              discrepancies.push({
+                code: 'LINE_CALCULATION_MISMATCH',
+                severity: 'BLOCKING',
+                item: itemLabel,
+                worksheet: sheet.sheetName,
+                cellRef: `${sheet.sheetName}!${totalCell!.cellRef}`,
+                expectedValue: expectedProduct,
+                actualValue: roundedLine,
+                difference: diff,
+                formulaText: totalCell?.formula ?? null,
+                message: `Line amount mismatch on "${itemLabel}": Qty (${qty}) × Unit Price (${unitPrice}) = ${expectedProduct.toFixed(roundingDecimals)}, found ${roundedLine.toFixed(roundingDecimals)}.`,
+              });
+            }
+          }
+        }
+      } else if (lineAmount !== null) {
+        recalculatedAmount = roundCurrency(lineAmount, roundingDecimals);
+      }
+
+      if (recalculatedAmount !== null) {
+        sumOfPayItems += lineAmount !== null && !rowHasDiscrepancy ? lineAmount : recalculatedAmount;
+      }
+    }
+
+    const isHeaderMeta = classification === 'HEADER_META';
+    classifiedRows.push({
+      worksheet: sheet.sheetName,
+      rowNumber: row.rowNumber,
+      classification,
+      itemCode,
+      description: combinedLabel,
+      unit: isHeaderMeta ? null : unit,
+      quantity: isHeaderMeta ? null : qty,
+      unitPrice: isHeaderMeta ? null : unitPrice,
+      directCost: isHeaderMeta ? null : directCost,
+      indirectCost: isHeaderMeta ? null : indirectCost,
+      lineAmount: isHeaderMeta ? null : lineAmount,
+      recalculatedAmount: isHeaderMeta ? null : recalculatedAmount,
+      formulaText: isHeaderMeta ? null : (totalCell?.formula ?? directCell?.formula ?? null),
+      cellRef: primaryRef,
+      hasDiscrepancy: isHeaderMeta ? false : rowHasDiscrepancy,
+    });
+  }
+
+  return {
+    sheetName: sheet.sheetName,
+    classifiedRows,
+    priceComponents,
+    discrepancies,
+    payItemsCount,
+    headingsAndNotesCount,
+    subtotalsCount,
+    grandTotalsCount,
+    sumOfPayItems,
+    sumOfPriceComponents,
+    generalRequirementsSubtotal,
+    directWorksSubtotal,
+    estimatedDirectCost,
+    indirectWorksTotal: indirectWorksTotal ?? (sumOfPriceComponents > 0 ? roundCurrency(sumOfPriceComponents, roundingDecimals) : null),
+    workbookStatedGrandTotal,
+    workbookRecalculatedGrandTotal,
+    grandTotalMeta,
+    negotiatedContractAmount,
+    negotiatedContractLabel,
+    negotiatedContractCellRef,
+  };
+}
+
+function summarizeSupportingSheet(sheet: ReconcilerWorksheetInput, role: WorkbookWorksheetRole): string | null {
+  if (role === 'HIDDEN_EXCLUDED') return 'Hidden worksheet excluded from active consolidation';
+  const flatTexts: string[] = [];
+  let maxTotal: number | null = null;
+  let durationText: string | null = null;
+  let monthCount = 0;
+
+  for (const r of sheet.rows) {
+    if (r.hidden) continue;
+    const rowText = r.cells.map((c) => String(c.text ?? '').trim()).filter(Boolean).join(' ');
+    if (flatTexts.length < 15 && rowText) flatTexts.push(rowText);
+    if (!durationText) {
+      const dm = /\b(\d{2,4}\s*(?:calendar\s*days|cd|days))\b/i.exec(rowText);
+      if (dm) durationText = dm[1];
+    }
+    if (role === 'SCHEDULE' || role === 'CASH_FLOW') {
+      for (const c of r.cells) {
+        if (/^month\s*\d+$/i.test(String(c.text ?? '').trim())) monthCount++;
+      }
+    }
+    if (/\btotal\s*(?:cost|contract\s*amount)\b/i.test(rowText)) {
+      const numCell = [...r.cells].reverse().find((c) => parseNumericStrictOrNull(c.numOrText ?? c.text) !== null);
+      const val = numCell ? parseNumericStrictOrNull(numCell.numOrText ?? numCell.text) : null;
+      if (val !== null && val > 0 && (maxTotal === null || val > maxTotal)) maxTotal = roundCurrency(val, 2);
+    }
+  }
+
+  const parts: string[] = [];
+  if (durationText) parts.push(`Duration: ${durationText}`);
+  if (monthCount > 0) parts.push(`${monthCount} monthly periods`);
+  if (maxTotal !== null) parts.push(`Sheet total: ₱${maxTotal.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
 /**
  * Full Workbook-Level Awarded BOQ Verification & Independent Contract Reconciliation.
- * Verifies every worksheet formula, pay-item calculation, subtotal, grand total, and price component,
+ * Verifies every visible worksheet formula, pay-item calculation, subtotal, grand total,
+ * price component, dual Consolidated/Detailed layers, and negotiated contract line,
  * then reconciles independently against `officialAwardedContractAmount`.
  */
 export function verifyAwardedBoqWorkbook(
@@ -1382,6 +2085,7 @@ export function verifyAwardedBoqWorkbook(
   options?: {
     readonly officialAwardedContractAmount?: number | null;
     readonly roundingDecimals?: number;
+    readonly externalLinkCount?: number;
   }
 ): AwardedBoqVerificationReport {
   const roundingDecimals = options?.roundingDecimals ?? 2;
@@ -1395,6 +2099,7 @@ export function verifyAwardedBoqWorkbook(
   const evaluator = new WorkbookFormulaEvaluator(sheets);
   const discrepancies: AwardedBoqDiscrepancy[] = [];
   const classifiedRows: ClassifiedAwardedBoqRow[] = [];
+  const detailedClassifiedRows: ClassifiedAwardedBoqRow[] = [];
   const priceComponents: AwardedBoqPriceComponent[] = [];
 
   let totalFormulasChecked = 0;
@@ -1402,6 +2107,12 @@ export function verifyAwardedBoqWorkbook(
   let brokenFormulas = 0;
   let cachedValueMismatches = 0;
   let unsupportedFormulas = 0;
+  let externalRefFormulas = 0;
+  let blockingExternalRefFormulas = 0;
+  let hiddenSheetFormulas = 0;
+  let totalWorkbookFormulas = 0;
+  let primaryBoqFormulasChecked = 0;
+  let primaryBoqFormulasValid = 0;
 
   let payItemsCount = 0;
   let headingsAndNotesCount = 0;
@@ -1414,30 +2125,64 @@ export function verifyAwardedBoqWorkbook(
   let workbookRecalculatedGrandTotal: number | null = null;
   let grandTotalMeta: { worksheet: string; cellRef: string; label: string; formulaText: string | null } | null = null;
 
-  const allSheetNames = sheets.map((s) => s.sheetName);
-  const worksheetRoles: ClassifiedWorkbookWorksheet[] = sheets.map((s) =>
-    classifyWorkbookWorksheetRole(s.sheetName, allSheetNames)
+  const visibleSheetNames = sheets.filter((s) => !s.isHidden && s.visibility !== 'hidden' && s.visibility !== 'veryHidden').map((s) => s.sheetName);
+  const baseWorksheetRoles: ClassifiedWorkbookWorksheet[] = sheets.map((s) =>
+    classifyWorkbookWorksheetRole(s.sheetName, visibleSheetNames, {
+      visibility: s.visibility,
+      isHidden: s.isHidden,
+    })
   );
+  const roleBySheet = new Map<string, ClassifiedWorkbookWorksheet>(baseWorksheetRoles.map((w) => [w.sheetName, w]));
+
   const primaryBoqSheetNames = new Set(
-    worksheetRoles.filter((w) => w.includedInBoqTotal).map((w) => w.sheetName)
+    baseWorksheetRoles.filter((w) => w.includedInBoqTotal).map((w) => w.sheetName)
   );
-  // Fallback if every sheet was classified as supporting in a custom workbook: use first sheet with BOQ columns
+  const detailedBoqSheetNames = new Set(
+    baseWorksheetRoles.filter((w) => w.role === 'DETAILED_BOQ').map((w) => w.sheetName)
+  );
+  // Fallback if every visible sheet was classified as supporting in a custom workbook: use first visible sheet with BOQ columns
   if (primaryBoqSheetNames.size === 0) {
-    const firstWithCols = sheets.find((s) => detectWorksheetBoqColumns(s.rows) !== null);
+    const firstWithCols = sheets.find(
+      (s) => !s.isHidden && s.visibility !== 'hidden' && s.visibility !== 'veryHidden' && detectWorksheetBoqColumns(s.rows, s.mergedRanges) !== null
+    );
     if (firstWithCols) primaryBoqSheetNames.add(firstWithCols.sheetName);
   }
 
-  // Step 1: Verify ALL formulas across ALL worksheets (including cross-sheet refs & cached-vs-recalculated values)
+  const perSheetFormulaCount = new Map<string, number>();
+  const perSheetExtRefCount = new Map<string, number>();
+
+  // Step 1: Verify formulas across visible worksheets; isolate hidden/unrelated worksheets safely
   for (const sheet of sheets) {
+    const sheetRole = roleBySheet.get(sheet.sheetName)?.role ?? 'SUPPORTING_INFO';
+    const isHiddenSheet = sheetRole === 'HIDDEN_EXCLUDED';
+    const isActiveBoqSheet = primaryBoqSheetNames.has(sheet.sheetName) || detailedBoqSheetNames.has(sheet.sheetName);
+    let sheetFormulas = 0;
+    let sheetExtRefs = 0;
+
     for (const row of sheet.rows) {
       for (const cell of row.cells) {
+        if (cell.formula) {
+          sheetFormulas++;
+          totalWorkbookFormulas++;
+        }
+        if (isHiddenSheet) {
+          if (cell.formula) {
+            hiddenSheetFormulas++;
+            if (/\[[0-9]+\]/.test(cell.formula)) sheetExtRefs++;
+          }
+          continue;
+        }
+
         const trimmedText = String(cell.text ?? '').trim();
         if (EXCEL_ERROR_REGEX.test(trimmedText)) {
           brokenFormulas++;
-          if (cell.formula) totalFormulasChecked++;
+          if (cell.formula) {
+            totalFormulasChecked++;
+            if (isActiveBoqSheet) primaryBoqFormulasChecked++;
+          }
           discrepancies.push({
             code: trimmedText.toUpperCase() === '#REF!' ? 'FORMULA_BROKEN_REFERENCE' : 'FORMULA_ERROR_VALUE',
-            severity: 'BLOCKING',
+            severity: isActiveBoqSheet ? 'BLOCKING' : 'WARNING',
             item: `Row ${row.rowNumber}`,
             worksheet: sheet.sheetName,
             cellRef: `${sheet.sheetName}!${cell.cellRef}`,
@@ -1452,13 +2197,32 @@ export function verifyAwardedBoqWorkbook(
 
         if (!cell.formula) continue;
         totalFormulasChecked++;
+        if (isActiveBoqSheet) primaryBoqFormulasChecked++;
         const ev = evaluator.evaluateCell(sheet.sheetName, cell.cellRef);
         if ('code' in ev) {
+          if (ev.code === 'FORMULA_EXTERNAL_REF_UNRESOLVED') {
+            externalRefFormulas++;
+            sheetExtRefs++;
+            if (isActiveBoqSheet) blockingExternalRefFormulas++;
+            discrepancies.push({
+              code: 'FORMULA_EXTERNAL_REF_UNRESOLVED',
+              severity: isActiveBoqSheet ? 'BLOCKING' : 'WARNING',
+              item: `Row ${row.rowNumber}`,
+              worksheet: sheet.sheetName,
+              cellRef: `${sheet.sheetName}!${cell.cellRef}`,
+              expectedValue: 'Self-contained workbook formula',
+              actualValue: cell.text || null,
+              difference: null,
+              formulaText: cell.formula,
+              message: `${sheet.sheetName}!${cell.cellRef}: ${ev.message}`,
+            });
+            continue;
+          }
           if (ev.code === 'FORMULA_UNSUPPORTED') unsupportedFormulas++;
           else brokenFormulas++;
           discrepancies.push({
             code: ev.code,
-            severity: 'BLOCKING',
+            severity: isActiveBoqSheet ? 'BLOCKING' : 'WARNING',
             item: `Row ${row.rowNumber}`,
             worksheet: sheet.sheetName,
             cellRef: `${sheet.sheetName}!${cell.cellRef}`,
@@ -1472,8 +2236,8 @@ export function verifyAwardedBoqWorkbook(
         }
 
         if (ev.kind === 'string') {
-          // Valid Excel text formula (e.g., IF + "&" concatenation on schedule sheets) — NEVER report as financial error!
           validFormulas++;
+          if (isActiveBoqSheet) primaryBoqFormulasValid++;
           continue;
         }
 
@@ -1486,7 +2250,7 @@ export function verifyAwardedBoqWorkbook(
             cachedValueMismatches++;
             discrepancies.push({
               code: 'FORMULA_CACHED_VALUE_MISMATCH',
-              severity: 'BLOCKING',
+              severity: isActiveBoqSheet ? 'BLOCKING' : 'WARNING',
               item: `Row ${row.rowNumber}`,
               worksheet: sheet.sheetName,
               cellRef: `${sheet.sheetName}!${cell.cellRef}`,
@@ -1500,252 +2264,75 @@ export function verifyAwardedBoqWorkbook(
           }
         }
         validFormulas++;
+        if (isActiveBoqSheet) primaryBoqFormulasValid++;
       }
     }
+    perSheetFormulaCount.set(sheet.sheetName, sheetFormulas);
+    perSheetExtRefCount.set(sheet.sheetName, sheetExtRefs);
   }
 
-  // Step 2: Classify rows & verify pay-item arithmetic + subtotals + price components + grand total
-  // STRICTLY on PRIMARY_BOQ worksheet(s) so POW, DUPA, Schedule, and Cash Flow totals are NEVER double-counted!
+  // Step 2: Extract & verify PRIMARY_BOQ worksheet(s) AND companion DETAILED_BOQ worksheet(s) separately
+  //         so Consolidated (summary) and Detailed views are BOTH verified without EVER double-counting!
+  const primaryExtractions: SheetBoqExtractionResult[] = [];
+  const detailedExtractions: SheetBoqExtractionResult[] = [];
+
   for (const sheet of sheets) {
-    if (!primaryBoqSheetNames.has(sheet.sheetName)) continue;
-    const cols = detectWorksheetBoqColumns(sheet.rows);
-    if (!cols) continue;
-
-    // Determine effective total column (Total Amount if present, else Direct Cost)
-    const effectiveAmountCol = cols.totalAmountCol ?? cols.directCostCol;
-    const sheetPayItemAmounts: number[] = [];
-
-    for (let i = cols.headerRowIndex + 1; i < sheet.rows.length; i++) {
-      const row = sheet.rows[i];
-      const byCol = new Map<number, ReconcilerGridCell>();
-      for (const c of row.cells) byCol.set(c.colNumber, c);
-
-      const getCell = (col: number | null) => (col !== null ? byCol.get(col) ?? null : null);
-      const itemCodeCell = getCell(cols.itemCodeCol);
-      const descCell = getCell(cols.descriptionCol);
-      const unitCell = getCell(cols.unitCol);
-      const qtyCell = getCell(cols.qtyCol);
-      const rateCell = getCell(cols.unitPriceCol);
-      const directCell = getCell(cols.directCostCol);
-      const indirectCell = getCell(cols.indirectCostCol);
-      const totalCell = getCell(effectiveAmountCol);
-
-      const rawTexts = row.cells.map((c) => String(c.text ?? '').trim()).filter(Boolean);
-      if (rawTexts.length === 0) continue;
-
-      const itemCode = String(itemCodeCell?.text ?? '').trim() || null;
-      const desc = String(descCell?.text ?? '').trim() || rawTexts[0] || '';
-      const unit = String(unitCell?.text ?? '').trim() || null;
-      const qty = qtyCell ? parseNumericStrictOrNull(qtyCell.numOrText ?? qtyCell.text) : null;
-      const unitPrice = rateCell ? parseNumericStrictOrNull(rateCell.numOrText ?? rateCell.text) : null;
-      const directCost = directCell ? parseNumericStrictOrNull(directCell.numOrText ?? directCell.text) : null;
-      const indirectCost = indirectCell ? parseNumericStrictOrNull(indirectCell.numOrText ?? indirectCell.text) : null;
-      const lineAmount = totalCell ? parseNumericStrictOrNull(totalCell.numOrText ?? totalCell.text) : null;
-
-      // Also scan any cell in the row for Grand Total / Subtotal / Price Component labels if description cell is blank
-      const combinedLabel = desc || rawTexts.join(' ');
-      const rowHasFormula = row.cells.some((c) => Boolean(c.formula));
-
-      const classification = classifyAwardedBoqRow({
-        itemCode,
-        description: combinedLabel,
-        unit,
-        quantity: qty,
-        unitPrice,
-        lineAmount,
-        rawTextValues: rawTexts,
-        hasFormula: rowHasFormula,
-        amountFormula: totalCell?.formula ?? directCell?.formula ?? null,
-      });
-
-      const primaryRef = `${sheet.sheetName}!${(totalCell ?? descCell ?? row.cells[0]).cellRef}`;
-      const itemLabel = itemCode ? `${itemCode} — ${desc || combinedLabel}` : (desc || `Row ${row.rowNumber}`);
-      let rowHasDiscrepancy = false;
-      let recalculatedAmount: number | null = lineAmount;
-
-      if (classification === 'HEADER_META' || classification === 'HEADING' || classification === 'SUBHEADING' || classification === 'NOTE') {
-        headingsAndNotesCount++;
-      } else if (classification === 'SUBTOTAL') {
-        subtotalsCount++;
-        if (totalCell?.formula) {
-          const ev = evaluator.evaluateCell(sheet.sheetName, totalCell.cellRef);
-          if (ev.ok) recalculatedAmount = roundCurrency(ev.value, roundingDecimals);
-        }
-      } else if (classification === 'PRICE_COMPONENT') {
-        // Locate amount cell (prefer totalAmountCol, else rightmost numeric/formula cell on the row)
-        const compCell =
-          totalCell && (lineAmount !== null || totalCell.formula)
-            ? totalCell
-            : [...row.cells].reverse().find((c) => c.formula || parseNumericStrictOrNull(c.numOrText ?? c.text) !== null) ?? null;
-
-        let compVal: number | null = compCell ? parseNumericStrictOrNull(compCell.numOrText ?? compCell.text) : null;
-        if (compCell?.formula) {
-          const ev = evaluator.evaluateCell(sheet.sheetName, compCell.cellRef);
-          if (ev.ok) compVal = roundCurrency(ev.value, roundingDecimals);
-        }
-        if (compVal !== null) {
-          // If label explicitly says "Less:" or "Discount" and stored as positive, treat carefully ONLY as workbook defines it
-          sumOfPriceComponents = roundCurrency(sumOfPriceComponents + compVal, roundingDecimals);
-          recalculatedAmount = compVal;
-          priceComponents.push({
-            label: combinedLabel,
-            worksheet: sheet.sheetName,
-            cellRef: `${sheet.sheetName}!${compCell!.cellRef}`,
-            amount: compVal,
-            formulaText: compCell?.formula ?? null,
-          });
-        }
-      } else if (classification === 'GRAND_TOTAL') {
-        grandTotalsCount++;
-        const gtCell =
-          totalCell && (lineAmount !== null || totalCell.formula)
-            ? totalCell
-            : [...row.cells].reverse().find((c) => c.formula || parseNumericStrictOrNull(c.numOrText ?? c.text) !== null) ?? null;
-        if (gtCell) {
-          const stated = parseNumericStrictOrNull(gtCell.numOrText ?? gtCell.text);
-          let evalGt = stated;
-          if (gtCell.formula) {
-            const ev = evaluator.evaluateCell(sheet.sheetName, gtCell.cellRef);
-            if (ev.ok) evalGt = roundCurrency(ev.value, roundingDecimals);
-          }
-          if (stated !== null) workbookStatedGrandTotal = roundCurrency(stated, roundingDecimals);
-          if (evalGt !== null) {
-            workbookRecalculatedGrandTotal = roundCurrency(evalGt, roundingDecimals);
-            recalculatedAmount = workbookRecalculatedGrandTotal;
-          }
-          grandTotalMeta = {
-            worksheet: sheet.sheetName,
-            cellRef: `${sheet.sheetName}!${gtCell.cellRef}`,
-            label: combinedLabel,
-            formulaText: gtCell.formula,
-          };
-        }
-      } else if (classification === 'PAY_ITEM') {
-        payItemsCount++;
-
-        // Rule 6: Detect missing values that prevent a payable item's calculation
-        if ((qty !== null && unitPrice === null && lineAmount === null) || (qty === null && unitPrice !== null && lineAmount === null)) {
-          rowHasDiscrepancy = true;
-          discrepancies.push({
-            code: 'MISSING_PAYABLE_VALUE',
-            severity: 'BLOCKING',
-            item: itemLabel,
-            worksheet: sheet.sheetName,
-            cellRef: primaryRef,
-            expectedValue: 'Complete quantity, unit price, and line amount',
-            actualValue: qty === null ? 'Missing quantity' : 'Missing unit price/amount',
-            difference: null,
-            formulaText: totalCell?.formula ?? null,
-            message: `Payable item "${itemLabel}" at ${primaryRef} is missing a value required to compute its line amount.`,
-          });
-        }
-
-        // Rule 4: Verify Quantity x Unit Price = Direct Cost (when DPWH Direct/Indirect columns exist) or Line Amount
-        if (qty !== null && unitPrice !== null) {
-          const expectedProduct = roundCurrency(qty * unitPrice, roundingDecimals);
-
-          if (cols.directCostCol !== null && cols.totalAmountCol !== null && cols.directCostCol !== cols.totalAmountCol) {
-            // Detailed Estimates / DPWH layout: Qty * Unit Cost = Estimated Direct Cost, Direct + Indirect = Total Cost
-            if (directCost !== null) {
-              const directDiff = roundCurrency(directCost - expectedProduct, roundingDecimals);
-              if (Math.abs(directDiff) > 0) {
-                rowHasDiscrepancy = true;
-                discrepancies.push({
-                  code: 'LINE_CALCULATION_MISMATCH',
-                  severity: 'BLOCKING',
-                  item: itemLabel,
-                  worksheet: sheet.sheetName,
-                  cellRef: `${sheet.sheetName}!${directCell!.cellRef}`,
-                  expectedValue: expectedProduct,
-                  actualValue: roundCurrency(directCost, roundingDecimals),
-                  difference: directDiff,
-                  formulaText: directCell?.formula ?? null,
-                  message: `Direct cost mismatch on "${itemLabel}": Qty (${qty}) × Unit Cost (${unitPrice}) = ${expectedProduct.toFixed(roundingDecimals)}, found ${directCost.toFixed(roundingDecimals)}.`,
-                });
-              }
-            }
-            if (lineAmount !== null) {
-              const expectedTotal =
-                indirectCost !== null
-                  ? roundCurrency(expectedProduct + indirectCost, roundingDecimals)
-                  : totalCell?.formula
-                    ? (() => {
-                        const ev = evaluator.evaluateCell(sheet.sheetName, totalCell.cellRef);
-                        return ev.ok ? roundCurrency(ev.value, roundingDecimals) : roundCurrency(lineAmount, roundingDecimals);
-                      })()
-                    : expectedProduct;
-              const totalDiff = roundCurrency(lineAmount - expectedTotal, roundingDecimals);
-              if (Math.abs(totalDiff) > 0) {
-                rowHasDiscrepancy = true;
-                discrepancies.push({
-                  code: 'LINE_CALCULATION_MISMATCH',
-                  severity: 'BLOCKING',
-                  item: itemLabel,
-                  worksheet: sheet.sheetName,
-                  cellRef: `${sheet.sheetName}!${totalCell!.cellRef}`,
-                  expectedValue: expectedTotal,
-                  actualValue: roundCurrency(lineAmount, roundingDecimals),
-                  difference: totalDiff,
-                  formulaText: totalCell?.formula ?? null,
-                  message: `Total cost mismatch on "${itemLabel}": expected ${expectedTotal.toFixed(roundingDecimals)}, found ${lineAmount.toFixed(roundingDecimals)}.`,
-                });
-              }
-              recalculatedAmount = expectedTotal;
-            } else {
-              recalculatedAmount = indirectCost !== null ? roundCurrency(expectedProduct + indirectCost, roundingDecimals) : expectedProduct;
-            }
-          } else {
-            // Standard BOQ layout: Qty * Unit Price = Line Amount
-            recalculatedAmount = expectedProduct;
-            if (lineAmount !== null) {
-              const diff = roundCurrency(lineAmount - expectedProduct, roundingDecimals);
-              if (Math.abs(diff) > 0) {
-                rowHasDiscrepancy = true;
-                discrepancies.push({
-                  code: 'LINE_CALCULATION_MISMATCH',
-                  severity: 'BLOCKING',
-                  item: itemLabel,
-                  worksheet: sheet.sheetName,
-                  cellRef: `${sheet.sheetName}!${totalCell!.cellRef}`,
-                  expectedValue: expectedProduct,
-                  actualValue: roundCurrency(lineAmount, roundingDecimals),
-                  difference: diff,
-                  formulaText: totalCell?.formula ?? null,
-                  message: `Line amount mismatch on "${itemLabel}": Qty (${qty}) × Unit Price (${unitPrice}) = ${expectedProduct.toFixed(roundingDecimals)}, found ${lineAmount.toFixed(roundingDecimals)}.`,
-                });
-              }
-            }
-          }
-        } else if (lineAmount !== null) {
-          recalculatedAmount = roundCurrency(lineAmount, roundingDecimals);
-        }
-
-        if (recalculatedAmount !== null) {
-          sheetPayItemAmounts.push(recalculatedAmount);
-          sumOfPayItems = roundCurrency(sumOfPayItems + recalculatedAmount, roundingDecimals);
-        }
+    if (primaryBoqSheetNames.has(sheet.sheetName)) {
+      const ext = extractSheetBoqBreakdown(sheet, evaluator, roundingDecimals);
+      if (ext) {
+        primaryExtractions.push(ext);
+        classifiedRows.push(...ext.classifiedRows);
+        priceComponents.push(...ext.priceComponents);
+        discrepancies.push(...ext.discrepancies);
+        payItemsCount += ext.payItemsCount;
+        headingsAndNotesCount += ext.headingsAndNotesCount;
+        subtotalsCount += ext.subtotalsCount;
+        grandTotalsCount += ext.grandTotalsCount;
+        sumOfPayItems += ext.sumOfPayItems;
+        sumOfPriceComponents += ext.sumOfPriceComponents;
+        if (ext.workbookStatedGrandTotal !== null) workbookStatedGrandTotal = ext.workbookStatedGrandTotal;
+        if (ext.workbookRecalculatedGrandTotal !== null) workbookRecalculatedGrandTotal = ext.workbookRecalculatedGrandTotal;
+        if (ext.grandTotalMeta) grandTotalMeta = ext.grandTotalMeta;
       }
-
-      const isHeaderMeta = classification === 'HEADER_META';
-      classifiedRows.push({
-        worksheet: sheet.sheetName,
-        rowNumber: row.rowNumber,
-        classification,
-        itemCode,
-        description: combinedLabel,
-        unit: isHeaderMeta ? null : unit,
-        quantity: isHeaderMeta ? null : qty,
-        unitPrice: isHeaderMeta ? null : unitPrice,
-        directCost: isHeaderMeta ? null : directCost,
-        indirectCost: isHeaderMeta ? null : indirectCost,
-        lineAmount: isHeaderMeta ? null : lineAmount,
-        recalculatedAmount: isHeaderMeta ? null : recalculatedAmount,
-        formulaText: isHeaderMeta ? null : (totalCell?.formula ?? directCell?.formula ?? null),
-        cellRef: primaryRef,
-        hasDiscrepancy: isHeaderMeta ? false : rowHasDiscrepancy,
-      });
+    } else if (detailedBoqSheetNames.has(sheet.sheetName)) {
+      const ext = extractSheetBoqBreakdown(sheet, evaluator, roundingDecimals);
+      if (ext) {
+        detailedExtractions.push(ext);
+        detailedClassifiedRows.push(...ext.classifiedRows);
+        discrepancies.push(...ext.discrepancies);
+      }
     }
   }
+
+  // Cross-reconcile Consolidated BOQ vs Detailed Estimates direct costs when both exist
+  const consolidatedSheet = primaryExtractions[0] ?? null;
+  const detailedSheet = detailedExtractions[0] ?? null;
+  const consolidatedDirectCost = consolidatedSheet ? roundCurrency(consolidatedSheet.sumOfPayItems, roundingDecimals) : null;
+  const detailedDirectCost = detailedSheet ? roundCurrency(detailedSheet.sumOfPayItems, roundingDecimals) : null;
+  const consolidatedVsDetailedDiff =
+    consolidatedDirectCost !== null && detailedDirectCost !== null
+      ? roundCurrency(consolidatedDirectCost - detailedDirectCost, roundingDecimals)
+      : null;
+
+  // Consolidate financial summary references across PRIMARY_BOQ & DETAILED_BOQ (without double-counting!)
+  const generalRequirementsSubtotal =
+    detailedSheet?.generalRequirementsSubtotal ?? consolidatedSheet?.generalRequirementsSubtotal ?? null;
+  const directWorksSubtotal =
+    detailedSheet?.directWorksSubtotal ?? consolidatedSheet?.directWorksSubtotal ?? null;
+  const estimatedDirectCost =
+    detailedSheet?.estimatedDirectCost ??
+    consolidatedSheet?.estimatedDirectCost ??
+    (payItemsCount > 0 ? roundCurrency(sumOfPayItems, roundingDecimals) : null);
+  const indirectWorksTotal =
+    consolidatedSheet?.indirectWorksTotal ??
+    detailedSheet?.indirectWorksTotal ??
+    (sumOfPriceComponents > 0 ? roundCurrency(sumOfPriceComponents, roundingDecimals) : null);
+  const workbookNegotiatedContractAmount =
+    consolidatedSheet?.negotiatedContractAmount ?? detailedSheet?.negotiatedContractAmount ?? null;
+  const workbookNegotiatedContractLabel =
+    consolidatedSheet?.negotiatedContractLabel ?? detailedSheet?.negotiatedContractLabel ?? null;
+  const workbookNegotiatedContractCellRef =
+    consolidatedSheet?.negotiatedContractCellRef ?? detailedSheet?.negotiatedContractCellRef ?? null;
 
   // Step 3: Independently check workbook Grand Total vs sum of pay items + price components
   const independentSumTotal = roundCurrency(sumOfPayItems + sumOfPriceComponents, roundingDecimals);
@@ -1769,6 +2356,10 @@ export function verifyAwardedBoqWorkbook(
   }
 
   const recalculatedTotal = payItemsCount > 0 ? independentSumTotal : (workbookRecalculatedGrandTotal ?? 0);
+  const negotiatedVariance =
+    workbookNegotiatedContractAmount !== null && recalculatedTotal > 0
+      ? roundCurrency(recalculatedTotal - workbookNegotiatedContractAmount, roundingDecimals)
+      : null;
 
   // Step 4: Reconcile independently against Official Awarded Contract Amount (Rules 9-13)
   let variance: number | null = null;
@@ -1790,10 +2381,34 @@ export function verifyAwardedBoqWorkbook(
     }
   }
 
-  const calculationHasErrors = discrepancies.some((d) =>
+  // Build enriched worksheet inventory
+  const extractionBySheet = new Map<string, SheetBoqExtractionResult>(
+    [...primaryExtractions, ...detailedExtractions].map((e) => [e.sheetName, e])
+  );
+  const worksheetRoles: ClassifiedWorkbookWorksheet[] = sheets.map((s) => {
+    const base = roleBySheet.get(s.sheetName)!;
+    const ext = extractionBySheet.get(s.sheetName);
+    const hiddenRowCount = s.rows.filter((r) => r.hidden).length;
+    return {
+      ...base,
+      rowCount: s.rows.length - hiddenRowCount,
+      hiddenRowCount,
+      pricedItemCount: ext?.payItemsCount ?? 0,
+      directCostTotal: ext ? roundCurrency(ext.sumOfPayItems, roundingDecimals) : null,
+      formulaCount: perSheetFormulaCount.get(s.sheetName) ?? 0,
+      externalRefCount: perSheetExtRefCount.get(s.sheetName) ?? 0,
+      summaryNote: ext
+        ? `${ext.payItemsCount} priced pay items · Direct Cost ₱${ext.sumOfPayItems.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : summarizeSupportingSheet(s, base.role),
+    };
+  });
+
+  const blockingDiscrepancies = discrepancies.filter((d) => d.severity === 'BLOCKING');
+  const calculationHasErrors = blockingDiscrepancies.some((d) =>
     ['LINE_CALCULATION_MISMATCH', 'SUBTOTAL_MISMATCH', 'GRAND_TOTAL_MISMATCH', 'MISSING_PAYABLE_VALUE', 'CONTRACT_TOTAL_MISMATCH'].includes(d.code)
   );
-  const formulaHasErrors = brokenFormulas > 0 || cachedValueMismatches > 0 || unsupportedFormulas > 0;
+  const formulaHasBlockingErrors =
+    brokenFormulas > 0 || cachedValueMismatches > 0 || unsupportedFormulas > 0 || blockingExternalRefFormulas > 0;
 
   let status: AwardedBoqReconciliationStatus;
   let outcomeCategory: AwardedBoqOutcomeCategory;
@@ -1801,22 +2416,23 @@ export function verifyAwardedBoqWorkbook(
   let unableToVerifyReason: string | null = null;
   let headline: string;
 
-  const hasCalcOrFormulaDiscrepancy = discrepancies.some((d) => d.code !== 'CONTRACT_TOTAL_MISMATCH');
-  const hasContractTotalMismatch = discrepancies.some((d) => d.code === 'CONTRACT_TOTAL_MISMATCH');
+  const hasBlockingCalcOrFormulaDiscrepancy = blockingDiscrepancies.some((d) => d.code !== 'CONTRACT_TOTAL_MISMATCH');
+  const hasContractTotalMismatch = blockingDiscrepancies.some((d) => d.code === 'CONTRACT_TOTAL_MISMATCH');
+  const extractionIncomplete = payItemsCount === 0 && workbookRecalculatedGrandTotal === null;
 
-  if (payItemsCount === 0 && workbookRecalculatedGrandTotal === null) {
+  if (extractionIncomplete) {
     status = 'DISCREPANCY_FOUND';
     outcomeCategory = 'UNABLE_TO_VERIFY';
     outcomeLabel = 'Unable to Verify';
     unableToVerifyReason = 'No readable priced BOQ pay items or totals were detected in this file.';
     headline = `Unable to Verify — ${unableToVerifyReason}`;
-  } else if (unsupportedFormulas > 0 && !hasCalcOrFormulaDiscrepancy) {
+  } else if (unsupportedFormulas > 0 && !hasBlockingCalcOrFormulaDiscrepancy) {
     status = 'DISCREPANCY_FOUND';
     outcomeCategory = 'UNABLE_TO_VERIFY';
     outcomeLabel = 'Unable to Verify';
     unableToVerifyReason = `${unsupportedFormulas} unsupported Excel formula(s) could not be independently evaluated.`;
     headline = `Unable to Verify — ${unableToVerifyReason}`;
-  } else if (hasCalcOrFormulaDiscrepancy) {
+  } else if (hasBlockingCalcOrFormulaDiscrepancy) {
     status = 'DISCREPANCY_FOUND';
     outcomeCategory = unsupportedFormulas > 0 && brokenFormulas === 0 && cachedValueMismatches === 0 && !calculationHasErrors
       ? 'UNABLE_TO_VERIFY'
@@ -1829,7 +2445,7 @@ export function verifyAwardedBoqWorkbook(
     headline =
       outcomeCategory === 'UNABLE_TO_VERIFY'
         ? `Unable to Verify — ${unableToVerifyReason}`
-        : `BOQ verification found ${discrepancies.length} ${discrepancies.length === 1 ? 'discrepancy' : 'discrepancies'} requiring attention.`;
+        : `BOQ verification found ${blockingDiscrepancies.length} ${blockingDiscrepancies.length === 1 ? 'discrepancy' : 'discrepancies'} requiring attention.`;
   } else if (hasContractTotalMismatch) {
     status = 'DISCREPANCY_FOUND';
     outcomeCategory = 'CONTRACT_TOTAL_MISMATCH';
@@ -1847,14 +2463,58 @@ export function verifyAwardedBoqWorkbook(
     headline = MSG_VERIFIED_MATCH;
   }
 
+  const calculationCheck: 'PASS' | 'FAIL' | 'NOT_EVALUATED' = extractionIncomplete
+    ? 'NOT_EVALUATED'
+    : calculationHasErrors
+      ? 'FAIL'
+      : 'PASS';
+
+  const formulaCheck: 'PASS' | 'FAIL' | 'NO_FORMULAS' | 'NOT_EVALUATED' | 'VERIFIED_WITH_WARNINGS' =
+    extractionIncomplete && totalFormulasChecked === 0
+      ? 'NOT_EVALUATED'
+      : totalFormulasChecked === 0
+        ? 'NO_FORMULAS'
+        : formulaHasBlockingErrors
+          ? 'FAIL'
+          : externalRefFormulas > 0
+            ? 'VERIFIED_WITH_WARNINGS'
+            : 'PASS';
+
+  const financialSummary: AwardedBoqFinancialSummary = {
+    generalRequirementsSubtotal,
+    directWorksSubtotal,
+    estimatedDirectCost,
+    indirectWorksTotal,
+    calculatedTotalCost: recalculatedTotal > 0 ? recalculatedTotal : null,
+    workbookNegotiatedContractAmount,
+    workbookNegotiatedContractLabel,
+    workbookNegotiatedContractCellRef,
+    negotiatedVariance,
+    consolidatedSheetName: consolidatedSheet?.sheetName ?? null,
+    consolidatedPayItemCount: consolidatedSheet?.payItemsCount ?? 0,
+    consolidatedDirectCost,
+    detailedSheetName: detailedSheet?.sheetName ?? null,
+    detailedPayItemCount: detailedSheet?.payItemsCount ?? 0,
+    detailedDirectCost,
+    consolidatedVsDetailedDiff,
+    externalWorkbookLinkCount: options?.externalLinkCount ?? 0,
+    visibleWorksheetCount: visibleSheetNames.length,
+    hiddenWorksheetCount: sheets.length - visibleSheetNames.length,
+    totalWorkbookFormulas,
+    primaryBoqFormulasChecked,
+    primaryBoqFormulasValid,
+    externalRefFormulaCount: externalRefFormulas,
+    hiddenSheetFormulaCount: hiddenSheetFormulas,
+  };
+
   return {
     status,
     outcomeCategory,
     outcomeLabel,
     unableToVerifyReason,
     headline,
-    calculationCheck: calculationHasErrors ? 'FAIL' : 'PASS',
-    formulaCheck: totalFormulasChecked === 0 ? 'NO_FORMULAS' : formulaHasErrors ? 'FAIL' : 'PASS',
+    calculationCheck,
+    formulaCheck,
     officialAwardedContractAmount,
     workbookStatedGrandTotal,
     recalculatedTotal,
@@ -1872,12 +2532,16 @@ export function verifyAwardedBoqWorkbook(
       brokenFormulas,
       cachedValueMismatches,
       unsupportedFormulas,
-      discrepancies: discrepancies.length,
+      externalRefFormulas,
+      hiddenSheetFormulas,
+      discrepancies: blockingDiscrepancies.length,
     },
     worksheetRoles,
+    financialSummary,
     priceComponents,
     discrepancies,
     classifiedRows,
+    ...(detailedClassifiedRows.length > 0 ? { detailedClassifiedRows } : {}),
   };
 }
 
@@ -1910,15 +2574,17 @@ export function reconcileImportedAwardedBoqCandidates(
       ? roundCurrency(options.officialAwardedContractAmount, roundingDecimals)
       : null;
 
-  // Identify primary BOQ worksheets among candidate sheets so supporting sheets (POW, DUPA, Schedule, Cash Flow)
-  // are never double-counted or flagged during BOQ candidate reconciliation.
+  // Identify primary BOQ vs Detailed BOQ worksheets among candidate sheets so supporting sheets (POW, DUPA, Schedule, Cash Flow)
+  // and Detailed Estimates are never double-counted during BOQ candidate reconciliation.
   const distinctSheets = [...new Set(candidates.map((c) => String(c.sheetOrPageRef || (c.sourceCellRef?.split('!')[0] ?? 'BOQ')).trim()))];
   const candidateSheetRoles = distinctSheets.map((s) => classifyWorkbookWorksheetRole(s, distinctSheets));
   const primaryCandidateSheets = new Set(candidateSheetRoles.filter((w) => w.includedInBoqTotal).map((w) => w.sheetName));
+  const detailedCandidateSheets = new Set(candidateSheetRoles.filter((w) => w.role === 'DETAILED_BOQ').map((w) => w.sheetName));
   const filterByPrimarySheet = primaryCandidateSheets.size > 0 && primaryCandidateSheets.size < distinctSheets.length;
 
   const discrepancies: AwardedBoqDiscrepancy[] = [];
   const classifiedRows: ClassifiedAwardedBoqRow[] = [];
+  const detailedClassifiedRows: ClassifiedAwardedBoqRow[] = [];
   const priceComponents: AwardedBoqPriceComponent[] = [];
 
   let payItems = 0;
@@ -1932,12 +2598,26 @@ export function reconcileImportedAwardedBoqCandidates(
 
   for (const c of candidates) {
     const worksheet = String(c.sheetOrPageRef || (c.sourceCellRef?.split('!')[0] ?? 'BOQ')).trim();
-    if (filterByPrimarySheet && !primaryCandidateSheets.has(worksheet)) {
+    const isDetailedCompanion = filterByPrimarySheet && detailedCandidateSheets.has(worksheet);
+    if (filterByPrimarySheet && !primaryCandidateSheets.has(worksheet) && !isDetailedCompanion) {
       continue;
     }
     const mf = c.mappedFields ?? {};
-    const itemCode = String(mf.item_code ?? '').trim() || null;
-    const desc = String(mf.work_description ?? mf.description ?? '').trim();
+    const rawItemCode = String(mf.item_code ?? '').trim() || null;
+    const rawDesc = String(mf.work_description ?? mf.description ?? '').trim();
+    let itemCode = rawItemCode;
+    let desc = rawDesc;
+    // Handle single-column heading / price-component rows where descriptive text sits in the Item column (e.g. "1.0 General Requirements", "Mobilization / Demobilization...")
+    if (!desc && itemCode && /\s/.test(itemCode)) {
+      const splitHeading = /^([A-Za-z0-9][A-Za-z0-9._-]{0,12})\s+(.{3,})$/.exec(itemCode);
+      if (splitHeading && /\d/.test(splitHeading[1])) {
+        itemCode = splitHeading[1];
+        desc = splitHeading[2].trim();
+      } else {
+        desc = itemCode;
+        itemCode = null;
+      }
+    }
     const unit = String(mf.unit ?? mf.uom ?? '').trim() || null;
     const qty = parseNumericStrictOrNull(mf.approved_qty ?? mf.quantity);
     const unitPrice = parseNumericStrictOrNull(mf.contract_unit_rate ?? mf.unit_price);
@@ -1947,7 +2627,7 @@ export function reconcileImportedAwardedBoqCandidates(
     const cellRef = c.sourceCellRef || `${worksheet}!R${c.sourceRowNumber ?? 0}`;
 
     const hasFormula = Boolean(c.rawFormulaText && c.rawFormulaText.trim() !== '' && c.rawFormulaText !== '{}');
-    if (hasFormula) {
+    if (hasFormula && !isDetailedCompanion) {
       totalFormulasChecked++;
       if (/#(REF!|VALUE!|DIV\/0!|NAME\?|N\/A|NUM!|NULL!)/i.test(c.rawFormulaText || '')) {
         brokenFormulas++;
@@ -1989,6 +2669,29 @@ export function reconcileImportedAwardedBoqCandidates(
         hasFormula,
       });
 
+    if (isDetailedCompanion) {
+      const isHeaderMeta = classification === 'HEADER_META';
+      const recalcDet = qty !== null && unitPrice !== null ? roundCurrency(qty * unitPrice, roundingDecimals) : lineAmount;
+      detailedClassifiedRows.push({
+        worksheet,
+        rowNumber: c.sourceRowNumber ?? 0,
+        classification,
+        itemCode,
+        description: desc || cellRef,
+        unit: isHeaderMeta ? null : unit,
+        quantity: isHeaderMeta ? null : qty,
+        unitPrice: isHeaderMeta ? null : unitPrice,
+        directCost: isHeaderMeta ? null : directCost,
+        indirectCost: isHeaderMeta ? null : indirectCost,
+        lineAmount: isHeaderMeta ? null : lineAmount,
+        recalculatedAmount: isHeaderMeta ? null : recalcDet,
+        formulaText: isHeaderMeta ? null : c.rawFormulaText,
+        cellRef,
+        hasDiscrepancy: false,
+      });
+      continue;
+    }
+
     let rowHasDiscrepancy = false;
     let recalc: number | null = lineAmount;
 
@@ -2001,7 +2704,7 @@ export function reconcileImportedAwardedBoqCandidates(
     } else if (classification === 'PRICE_COMPONENT') {
       if (lineAmount !== null) {
         sumTotal = roundCurrency(sumTotal + lineAmount, roundingDecimals);
-        priceComponents.push({ label: desc, worksheet, cellRef, amount: lineAmount, formulaText: c.rawFormulaText });
+        priceComponents.push({ label: desc || itemCode || cellRef, worksheet, cellRef, amount: lineAmount, formulaText: c.rawFormulaText });
       }
     } else if (classification === 'PAY_ITEM') {
       payItems++;
@@ -2096,7 +2799,7 @@ export function reconcileImportedAwardedBoqCandidates(
     });
   }
 
-  // Merge any persisted workbook-level formula/subtotal verification results if present
+  // Merge any persisted workbook-level formula/subtotal/priceComponent verification results if present
   const persisted = options?.persistedWorkbookSummary ?? null;
   if (persisted?.discrepancies && persisted.discrepancies.length > 0) {
     for (const d of persisted.discrepancies) {
@@ -2105,7 +2808,13 @@ export function reconcileImportedAwardedBoqCandidates(
       }
     }
   }
+  if (priceComponents.length === 0 && Array.isArray(persisted?.priceComponents) && persisted.priceComponents.length > 0) {
+    priceComponents.push(...persisted.priceComponents);
+  }
 
+  const effectivePayItems = payItems > 0 ? payItems : (persisted?.counts?.payItems ?? 0);
+  const effectiveHeadingsAndNotes =
+    classifiedRows.length > 0 ? headingsAndNotes : (persisted?.counts?.headingsAndNotes ?? 0);
   const recalculatedTotal =
     typeof persisted?.recalculatedTotal === 'number' && Number.isFinite(persisted.recalculatedTotal) && persisted.recalculatedTotal > 0
       ? roundCurrency(persisted.recalculatedTotal, roundingDecimals)
@@ -2130,7 +2839,8 @@ export function reconcileImportedAwardedBoqCandidates(
     }
   }
 
-  const calcFail = discrepancies.some((d) =>
+  const blockingDiscrepancies = discrepancies.filter((d) => d.severity === 'BLOCKING');
+  const calcFail = blockingDiscrepancies.some((d) =>
     ['LINE_CALCULATION_MISMATCH', 'SUBTOTAL_MISMATCH', 'GRAND_TOTAL_MISMATCH', 'MISSING_PAYABLE_VALUE', 'CONTRACT_TOTAL_MISMATCH'].includes(d.code)
   );
   const formulaFail =
@@ -2139,6 +2849,7 @@ export function reconcileImportedAwardedBoqCandidates(
     (persisted?.counts?.cachedValueMismatches ?? 0) > 0 ||
     (persisted?.counts?.unsupportedFormulas ?? 0) > 0;
   const effectiveFormulaCount = Math.max(totalFormulasChecked, persisted?.counts?.totalFormulasChecked ?? 0);
+  const effectiveExternalRefs = persisted?.counts?.externalRefFormulas ?? 0;
 
   let status: AwardedBoqReconciliationStatus;
   let outcomeCategory: AwardedBoqOutcomeCategory;
@@ -2147,10 +2858,11 @@ export function reconcileImportedAwardedBoqCandidates(
   let headline: string;
 
   const persistedUnsupported = persisted?.counts?.unsupportedFormulas ?? 0;
-  const hasCalcOrFormulaDiscrepancy = discrepancies.some((d) => d.code !== 'CONTRACT_TOTAL_MISMATCH');
-  const hasContractTotalMismatch = discrepancies.some((d) => d.code === 'CONTRACT_TOTAL_MISMATCH');
+  const hasCalcOrFormulaDiscrepancy = blockingDiscrepancies.some((d) => d.code !== 'CONTRACT_TOTAL_MISMATCH');
+  const hasContractTotalMismatch = blockingDiscrepancies.some((d) => d.code === 'CONTRACT_TOTAL_MISMATCH');
+  const extractionIncomplete = effectivePayItems === 0 && recalculatedTotal === 0;
 
-  if (payItems === 0 && recalculatedTotal === 0) {
+  if (extractionIncomplete) {
     status = 'DISCREPANCY_FOUND';
     outcomeCategory = 'UNABLE_TO_VERIFY';
     outcomeLabel = 'Unable to Verify';
@@ -2175,7 +2887,7 @@ export function reconcileImportedAwardedBoqCandidates(
     headline =
       outcomeCategory === 'UNABLE_TO_VERIFY'
         ? `Unable to Verify — ${unableToVerifyReason}`
-        : `BOQ verification found ${discrepancies.length} ${discrepancies.length === 1 ? 'discrepancy' : 'discrepancies'} requiring attention.`;
+        : `BOQ verification found ${blockingDiscrepancies.length} ${blockingDiscrepancies.length === 1 ? 'discrepancy' : 'discrepancies'} requiring attention.`;
   } else if (hasContractTotalMismatch) {
     status = 'DISCREPANCY_FOUND';
     outcomeCategory = 'CONTRACT_TOTAL_MISMATCH';
@@ -2193,14 +2905,31 @@ export function reconcileImportedAwardedBoqCandidates(
     headline = MSG_VERIFIED_MATCH;
   }
 
+  const calculationCheck: 'PASS' | 'FAIL' | 'NOT_EVALUATED' = extractionIncomplete
+    ? 'NOT_EVALUATED'
+    : calcFail
+      ? 'FAIL'
+      : 'PASS';
+
+  const formulaCheck: 'PASS' | 'FAIL' | 'NO_FORMULAS' | 'NOT_EVALUATED' | 'VERIFIED_WITH_WARNINGS' =
+    extractionIncomplete && effectiveFormulaCount === 0
+      ? 'NOT_EVALUATED'
+      : effectiveFormulaCount === 0
+        ? 'NO_FORMULAS'
+        : formulaFail
+          ? 'FAIL'
+          : effectiveExternalRefs > 0 || persisted?.formulaCheck === 'VERIFIED_WITH_WARNINGS'
+            ? 'VERIFIED_WITH_WARNINGS'
+            : 'PASS';
+
   return {
     status,
     outcomeCategory,
     outcomeLabel,
     unableToVerifyReason,
     headline,
-    calculationCheck: calcFail ? 'FAIL' : 'PASS',
-    formulaCheck: effectiveFormulaCount === 0 ? 'NO_FORMULAS' : formulaFail ? 'FAIL' : 'PASS',
+    calculationCheck,
+    formulaCheck,
     officialAwardedContractAmount,
     workbookStatedGrandTotal: persisted?.workbookStatedGrandTotal ?? null,
     recalculatedTotal,
@@ -2208,21 +2937,26 @@ export function reconcileImportedAwardedBoqCandidates(
     roundingDecimals,
     counts: {
       totalRows: classifiedRows.length,
-      payItems,
-      headingsAndNotes,
-      subtotals,
-      grandTotals,
+      payItems: effectivePayItems,
+      headingsAndNotes: effectiveHeadingsAndNotes,
+      subtotals: Math.max(subtotals, persisted?.counts?.subtotals ?? 0),
+      grandTotals: Math.max(grandTotals, persisted?.counts?.grandTotals ?? 0),
       priceComponents: priceComponents.length,
       totalFormulasChecked: effectiveFormulaCount,
       validFormulas: Math.max(validFormulas, persisted?.counts?.validFormulas ?? 0),
       brokenFormulas: brokenFormulas + (persisted?.counts?.brokenFormulas ?? 0),
       cachedValueMismatches: persisted?.counts?.cachedValueMismatches ?? 0,
       unsupportedFormulas: persisted?.counts?.unsupportedFormulas ?? 0,
-      discrepancies: discrepancies.length,
+      externalRefFormulas: effectiveExternalRefs,
+      hiddenSheetFormulas: persisted?.counts?.hiddenSheetFormulas ?? 0,
+      discrepancies: blockingDiscrepancies.length,
     },
+    ...(persisted?.worksheetRoles ? { worksheetRoles: persisted.worksheetRoles } : {}),
+    ...(persisted?.financialSummary ? { financialSummary: persisted.financialSummary } : {}),
     priceComponents,
     discrepancies,
     classifiedRows,
+    ...(detailedClassifiedRows.length > 0 ? { detailedClassifiedRows } : {}),
   };
 }
 

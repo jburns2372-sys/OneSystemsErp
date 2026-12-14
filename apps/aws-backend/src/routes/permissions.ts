@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { requirePermission } from '../lib/permissions';
 
 const router = Router();
-const prisma = new PrismaClient();
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 function getPbacContext(req: any) {
   return {

@@ -56,7 +56,7 @@ router.post('/getFinancialReport', async (req, res) => {
         name: true,
         contractAmount: true,
         status: true,
-        expenses: { select: { amount: true } },
+        expenses: { where: { status: 'APPROVED' }, select: { amount: true, netAmount: true, category: true } },
         projectCostLedgers: {
           where: { approvalStatus: 'APPROVED' },
           select: { netAmount: true },
@@ -66,25 +66,34 @@ router.post('/getFinancialReport', async (req, res) => {
 
     const allowedProjectIds = projects.map((p) => p.id);
 
-    // Strictly scope unpaid PO payables to the actor's accessible projects (NEVER leak global payables!)
-    const unpaidPOs = allowedProjectIds.length > 0
-      ? await prisma.purchaseOrder.aggregate({
+    // Strictly scope unpaid AccountsPayable balances to the actor's accessible projects (NEVER sum completed/paid POs!)
+    const openPayables = allowedProjectIds.length > 0
+      ? await prisma.accountsPayable.findMany({
           where: {
-            status: { not: 'PAID' },
-            OR: [
-              { mr: { projectId: { in: allowedProjectIds } } },
-              { canvassForm: { projectId: { in: allowedProjectIds } } },
-            ],
+            status: { in: ['PENDING', 'PARTIALLY_PAID', 'ACCRUED'] },
+            po: {
+              OR: [
+                { mr: { projectId: { in: allowedProjectIds } } },
+                { canvassForm: { projectId: { in: allowedProjectIds } } },
+              ],
+            },
           },
-          _sum: { totalAmount: true },
+          select: { amount: true, paidAmount: true },
         })
-      : { _sum: { totalAmount: 0 } };
+      : [];
+    const globalOutstandingPayables = openPayables.reduce(
+      (sum, ap) => sum + Math.max(0, Number(ap.amount || 0) - Number(ap.paidAmount || 0)),
+      0
+    );
 
     const report = projects.map((p) => {
       const ledgerTotal = (p.projectCostLedgers || []).reduce((sum, l) => sum + Number(l.netAmount || 0), 0);
-      const expenseTotal = (p.expenses || []).reduce((sum, exp) => sum + Number(exp.amount || 0), 0);
-      // Avoid double counting: use authoritative ProjectCostLedger when populated, else direct expenses
-      const totalActualCost = ledgerTotal > 0 ? ledgerTotal : expenseTotal;
+      const nonMaterialExpenseTotal = (p.expenses || [])
+        .filter((exp) => String(exp.category || '').toUpperCase() !== 'MATERIALS')
+        .reduce((sum, exp) => sum + Number(exp.netAmount || exp.amount || 0), 0);
+      const allExpenseTotal = (p.expenses || []).reduce((sum, exp) => sum + Number(exp.amount || 0), 0);
+      // Avoid double counting PO materials (in ProjectCostLedger) while retaining direct/petty-cash/payroll expenses
+      const totalActualCost = ledgerTotal > 0 ? ledgerTotal + nonMaterialExpenseTotal : allExpenseTotal;
       return {
         projectId: p.id,
         projectName: p.name,
@@ -98,7 +107,7 @@ router.post('/getFinancialReport', async (req, res) => {
     res.json({
       success: true,
       projectFinancials: report,
-      globalOutstandingPayables: unpaidPOs._sum.totalAmount || 0,
+      globalOutstandingPayables,
     });
   } catch (error: any) {
     console.error('Error in getFinancialReport:', error);

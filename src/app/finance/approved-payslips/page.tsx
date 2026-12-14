@@ -1,28 +1,32 @@
 import { prisma } from '@/lib/prisma';
 import ApprovedPayslipsClient from './ApprovedPayslipsClient';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ApprovedPayslipsPage() {
-  const payslips = await prisma.payroll.findMany({
-    where: {
-      payrollPeriod: {
-        isLocked: true,
+  const { items: payslips } = await runAcrossAuthorizedProjectScope((pid) =>
+    prisma.payroll.findMany({
+      where: {
+        payrollPeriod: {
+          projectId: pid,
+          isLocked: true,
+        },
+        paymentStatus: {
+          in: ['PENDING', 'ON_HOLD', 'EXCEPTION']
+        }
       },
-      paymentStatus: {
-        in: ['PENDING', 'ON_HOLD', 'EXCEPTION']
+      include: {
+        worker: true,
+        payrollPeriod: true,
+      },
+      orderBy: {
+        payrollPeriod: {
+          endDate: 'desc'
+        }
       }
-    },
-    include: {
-      worker: true,
-      payrollPeriod: true,
-    },
-    orderBy: {
-      payrollPeriod: {
-        endDate: 'desc'
-      }
-    }
-  });
+    })
+  );
 
   return (
     <div style={{ padding: '20px', maxWidth: '1400px', margin: '0 auto', color: '#fff' }}>

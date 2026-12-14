@@ -2,7 +2,10 @@ import * as XLSX from 'xlsx';
 import { parse as parseCsvSync } from 'csv-parse/sync';
 import { resolveCanonicalFieldId } from '../field-catalog';
 import { inspectCellSecurity, scanUploadedDocumentSecurity, readVerifiedOfficeZipEntry, type FileSecurityScanResult } from './security-guard';
-import { streamVerifiedXlsxWorksheets } from './xlsx-streaming-reader';
+import {
+  streamVerifiedXlsxWorksheets,
+  type StreamedXlsxMergeRange,
+} from './xlsx-streaming-reader';
 import {
   extractContractDocumentFromPages,
   type ContractTextPage,
@@ -99,18 +102,18 @@ const MAX_SHEET_COLS = 200;
 const HEADER_SEMANTIC_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(boq\s*line\s*\/\s*phase|line\s*id\s*\/\s*phase|phase\s*\/\s*line)$/i, 'phase_line_composite'],
   [/^(pay\s*item\s*\/\s*description|item\s*\/\s*description|item\s*code\s*\/\s*description)$/i, 'item_desc_composite'],
-  [/^(pay\s*item(\s*(no|code|id|ref|number))?|item\s*(no|code|id|ref|number)|boq\s*(code|line|item|no)|wbs\s*item|ref\s*code|refcode|code|line\s*id|line\s*no)$/i, 'item_code'],
+  [/^(pay\s*item(\s*(no|code|id|ref|number))?|items?(\s*(no|code|id|ref|number))?|boq\s*(code|line|item|no)|wbs\s*(code|no|number|id|item)|ref\s*code|refcode|code|line\s*id|line\s*no)$/i, 'item_code'],
   [/^(phase|phase\s*code|phase\s*id|building|zone|package|part|bldg|work\s*phase)$/i, 'phase_code'],
   [/^(section|division|work\s*section|category)$/i, 'section_code'],
-  [/^(work\s*description|item\s*description|description(\s*of\s*works?)?|scope(\s*(of\s*works?|title))?|work\s*item(\s*description)?|particulars|bill\s*item|activity\s*description)$/i, 'work_description'],
+  [/^(work\s*description|item\s*description|description(\s*of\s*works?)?|scope(\s*(of\s*works?|title|particulars))?|work\s*item(\s*description)?|(item|work)\s*particulars|particulars|bill\s*item|activity\s*description)$/i, 'work_description'],
   [/^(spec|specification|technical\s*spec|material\s*spec|grade)$/i, 'specification'],
-  [/^(unit|uom|meas(urement)?\s*unit|unit\s*of\s*measure)$/i, 'unit'],
-  [/^(qty|quantity|quantities|boq\s*(qty|quantity)|approved\s*(qty|quantity)|contract\s*(qty|quantity)|awarded\s*(qty|quantity)|bill\s*(qty|quantity)|est(imated)?\s*(qty|quantity)|total\s*(qty|quantity)|volume)$/i, 'approved_qty'],
+  [/^(unit|uom|u\/m|meas|meas(urement)?\s*unit|unit\s*(of\s*)?measure)$/i, 'unit'],
+  [/^(qty|quantity|quantities|boq\s*(qty|quantity|vol(ume)?)|approved\s*(qty|quantity|vol(ume)?)|contract\s*(qty|quantity|vol(ume)?)|awarded\s*(qty|quantity|vol(ume)?)|bill\s*(qty|quantity)|est(imated)?\s*(qty|quantity|vol(ume)?)|total\s*(qty|quantity|vol(ume)?)|vol(ume)?)$/i, 'approved_qty'],
   [/^(original\s*(qty|quantity)|orig\s*(qty|quantity))$/i, 'original_qty'],
-  [/^(total\s*unit\s*(bid\s*)?(rate|price|cost)|unit\s*(bid\s*)?(rate|price|cost)|unitrate|unitprice|contract\s*(unit\s*)?(rate|price)|bid\s*(unit\s*)?(rate|price)|awarded\s*(unit\s*)?(rate|price)|rate|price\s*per\s*unit)$/i, 'contract_unit_rate'],
+  [/^(total\s*unit\s*(bid\s*)?(rate|price|cost)|unit\s*(bid\s*)?(rate|price|cost)|unitrate|unitprice|contract\s*(unit\s*)?(rate|price)|bid\s*(unit\s*)?(rate|price)|awarded\s*(unit\s*)?(rate|price)|(rate|price|cost)\s*\/\s*unit|rate|price\s*per\s*unit|rate\s*per\s*unit)$/i, 'contract_unit_rate'],
   [/^(total\s*)?direct\s*cost$/i, 'estimated_direct_cost'],
   [/^(total\s*)?indirect\s*cost$/i, 'estimated_indirect_cost'],
-  [/^(amount|total\s*(bid\s*)?(amount|cost|price)|bid\s*amount|line\s*(amount|total)|contract\s*(amount|price)|extended\s*(amt|amount|price)|total)$/i, 'contract_line_amount'],
+  [/^(amount|total\s*(bid\s*)?(amount|cost|price|value)|bid\s*(amount|total|value)|line\s*(amount|total|value)|contract\s*(amount|price|value)|extended\s*(amt|amount|price|value)|total)$/i, 'contract_line_amount'],
   [/^(resource\s*code|stock\s*code|material\s*code)$/i, 'resource_id'],
   [/^(resource\s*description|material\s*description|material\s*name|resource)$/i, 'resource_description'],
   [/^(resource\s*spec|brand\s*spec)$/i, 'resource_spec'],
@@ -167,28 +170,51 @@ function unzipDocxDocumentXml(buf: Buffer): string {
   return readVerifiedOfficeZipEntry(buf, 'word/document.xml').toString('utf8');
 }
 
+function normalizeItemCodeText(raw: string): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '';
+  // Normalize IEEE-754 float noise stored by Excel for numeric item codes (e.g. "1.1000000000000001" -> "1.1", "2.2999999999999998" -> "2.3")
+  if (/^\d+\.\d{8,}$/.test(trimmed)) {
+    const n = Number(trimmed);
+    if (Number.isFinite(n)) {
+      return String(Number(n.toPrecision(12)));
+    }
+  }
+  return trimmed;
+}
+
 function parseGridRowsToCandidates(
   rows: Array<Array<InternalGridCell>>,
   sheetOrPageRef: string,
   sectionTitle: string,
   extractionMethod: ExtractedBoqRowCandidate['extractionMethod'],
   baseConfidence: number,
-  pageNumber: number | null = null
+  pageNumber: number | null = null,
+  gridMeta?: {
+    readonly rowNumbers?: ReadonlyArray<number>;
+    readonly hiddenRowNumbers?: ReadonlySet<number>;
+    readonly mergedRanges?: ReadonlyArray<StreamedXlsxMergeRange>;
+  }
 ): {
   headerMap: Record<number, string>;
   candidates: ExtractedBoqRowCandidate[];
   blockingErrors: string[];
 } {
   const headerMap: Record<number, string> = {};
+  const headerColSpans: Record<string, number[]> = {};
   const candidates: ExtractedBoqRowCandidate[] = [];
   const blockingErrors: string[] = [];
 
   let headerRowIdx = -1;
+  let headerStartIdx = -1;
   let bestScore = 0;
 
   for (let r = 0; r < Math.min(rows.length, 30); r++) {
     const row = rows[r];
     if (!row) continue;
+    const rowNum = gridMeta?.rowNumbers?.[r] ?? r + 1;
+    if (gridMeta?.hiddenRowNumbers?.has(rowNum)) continue;
+
     const nextRow = r + 1 < rows.length ? rows[r + 1] : null;
     const nextLooksLikeSubHeader =
       Boolean(nextRow) &&
@@ -219,6 +245,7 @@ function parseGridRowsToCandidates(
 
     if (chosen.matchedCols >= 2 && chosen.matchedCols > bestScore) {
       bestScore = chosen.matchedCols;
+      headerStartIdx = r;
       headerRowIdx = effectiveHeaderIdx;
       for (const k of Object.keys(headerMap)) delete headerMap[Number(k)];
       Object.assign(headerMap, chosen.tempMap);
@@ -227,6 +254,47 @@ function parseGridRowsToCandidates(
 
   if (headerRowIdx === -1) {
     return { headerMap, candidates, blockingErrors };
+  }
+
+  // Compute merged-header horizontal column spans (e.g., A5:B6 "Items" -> cols 0..1; C5:F6 "DESCRIPTION" -> cols 2..5)
+  const headerExcelStartRow = gridMeta?.rowNumbers?.[headerStartIdx] ?? headerStartIdx + 1;
+  const headerExcelEndRow = gridMeta?.rowNumbers?.[headerRowIdx] ?? headerRowIdx + 1;
+  const mappedColIndices = Object.keys(headerMap).map(Number).sort((a, b) => a - b);
+
+  for (const [colStr, canonicalId] of Object.entries(headerMap)) {
+    const col0 = Number(colStr);
+    const col1 = col0 + 1; // 1-based Excel column
+    let endCol0 = col0;
+
+    if (gridMeta?.mergedRanges && gridMeta.mergedRanges.length > 0) {
+      const matchingMerge = gridMeta.mergedRanges.find(
+        (mr) =>
+          mr.startCol === col1 &&
+          mr.startRow <= headerExcelEndRow &&
+          mr.endRow >= headerExcelStartRow
+      );
+      if (matchingMerge && matchingMerge.endCol > col1) {
+        endCol0 = matchingMerge.endCol - 1;
+      }
+    }
+
+    // Also infer horizontal span for item_code or work_description across unmapped gap columns up to the next mapped header
+    if (endCol0 === col0 && (canonicalId === 'item_code' || canonicalId === 'work_description')) {
+      const nextMapped = mappedColIndices.find((c) => c > col0);
+      if (nextMapped !== undefined && nextMapped > col0 + 1) {
+        endCol0 = nextMapped - 1;
+      }
+    }
+
+    // Clamp so span never overlaps another mapped column
+    const nextMapped = mappedColIndices.find((c) => c > col0);
+    if (nextMapped !== undefined && endCol0 >= nextMapped) {
+      endCol0 = nextMapped - 1;
+    }
+
+    const spanCols: number[] = [];
+    for (let c = col0; c <= endCol0; c++) spanCols.push(c);
+    headerColSpans[canonicalId] = spanCols;
   }
 
   let currentPhaseContext = 'GENERAL';
@@ -250,6 +318,9 @@ function parseGridRowsToCandidates(
   for (let r = headerRowIdx + 1; r < rows.length; r++) {
     const row = rows[r];
     if (!row) continue;
+    const actualRowNumber = gridMeta?.rowNumbers?.[r] ?? r + 1;
+    if (gridMeta?.hiddenRowNumbers?.has(actualRowNumber)) continue;
+
     const nonEmptyCells = row.filter((c) => c && String(c.text ?? '').trim() !== '');
     if (nonEmptyCells.length === 0) continue;
 
@@ -277,9 +348,65 @@ function parseGridRowsToCandidates(
     const cellCoordinates: Record<string, string> = {};
     let hasAmbiguousNumericToken = false;
     const rowConfidences: number[] = [];
+    let extraHeadingFromItemSpan: string | null = null;
 
     for (const [colStr, canonicalId] of Object.entries(headerMap)) {
       const col = Number(colStr);
+      const spanCols = headerColSpans[canonicalId] ?? [col];
+
+      if (canonicalId === 'item_code' && spanCols.length > 1) {
+        const spanCells = spanCols
+          .map((cIdx) => row[cIdx])
+          .filter((c): c is InternalGridCell => Boolean(c && String(c.text ?? '').trim() !== ''));
+        if (spanCells.length === 0) continue;
+        if (spanCells.length >= 2) {
+          // e.g. A7="1", B7="General Requirements" -> A7 is item_code, B7 is heading text
+          const firstText = normalizeItemCodeText(spanCells[0].text);
+          const secondText = String(spanCells[1].text ?? '').trim();
+          const secondLooksLikeCode = /^[A-Za-z0-9][A-Za-z0-9._-]{0,18}$/.test(secondText) && !/\s/.test(secondText);
+          if (secondLooksLikeCode) {
+            mappedFields.item_code = normalizeItemCodeText(secondText);
+            cellCoordinates.item_code = `${sheetOrPageRef}!${spanCells[1].cellRef}`;
+          } else {
+            mappedFields.item_code = firstText;
+            cellCoordinates.item_code = `${sheetOrPageRef}!${spanCells[0].cellRef}`;
+            extraHeadingFromItemSpan = secondText;
+          }
+        } else {
+          const picked = spanCells[0];
+          const textVal = String(picked.text ?? '').trim();
+          const looksLikeCode = /^[A-Za-z0-9][A-Za-z0-9._-]{0,20}$/.test(textVal) && !/\s{2,}/.test(textVal);
+          if (looksLikeCode) {
+            mappedFields.item_code = normalizeItemCodeText(textVal);
+            cellCoordinates.item_code = `${sheetOrPageRef}!${picked.cellRef}`;
+          } else {
+            // Long descriptive text placed inside merged A:B (e.g. "ESTMATED DIRECT COST", "FINAL NEGOTIATED CONRACT")
+            extraHeadingFromItemSpan = textVal;
+            cellCoordinates.work_description = `${sheetOrPageRef}!${picked.cellRef}`;
+          }
+        }
+        continue;
+      }
+
+      if (canonicalId === 'work_description' && spanCols.length > 1) {
+        const spanCells = spanCols
+          .map((cIdx) => row[cIdx])
+          .filter((c): c is InternalGridCell => Boolean(c && String(c.text ?? '').trim() !== ''));
+        if (spanCells.length === 0) continue;
+        const distinctParts: string[] = [];
+        for (const sc of spanCells) {
+          const part = String(sc.text ?? '').replace(/\s+/g, ' ').trim();
+          if (part && !distinctParts.includes(part)) {
+            distinctParts.push(part);
+          }
+          if (typeof sc.confidence === 'number') rowConfidences.push(sc.confidence);
+          if (sc.formula && !rawFormulas.work_description) rawFormulas.work_description = sc.formula;
+        }
+        mappedFields.work_description = distinctParts.join(' — ') || null;
+        cellCoordinates.work_description = `${sheetOrPageRef}!${spanCells[0].cellRef}`;
+        continue;
+      }
+
       const cell = row[col];
       if (!cell) continue;
       cellCoordinates[canonicalId] = `${sheetOrPageRef}!${cell.cellRef}`;
@@ -308,7 +435,7 @@ function parseGridRowsToCandidates(
           .map((p) => p.trim())
           .filter(Boolean);
         if (parts.length >= 2 && /^[A-Za-z0-9][A-Za-z0-9()._-]{1,24}$/.test(parts[0])) {
-          mappedFields.item_code = parts[0];
+          mappedFields.item_code = normalizeItemCodeText(parts[0]);
           mappedFields.work_description = parts.slice(1).join(' ');
           cellCoordinates.item_code = `${sheetOrPageRef}!${cell.cellRef}`;
           cellCoordinates.work_description = `${sheetOrPageRef}!${cell.cellRef}`;
@@ -316,13 +443,16 @@ function parseGridRowsToCandidates(
           const single = parts.join(' ').trim();
           const splitInline = /^([A-Za-z0-9][A-Za-z0-9()._-]{1,20})\s+[-–—:]?\s*(.{4,})$/.exec(single);
           if (splitInline && /\d/.test(splitInline[1])) {
-            mappedFields.item_code = splitInline[1];
+            mappedFields.item_code = normalizeItemCodeText(splitInline[1]);
             mappedFields.work_description = splitInline[2].trim();
           } else {
             mappedFields.work_description = single || null;
           }
           cellCoordinates.work_description = `${sheetOrPageRef}!${cell.cellRef}`;
         }
+      } else if (canonicalId === 'item_code') {
+        const codeVal = normalizeItemCodeText(String(cell.text ?? ''));
+        mappedFields.item_code = codeVal || null;
       } else if (numericCanonicalFields.has(canonicalId)) {
         const rawTrimmed = String(cell.text ?? '').trim();
         const parsedNum = parseNumericValue(cell.numOrText);
@@ -346,13 +476,47 @@ function parseGridRowsToCandidates(
       }
     }
 
+    if (extraHeadingFromItemSpan && !mappedFields.work_description) {
+      mappedFields.work_description = extraHeadingFromItemSpan;
+    }
+
+    if (!mappedFields.source_line_id) {
+      mappedFields.source_line_id = `${sheetOrPageRef}:R${actualRowNumber}`;
+    }
+
     if (!mappedFields.phase_code) {
       mappedFields.phase_code = currentPhaseContext;
     }
 
-    const descOrCode = `${mappedFields.source_line_id ?? ''} ${mappedFields.item_code ?? ''} ${mappedFields.work_description ?? ''} ${mappedFields.resource_description ?? ''}`.trim();
+    const descOrCode = `${mappedFields.item_code ?? ''} ${mappedFields.work_description ?? ''} ${mappedFields.resource_description ?? ''}`.trim();
     if (!descOrCode || /^(sub[\s-]?total|grand\s+total|total\b)/i.test(descOrCode)) {
       continue;
+    }
+
+    // Detect parent group heading row (e.g. "2.5 | Installation of Fans | 1 | lot" without rate/amount)
+    // immediately preceding itemized children ("2.5.1", "2.5.2", ...)
+    let isParentGroupOfNextRow = false;
+    const curItemCode = mappedFields.item_code ? String(mappedFields.item_code).trim() : '';
+    if (
+      curItemCode &&
+      (mappedFields.contract_unit_rate === null || mappedFields.contract_unit_rate === undefined) &&
+      (mappedFields.contract_line_amount === null || mappedFields.contract_line_amount === undefined)
+    ) {
+      const itemSpan = headerColSpans.item_code ?? [];
+      for (let nr = r + 1; nr < rows.length; nr++) {
+        const nextRowNum = gridMeta?.rowNumbers?.[nr] ?? nr + 1;
+        if (gridMeta?.hiddenRowNumbers?.has(nextRowNum)) continue;
+        const nextRowCells = rows[nr];
+        if (!nextRowCells || !nextRowCells.some((c) => c && String(c.text ?? '').trim() !== '')) continue;
+        for (const sc of itemSpan) {
+          const nextCode = normalizeItemCodeText(String(nextRowCells[sc]?.text ?? ''));
+          if (nextCode && nextCode.startsWith(`${curItemCode}.`)) {
+            isParentGroupOfNextRow = true;
+            break;
+          }
+        }
+        break;
+      }
     }
 
     // Classify row according to Awarded BOQ business rules: headings, subheadings, descriptive notes
@@ -368,6 +532,7 @@ function parseGridRowsToCandidates(
       rawTextValues: nonEmptyCells.map((c) => String(c.text ?? '').trim()),
       hasFormula: Object.keys(rawFormulas).length > 0,
       amountFormula: rawFormulas.contract_line_amount ?? rawFormulas.estimated_direct_cost ?? null,
+      isParentGroupOfNextRow,
     });
     const isNonPayableRow =
       rowClassification === 'HEADING' ||
@@ -376,7 +541,8 @@ function parseGridRowsToCandidates(
       rowClassification === 'HEADER_META' ||
       rowClassification === 'SUBTOTAL' ||
       rowClassification === 'GRAND_TOTAL' ||
-      rowClassification === 'PRICE_COMPONENT';
+      rowClassification === 'PRICE_COMPONENT' ||
+      rowClassification === 'NEGOTIATED_CONTRACT';
 
     // VAL-02: Never fabricate missing quantities, units, or unit rates!
     const hasCoreBoqFields = Boolean(
@@ -409,12 +575,12 @@ function parseGridRowsToCandidates(
         (Boolean(mappedFields.work_description) &&
           (mappedFields.unit === null || mappedFields.approved_qty === null || mappedFields.contract_unit_rate === null));
 
-    const firstCellRef = nonEmptyCells[0]?.cellRef || `R${r + 1}`;
+    const firstCellRef = nonEmptyCells[0]?.cellRef || `R${actualRowNumber}`;
     candidates.push({
       sectionTitle,
       sheetOrPageRef,
       pageNumber,
-      sourceRowNumber: r + 1,
+      sourceRowNumber: actualRowNumber,
       sourceCellRef: `${sheetOrPageRef}!${firstCellRef}`,
       cellCoordinates,
       mappedFields,
@@ -773,36 +939,65 @@ export async function extractUniversalDocumentPackage(
     // the security-verified ZIP central directory, skipping style/column-range expansion (<col max="16384"/>)
     // and externalLinks caches so complex workbooks stay well within Vercel serverless memory budgets.
     const reconcilerSheets: ReconcilerWorksheetInput[] = [];
-    await streamVerifiedXlsxWorksheets(buffer, ({ sheetName, displayOrder, rows }) => {
-      reconcilerSheets.push({ sheetName, rows });
-      const denseGrid: Array<Array<InternalGridCell>> = [];
-      for (const row of rows) {
-        const rowCells: Array<InternalGridCell> = [];
-        for (const cell of row.cells) {
-          rowCells[cell.colNumber - 1] = {
-            text: cell.text,
-            numOrText: cell.numOrText,
-            formula: cell.formula,
-            cellRef: cell.cellRef,
-            confidence: 0.99,
-          };
+    const streamStats = await streamVerifiedXlsxWorksheets(
+      buffer,
+      ({ sheetName, displayOrder, visibility, isHidden, rows, mergedRanges }) => {
+        reconcilerSheets.push({ sheetName, visibility, isHidden, rows, mergedRanges });
+        if (isHidden) {
+          // Hidden/unrelated sheets are recorded in the workbook worksheet inventory
+          // but excluded from active BOQ candidate extraction.
+          sections.push({
+            sectionType: 'HIDDEN_WORKSHEET',
+            sheetOrPageRef: sheetName,
+            sectionTitle: sheetName,
+            displayOrder,
+            headerMap: {},
+          });
+          return;
         }
-        denseGrid.push(rowCells);
-      }
+        const denseGrid: Array<Array<InternalGridCell>> = [];
+        const rowNumbers: number[] = [];
+        const hiddenRowNumbers = new Set<number>();
+        for (const row of rows) {
+          if (row.hidden) hiddenRowNumbers.add(row.rowNumber);
+          const rowCells: Array<InternalGridCell> = [];
+          for (const cell of row.cells) {
+            rowCells[cell.colNumber - 1] = {
+              text: cell.text,
+              numOrText: cell.numOrText,
+              formula: cell.formula,
+              cellRef: cell.cellRef,
+              confidence: 0.99,
+            };
+          }
+          denseGrid.push(rowCells);
+          rowNumbers.push(row.rowNumber);
+        }
 
-      const parsed = parseGridRowsToCandidates(denseGrid, sheetName, sheetName, 'DETERMINISTIC_PARSER', 0.99, null);
-      sections.push({
-        sectionType: 'WORKSHEET',
-        sheetOrPageRef: sheetName,
-        sectionTitle: sheetName,
-        displayOrder,
-        headerMap: parsed.headerMap,
-      });
-      allCandidates.push(...parsed.candidates);
-      blockingErrors.push(...parsed.blockingErrors);
-    });
+        const parsed = parseGridRowsToCandidates(
+          denseGrid,
+          sheetName,
+          sheetName,
+          'DETERMINISTIC_PARSER',
+          0.99,
+          null,
+          { rowNumbers, hiddenRowNumbers, mergedRanges }
+        );
+        sections.push({
+          sectionType: 'WORKSHEET',
+          sheetOrPageRef: sheetName,
+          sectionTitle: sheetName,
+          displayOrder,
+          headerMap: parsed.headerMap,
+        });
+        allCandidates.push(...parsed.candidates);
+        blockingErrors.push(...parsed.blockingErrors);
+      }
+    );
     if (reconcilerSheets.length > 0) {
-      awardedBoqVerification = verifyAwardedBoqWorkbook(reconcilerSheets);
+      awardedBoqVerification = verifyAwardedBoqWorkbook(reconcilerSheets, {
+        externalLinkCount: streamStats.externalLinkCount,
+      });
     }
   } else if (security.detectedFormat === 'XLS') {
     // H10: Legacy OLE2/BIFF8 .xls extraction via SheetJS with formula, cell-coordinate, and row-limit enforcement
@@ -1003,9 +1198,17 @@ export async function extractUniversalDocumentPackage(
             extractedImageResult = (await pdfParser.getImage({ imageThreshold: 8 })) as unknown as PdfExtractedImagesResult;
           }
           const imgPage = extractedImageResult?.pages?.[pIdx];
-          const firstImg = imgPage?.images?.[0];
-          if (firstImg?.data && firstImg.data.length > 0) {
-            const imgBuf = Buffer.from(firstImg.data);
+          // Choose the largest embedded raster scan on the page (avoids selecting small letterhead logos over the full-page scan)
+          const pageImages = Array.isArray(imgPage?.images)
+            ? imgPage.images.filter((im) => im?.data && im.data.length > 0)
+            : [];
+          const primaryImg = pageImages.sort((a, b) => {
+            const areaA = (a.width ?? 0) * (a.height ?? 0) || (a.data?.length ?? 0);
+            const areaB = (b.width ?? 0) * (b.height ?? 0) || (b.data?.length ?? 0);
+            return areaB - areaA;
+          })[0];
+          if (primaryImg?.data && primaryImg.data.length > 0) {
+            const imgBuf = Buffer.from(primaryImg.data);
             const isEncodedImg =
               imgBuf.subarray(0, 4).toString('hex') === '89504e47' ||
               imgBuf.subarray(0, 3).toString('hex') === 'ffd8ff';
@@ -1014,12 +1217,25 @@ export async function extractUniversalDocumentPackage(
               ? await runRasterImageOcr(imgBuf, pageNum)
               : await runRasterImageOcr(
                   {
-                    rawRgba: firstImg.data,
-                    width: firstImg.width ?? 1000,
-                    height: firstImg.height ?? 1000,
+                    rawRgba: primaryImg.data,
+                    width: primaryImg.width ?? 1000,
+                    height: primaryImg.height ?? 1000,
                   },
                   pageNum
                 );
+
+            const ocrPageText = ocrPage.rows
+              .map((r) => r.cells.map((c) => c.text).join(' '))
+              .join('\n')
+              .trim();
+            if (ocrPageText) {
+              extractedTextPages.push({
+                pageNumber: pageNum,
+                text: ocrPageText,
+                confidence: ocrPage.overallConfidence,
+                extractionMethod: 'OCR_RASTER',
+              });
+            }
 
             const ocrGrid: Array<Array<InternalGridCell>> = ocrPage.rows.map((r) =>
               r.cells.map((c, cIdx) => ({
@@ -1079,7 +1295,7 @@ export async function extractUniversalDocumentPackage(
     const { runRasterImageOcr } = await import('./ocr-engine');
     const ocrPage = await runRasterImageOcr(buffer, 1);
     const ocrPageText = ocrPage.rows
-      .map((r) => r.cells.map((c) => c.text).join(' | '))
+      .map((r) => r.cells.map((c) => c.text).join(' '))
       .join('\n')
       .trim();
     if (ocrPageText) {

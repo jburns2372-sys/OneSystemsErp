@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient();
+import { backendPrisma as prisma } from '../lib/prismaRls';
 import { submitTransaction, approveTransaction } from '../lib/workflow';
 import { requirePermission } from '../lib/permissions';
 

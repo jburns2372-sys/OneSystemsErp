@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import ProjectCoverage, {type VisibleProject} from './ProjectCoverage';
 import styles from './page.module.css';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -64,7 +65,7 @@ const ROLE_BOUNDARIES: Record<string, string> = {
   'FIELD': 'Field operations access for daily logs and site accomplishments.'
 };
 
-export default function RoleDashboardClient({ stats, isSystemAdmin, initialRole = 'PROJECT_DIRECTOR' }: { stats: any, isSystemAdmin?: boolean, initialRole?: string }) {
+export default function RoleDashboardClient({ stats, scopedSummary, coverage, isSystemAdmin, initialRole = 'PROJECT_DIRECTOR' }: { scopedSummary?: React.ReactNode, coverage?: {projects:VisibleProject[];partial:boolean} | null, stats: any, isSystemAdmin?: boolean, initialRole?: string }) {
   const router = useRouter();
   const [simulatedRoleState, setSimulatedRole] = useState(initialRole);
   const simulatedRole = isSystemAdmin ? simulatedRoleState : initialRole;
@@ -151,6 +152,8 @@ export default function RoleDashboardClient({ stats, isSystemAdmin, initialRole 
         </p>
       </div>
 
+      {coverage && simulatedRole === initialRole && <ProjectCoverage {...coverage} />}
+      {simulatedRole === initialRole && scopedSummary}
       {/* Explicit Backend Metrics Unavailable Banner */}
       {statsUnavailable && (
         <div
@@ -168,13 +171,13 @@ export default function RoleDashboardClient({ stats, isSystemAdmin, initialRole 
             <span>⚠️</span> Portfolio Metrics Unavailable ({diagnosticCode})
           </h3>
           <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: '1.5' }}>
-            Live dashboard aggregates could not be retrieved from the backend statistics service. Placeholder indicators (— / Unavailable) are displayed instead of zero values so an unavailable backend is never mistaken for zero business activity.
+            The statistics service could not provide company totals. Unavailable figures are excluded.
           </p>
         </div>
       )}
 
       {/* --- EXECUTIVE / DIRECTOR DASHBOARD --- */}
-      {archetype === 'EXECUTIVE' && (
+      {archetype === 'EXECUTIVE' && !(statsUnavailable && coverage && simulatedRole===initialRole) && (
         <div className={styles.statsGrid}>
           <div className={styles.statCard}>
             <h3>AI Overrides Pending Approval</h3>
@@ -367,7 +370,7 @@ export default function RoleDashboardClient({ stats, isSystemAdmin, initialRole 
 
       <div className={styles.chartsArea}>
         <div className={styles.chartPlaceholder}>
-          <h3>Quick Access Tools</h3>
+          <h3 style={{color:"var(--text-primary)"}}>Quick Access Tools</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginTop: '20px' }}>
             {archetype === 'HR' ? (
                <Link href="/payroll-payments/dashboard" style={{ padding: '15px', background: '#f3f4f6', borderRadius: '8px', color: '#111827', textDecoration: 'none', border: '1px solid #e5e7eb', fontWeight: '500', transition: 'background 0.2s' }}>💸 Payroll Payment Automation</Link>
@@ -380,7 +383,7 @@ export default function RoleDashboardClient({ stats, isSystemAdmin, initialRole 
           </div>
         </div>
         <div className={styles.chartPlaceholder}>
-          <h3>System Notices</h3>
+          <h3 style={{color:"var(--text-primary)"}}>System Notices</h3>
           <div style={{ marginTop: '20px', padding: '20px', background: '#eff6ff', borderRadius: '8px', borderLeft: '4px solid #3b82f6' }}>
             <p style={{ margin: 0, fontWeight: 'bold', color: '#1e3a8a' }}>AI Compliance Engine Active</p>
             <p style={{ margin: '10px 0 0 0', fontSize: '0.9rem', color: '#475569', lineHeight: '1.5' }}>All transactions are currently being monitored by the AI Validation system. Anomalies will be routed to the Project Director for override approval.</p>

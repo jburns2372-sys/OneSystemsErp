@@ -7,10 +7,13 @@ import { withUboqRlsContext, applyProjectRlsSessionVars } from '@/lib/uboq/proje
 import ProjectDocumentIntakeClient from './ProjectDocumentIntakeClient';
 import ContractReconciliationBanner from '../ContractReconciliationBanner';
 import {
-  reconcileProjectContractDocuments,
   type ExtractedContractDocument,
 } from '@/lib/uboq/contract-document-extractor';
-import type { DocumentRelevanceAssessment } from '@/lib/uboq/project-relevance';
+import {
+  buildProjectContractExtractionSummary,
+  loadProjectDocumentProcessingOverlays,
+  mergeDocumentMetadataWithOverlay,
+} from '@/lib/uboq/document-processing-overlay';
 import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
 
 export const dynamic = 'force-dynamic';
@@ -23,12 +26,25 @@ export default async function ProjectDocumentsPage({
   if (!actor) redirect('/login');
 
   let data: {
-    project: { id: string; name: string; projectCategory: string | null } | null;
+    project: {
+      id: string;
+      name: string;
+      projectCategory: string | null;
+      client: string | null;
+      contractor: string | null;
+      contractAmount: number;
+      startDate: Date | null;
+      originalCompletionDate: Date | null;
+      revisedCompletionDate: Date | null;
+      originalContractDuration: number | null;
+      manager: { name: string | null; role: string } | null;
+    } | null;
     files: Array<{
       id: string; fileName: string; documentRole: string; byteSize: number;
       createdAt: Date; sha256Hash: string; metadataJson: unknown;
       snapshots: Array<{ status: string }>;
     }>;
+    reprocessOverlays: Record<string, Record<string, unknown>>;
   };
 
   try {
@@ -46,7 +62,19 @@ export default async function ProjectDocumentsPage({
           const [project, files] = await Promise.all([
             tx.project.findUnique({
               where: { id: projectId },
-              select: { id: true, name: true, projectCategory: true },
+              select: {
+                id: true,
+                name: true,
+                projectCategory: true,
+                client: true,
+                contractor: true,
+                contractAmount: true,
+                startDate: true,
+                originalCompletionDate: true,
+                revisedCompletionDate: true,
+                originalContractDuration: true,
+                manager: { select: { name: true, role: true } },
+              },
             }),
             tx.uboqSourceDocument.findMany({
               where: { projectId },
@@ -58,7 +86,9 @@ export default async function ProjectDocumentsPage({
               orderBy: { createdAt: 'desc' },
             }),
           ]);
-          return { project, files };
+          const docIds = files.map((f) => f.id);
+          const reprocessOverlays = await loadProjectDocumentProcessingOverlays(tx, projectId, docIds);
+          return { project, files, reprocessOverlays };
         });
       }
     );
@@ -79,29 +109,8 @@ export default async function ProjectDocumentsPage({
     select: { id: true },
   });
 
-  const extractedContractDocs: ExtractedContractDocument[] = [];
-  const needsConfirmationDocs: Array<{ id: string; fileName: string; relevance: DocumentRelevanceAssessment }> = [];
-  let boqRecalcTotal: number | null = null;
-  for (const f of data.files) {
-    const meta = f.metadataJson && typeof f.metadataJson === 'object' ? (f.metadataJson as Record<string, unknown>) : null;
-    if (meta?.contractExtraction && typeof meta.contractExtraction === 'object') {
-      extractedContractDocs.push(meta.contractExtraction as ExtractedContractDocument);
-    }
-    if (meta?.projectRelevance && typeof meta.projectRelevance === 'object') {
-      const rel = meta.projectRelevance as DocumentRelevanceAssessment;
-      if (rel.status === 'NEEDS_CONFIRMATION') {
-        needsConfirmationDocs.push({ id: f.id, fileName: f.fileName, relevance: rel });
-      }
-    }
-    if (boqRecalcTotal === null && meta?.awardedBoqVerification && typeof meta.awardedBoqVerification === 'object') {
-      const rt = (meta.awardedBoqVerification as { recalculatedTotal?: unknown }).recalculatedTotal;
-      if (typeof rt === 'number' && Number.isFinite(rt) && rt > 0) boqRecalcTotal = rt;
-    }
-  }
-  const contractReconciliation =
-    extractedContractDocs.length > 0
-      ? reconcileProjectContractDocuments(extractedContractDocs, { boqRecalculatedTotal: boqRecalcTotal })
-      : null;
+  const { reconciliation: contractReconciliation, needsConfirmationDocs } =
+    buildProjectContractExtractionSummary(data.files, data.reprocessOverlays);
 
   return (
     <main style={{padding:'20px clamp(14px, 3vw, 28px)',maxWidth:1360,margin:'0 auto',color:'#f8fafc'}}>
@@ -150,6 +159,9 @@ export default async function ProjectDocumentsPage({
         <h1 style={{margin:'4px 0 6px',fontSize:'clamp(1.3rem, 2.5vw, 1.7rem)'}}>Upload Project Documents &amp; Awarded BOQ</h1>
         <p style={{color:'#94a3b8',margin:0,fontSize:'0.9rem'}}>
           <strong style={{color:'#e2e8f0'}}>{data.project.name}</strong> &middot; Sector: {data.project.projectCategory || 'Not confirmed'}
+          {data.project.manager?.name ? ` · PM: ${data.project.manager.name}` : ''}
+          {data.project.startDate ? ` · Start: ${data.project.startDate.toISOString().slice(0, 10)}` : ''}
+          {data.project.originalContractDuration ? ` (${data.project.originalContractDuration}d)` : ''}
         </p>
       </div>
       {!['GOVERNMENT','CORPORATE','PRIVATE'].includes(data.project.projectCategory || '') && (
@@ -159,6 +171,12 @@ export default async function ProjectDocumentsPage({
         </p>
       )}
       <ContractReconciliationBanner
+        projectClient={data.project.client}
+        projectContractor={data.project.contractor}
+        recordedAmount={data.project.contractAmount}
+        start={data.project.startDate?.toISOString().slice(0, 10) ?? undefined}
+        finish={(data.project.revisedCompletionDate || data.project.originalCompletionDate)?.toISOString().slice(0, 10) ?? undefined}
+        duration={data.project.originalContractDuration}
         reconciliation={contractReconciliation}
         needsConfirmationDocs={needsConfirmationDocs}
       />
@@ -167,12 +185,54 @@ export default async function ProjectDocumentsPage({
         sector={data.project.projectCategory || ''}
         canStageBoq={isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
         canUploadEvidence={Boolean(uploadGrant) && isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
-        files={data.files.map(f => ({
-          id: f.id, fileName: f.fileName, documentRole: f.documentRole,
-          byteSize: f.byteSize, createdAt: f.createdAt.toISOString(),
-          sha256: f.sha256Hash,
-          latestSnapshotStatus: f.snapshots[0]?.status ?? null,
-        }))}
+        files={data.files.map(f => {
+          const meta = mergeDocumentMetadataWithOverlay(f.metadataJson, data.reprocessOverlays[f.id]);
+          const snapStatus = f.snapshots[0]?.status ?? null;
+          const explicitStatus = typeof meta.processingStatus === 'string' ? meta.processingStatus : null;
+          const hasContractExt = Boolean(meta.contractExtraction && typeof meta.contractExtraction === 'object');
+          const hasBoqVer = Boolean(meta.awardedBoqVerification && typeof meta.awardedBoqVerification === 'object');
+          const extractionVerified = meta.extractionVerified === true;
+          const extractionErrorCode = typeof meta.extractionErrorCode === 'string' ? meta.extractionErrorCode : null;
+          const diagnosticRef = typeof meta.lastDiagnosticRef === 'string' ? meta.lastDiagnosticRef : null;
+          const derivedStatus =
+            explicitStatus ??
+            (snapStatus === 'APPROVED'
+              ? 'APPROVED'
+              : f.documentRole === 'CONTRACT_BOQ' && hasBoqVer
+                ? 'EXTRACTED'
+                : extractionErrorCode || (f.documentRole === 'CONTRACT' && !hasContractExt && meta.extractionVerified === false)
+                  ? 'PROCESSING_FAILED'
+                  : hasContractExt
+                    ? 'VERIFICATION_REQUIRED'
+                    : extractionVerified
+                      ? 'EXTRACTED'
+                      : 'STORED');
+          const ce = hasContractExt ? (meta.contractExtraction as ExtractedContractDocument) : null;
+          const extractedParts: string[] = [];
+          if (ce?.fields?.noticeOfAwardRef?.value) extractedParts.push(`NOA ${ce.fields.noticeOfAwardRef.value}`);
+          if (ce?.fields?.projectReference?.value) extractedParts.push(`Ref ${ce.fields.projectReference.value}`);
+          if (typeof ce?.fields?.awardedAmount?.value === 'number') {
+            extractedParts.push(`Award PHP ${ce.fields.awardedAmount.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+          }
+          if (typeof ce?.fields?.approvedBudgetAmount?.value === 'number') {
+            extractedParts.push(`ABC PHP ${ce.fields.approvedBudgetAmount.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+          }
+          if (ce?.fields?.commencementDate?.value) extractedParts.push(`Start ${ce.fields.commencementDate.value}`);
+          if (typeof ce?.fields?.contractDurationDays?.value === 'number') extractedParts.push(`${ce.fields.contractDurationDays.value} days`);
+          return {
+            id: f.id,
+            fileName: f.fileName,
+            documentRole: f.documentRole,
+            byteSize: f.byteSize,
+            createdAt: f.createdAt.toISOString(),
+            sha256: f.sha256Hash,
+            latestSnapshotStatus: snapStatus,
+            processingStatus: derivedStatus,
+            extractionErrorCode,
+            diagnosticRef,
+            extractedSummary: extractedParts.length > 0 ? extractedParts.join(' · ') : null,
+          };
+        })}
       />
     </main>
   );

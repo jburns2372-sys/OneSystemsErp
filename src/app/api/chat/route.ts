@@ -3,6 +3,7 @@ import { verifySession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
 import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 import { generateEmbedding, cosineSimilarity } from '@/lib/ai-indexer';
 import { detectIntents, expandKeywords } from '@/lib/rag-intelligence';
 import { evaluateComparison } from '@/lib/ai-comparison-engine';
@@ -128,13 +129,23 @@ export async function POST(req: Request) {
   const expansion = await expandKeywords(lastUserMessage);
   const { modulesToSearch, tablesToSearch, matchedKeywords } = expansion;
 
+  const chatScope = await getActiveProjectScope();
+  const runScoped = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
+    if (!chatScope) return fallback;
+    try {
+      return await chatScope.run(fn);
+    } catch {
+      return fallback;
+    }
+  };
+
   // C. Execute Complex Comparisons
   if (intents.includes('COMPARE_RECORDS')) {
-    // For MVP, if a comparison intent is detected, we run the primary profitability comparison as a demonstration of the engine.
-    // In full production, this would dynamically match `expansion.matchedKeywords` against `AiComparisonMap`.
     try {
-      // Find an active project to compare if no specific project is requested
-      const activeProject = await prisma.project.findFirst({ where: { status: 'ACTIVE' } });
+      const activeProject = await runScoped(
+        () => prisma.project.findFirst({ where: { id: chatScope!.projectId } }),
+        null
+      );
       if (activeProject) {
         const comparisonResult = await evaluateComparison('Project Profitability', activeProject.id);
         if (comparisonResult) {
@@ -148,9 +159,12 @@ export async function POST(req: Request) {
   // D. Dynamic Table Searches based on Intent and Expanded Keywords
   if (intents.includes('PROJECT_STATUS') || intents.includes('EXECUTIVE_SUMMARY') || modulesToSearch.has('project') || tablesToSearch.has('Project')) {
     if (permissions.IS_ADMIN || permissions.PROJECT_MANAGEMENT?.canView || permissions.DASHBOARD?.canView) {
-      const projects = await prisma.project.findMany({ where: { status: 'ACTIVE' }, select: { name: true, contractAmount: true, location: true } });
-      const totalContract = await prisma.project.aggregate({ _sum: { contractAmount: true }});
-      staticContext += `\n\n[Live Database Record: Active Projects]: ${JSON.stringify(projects)}\n[Live Database Record: Total Project Contract Amounts]: ${totalContract._sum.contractAmount || 0}`;
+      const { projects, totalContract } = await runScoped(async () => {
+        const p = await prisma.project.findMany({ where: { id: chatScope!.projectId }, select: { name: true, contractAmount: true, location: true } });
+        const tc = await prisma.project.aggregate({ where: { id: chatScope!.projectId }, _sum: { contractAmount: true } });
+        return { projects: p, totalContract: tc._sum.contractAmount || 0 };
+      }, { projects: [], totalContract: 0 });
+      staticContext += `\n\n[Live Database Record: Active Projects]: ${JSON.stringify(projects)}\n[Live Database Record: Total Project Contract Amounts]: ${totalContract}`;
     } else {
       staticContext += `\n\n[Live Database Record: Active Projects]: Access Denied - Missing Project Management Module Access.`;
     }
@@ -172,9 +186,12 @@ export async function POST(req: Request) {
   if (intents.includes('PROCUREMENT_STATUS') || modulesToSearch.has('procurement') || tablesToSearch.has('PurchaseOrder') || tablesToSearch.has('Supplier')) {
     if (permissions.IS_ADMIN || permissions.PROCUREMENT?.canView) {
       const suppliers = await prisma.supplier.findMany({ take: 5, select: { name: true, contactPerson: true, isVatable: true }});
-      const purchaseOrders = await prisma.purchaseOrder.findMany({ take: 5, orderBy: { createdAt: 'desc' }, select: { poNumber: true, totalAmount: true, status: true, supplier: { select: { name: true } } }});
-      const totalPO = await prisma.purchaseOrder.aggregate({ _sum: { totalAmount: true }});
-      staticContext += `\n\n[Live Database Record: Top Suppliers]: ${JSON.stringify(suppliers)}\n[Live Database Record: Recent Purchase Orders]: ${JSON.stringify(purchaseOrders)}\n[Live Database Record: Total Purchase Orders Amount]: ${totalPO._sum.totalAmount || 0}`;
+      const { purchaseOrders, totalPO } = await runScoped(async () => {
+        const pos = await prisma.purchaseOrder.findMany({ take: 5, orderBy: { createdAt: 'desc' }, select: { poNumber: true, totalAmount: true, status: true, supplier: { select: { name: true } } } });
+        const sum = await prisma.purchaseOrder.aggregate({ _sum: { totalAmount: true } });
+        return { purchaseOrders: pos, totalPO: sum._sum.totalAmount || 0 };
+      }, { purchaseOrders: [], totalPO: 0 });
+      staticContext += `\n\n[Live Database Record: Top Suppliers]: ${JSON.stringify(suppliers)}\n[Live Database Record: Recent Purchase Orders]: ${JSON.stringify(purchaseOrders)}\n[Live Database Record: Total Purchase Orders Amount]: ${totalPO}`;
     } else {
       staticContext += `\n\n[Live Database Record: Suppliers & Purchase Orders]: Access Denied - Missing Procurement Module Access.`;
     }
@@ -182,10 +199,13 @@ export async function POST(req: Request) {
 
   if (tablesToSearch.has('Subcontractor') || tablesToSearch.has('SubcontractPackage') || lastUserMessage.toLowerCase().includes('subcontract')) {
     if (permissions.IS_ADMIN || permissions.SUBCONTRACTING?.canView) {
-      const subcontracts = await prisma.subcontractPackage.findMany({ take: 5, select: { scopeOfWork: true, contractAmount: true, status: true, subcontractor: { select: { name: true } } }});
       const subcontractorCompanies = await prisma.subcontractor.findMany({ take: 10, select: { name: true, contactPerson: true }});
-      const totalSubcontract = await prisma.subcontractPackage.aggregate({ _sum: { contractAmount: true }});
-      staticContext += `\n\n[Live Database Record: Subcontractor Companies]: ${JSON.stringify(subcontractorCompanies)}\n[Live Database Record: Recent Subcontracts]: ${JSON.stringify(subcontracts)}\n[Live Database Record: Total Subcontracted Amount]: ${totalSubcontract._sum.contractAmount || 0}`;
+      const { subcontracts, totalSubcontract } = await runScoped(async () => {
+        const subs = await prisma.subcontractPackage.findMany({ take: 5, select: { scopeOfWork: true, contractAmount: true, status: true, subcontractor: { select: { name: true } } } });
+        const sum = await prisma.subcontractPackage.aggregate({ _sum: { contractAmount: true } });
+        return { subcontracts: subs, totalSubcontract: sum._sum.contractAmount || 0 };
+      }, { subcontracts: [], totalSubcontract: 0 });
+      staticContext += `\n\n[Live Database Record: Subcontractor Companies]: ${JSON.stringify(subcontractorCompanies)}\n[Live Database Record: Recent Subcontracts]: ${JSON.stringify(subcontracts)}\n[Live Database Record: Total Subcontracted Amount]: ${totalSubcontract}`;
     } else {
       staticContext += `\n\n[Live Database Record: Subcontracts]: Access Denied - Missing Subcontracting Module Access.`;
     }
@@ -193,9 +213,12 @@ export async function POST(req: Request) {
 
   if (intents.includes('FINANCE_STATUS') || modulesToSearch.has('finance') || tablesToSearch.has('Expense')) {
     if (permissions.IS_ADMIN || permissions.EXPENSES?.canView || permissions.FINANCE?.canView) {
-      const expenses = await prisma.expense.findMany({ take: 5, orderBy: { createdAt: 'desc' }, select: { description: true, amount: true, status: true, supplierName: true }});
-      const totalExpenses = await prisma.expense.aggregate({ _sum: { amount: true } });
-      staticContext += `\n\n[Live Database Record: Recent Expenses]: ${JSON.stringify(expenses)}\n[Live Database Record: Total Project Expenses To Date]: ${totalExpenses._sum.amount || 0}`;
+      const { expenses, totalExpenses } = await runScoped(async () => {
+        const exps = await prisma.expense.findMany({ take: 5, orderBy: { createdAt: 'desc' }, select: { description: true, amount: true, status: true, supplierName: true } });
+        const sum = await prisma.expense.aggregate({ _sum: { amount: true } });
+        return { expenses: exps, totalExpenses: sum._sum.amount || 0 };
+      }, { expenses: [], totalExpenses: 0 });
+      staticContext += `\n\n[Live Database Record: Recent Expenses]: ${JSON.stringify(expenses)}\n[Live Database Record: Total Project Expenses To Date]: ${totalExpenses}`;
     } else {
       staticContext += `\n\n[Live Database Record: Expenses]: Access Denied - Missing Finance or Expenses Module Access.`;
     }
@@ -203,7 +226,10 @@ export async function POST(req: Request) {
 
   if (tablesToSearch.has('MaterialIssuance') || modulesToSearch.has('inventory')) {
     if (permissions.IS_ADMIN || permissions.INVENTORY?.canView || permissions.MATERIAL_ISSUANCE?.canView) {
-      const materials = await prisma.materialIssuance.findMany({ take: 5, orderBy: { createdAt: 'desc' }, select: { misNumber: true, status: true, activity: true }});
+      const materials = await runScoped(
+        () => prisma.materialIssuance.findMany({ take: 5, orderBy: { createdAt: 'desc' }, select: { misNumber: true, status: true, activity: true } }),
+        []
+      );
       staticContext += `\n\n[Live Database Record: Inventory & Material Issuances]: ${JSON.stringify(materials)}`;
     } else {
       staticContext += `\n\n[Live Database Record: Inventory & Material Issuances]: Access Denied - Missing Inventory/Materials Module Access.`;

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import SubcontractPaymentForm from './SubcontractPaymentForm';
 import styles from '../../../projects/page.module.css';
 import { getUserPermissions } from '@/lib/permissions';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export default async function SubcontractPayableDetailsPage({
   params,
@@ -29,16 +30,20 @@ export default async function SubcontractPayableDetailsPage({
   const canIssue = permissions?.PAYMENT_ISSUANCE?.canCreate || false;
 
   const { id } = await params;
-
-  const billing = await prisma.subcontractBilling.findUnique({
-    where: { id },
-    include: {
-      subcontractor: true,
-      package: true,
-      jobOrder: true,
-      project: true
-    }
-  });
+  const scope = await getActiveProjectScope();
+  const billing = scope
+    ? await scope.run(() =>
+        prisma.subcontractBilling.findUnique({
+          where: { id },
+          include: {
+            subcontractor: true,
+            package: true,
+            jobOrder: true,
+            project: true
+          }
+        })
+      )
+    : null;
 
   if (!billing) return notFound();
 

@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Adjust path as needed for your backend setup
+import { backendPrisma as prisma } from '../lib/prismaRls';
 import crypto from 'crypto';
 
 // Use a fallback secret for local dev if not in env

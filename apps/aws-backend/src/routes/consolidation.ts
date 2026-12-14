@@ -7,6 +7,45 @@ import ExcelJS from 'exceljs'; // ExcelJS is used for modifying and creating Exc
 
 const router = Router();
 
+const CONSOLIDATION_WRITE_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'PROJECT_DIRECTOR',
+  'PROJECT_MANAGER',
+  'COMMERCIAL_DIRECTOR',
+  'COST_CONTROL_MANAGER',
+  'PROJECT_ENGINEER',
+  'QUANTITY_SURVEYOR',
+]);
+
+async function guardMaterialWrite(projectId:string, req:any, res:any, replacing:boolean) {
+  if (!projectId) return res.status(400).json({success:false,error:'Project required.'});
+  if (req.pbacContext?.simulatedRole) {
+    return res.status(403).json({success:false,error:'SIMULATION_WRITE_BLOCKED: Material list writes are prohibited during role simulation.'});
+  }
+  const effectiveRole = String(req.user?.role || '').toUpperCase();
+  if (!CONSOLIDATION_WRITE_ROLES.has(effectiveRole)) {
+    return res.status(403).json({success:false,error:'FORBIDDEN: Insufficient authority to modify the Master Materials List.'});
+  }
+  const project=await prisma.project.findUnique({
+    where:{id:projectId},select:{consolidatedBOQLocked:true,uboqGovernanceEnabled:true}
+  });
+  if (!project || project.consolidatedBOQLocked)
+    return res.status(409).json({success:false,error:'Project unavailable or materials locked.'});
+  const existingCount = await prisma.consolidatedBOQItem.count({ where: { projectId } });
+  const govItemsCount = await prisma.consolidatedBOQItem.count({ where: { projectId, isUboqResourceGoverned: true } });
+  // Preserve strict UBOQ protection against destructive overwrite once governed/existing items exist;
+  // allow initial non-destructive Master Materials population when the project currently has 0 items!
+  if (govItemsCount > 0 || (project.uboqGovernanceEnabled && existingCount > 0))
+    return res.status(409).json({success:false,error:'UBOQ_PROTECTED_CONSOLIDATED_BOQ: Destructive overwrite is blocked on UBOQ-governed projects with existing materials.'});
+  if (replacing && existingCount > 0 && (await prisma.materialRequest.count({where:{projectId}}) ||
+      await prisma.commitmentLedger.count({where:{projectId}})))
+    return res.status(409).json({success:false,error:'Requests or commitments protect these materials.'});
+  return null;
+}
+
 // Assuming express.json() middleware is already configured in your main Express app
 // If not, you'd need `router.use(express.json());` here or in your main app file.
 
@@ -14,13 +53,15 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
   try {
     const { projectId } = req.params;
     const { force } = req.body;
+    if (await guardMaterialWrite(projectId,req,res,Boolean(force))) return;
 
     // Full auto-consolidation logic migrated from Next.js Server Actions
     const project = await prisma.project.findUnique({
       where: { id: projectId },
-      select: { procurementBenchmarkLocked: true, uboqGovernanceEnabled: true }
+      select: { consolidatedBOQLocked: true, procurementBenchmarkLocked: true, uboqGovernanceEnabled: true }
     });
 
+    if (project?.consolidatedBOQLocked) return res.status(409).json({success:false,error:'Master materials are locked.'});
     if (project?.uboqGovernanceEnabled) {
       return res.status(409).json({
         success: false,
@@ -48,14 +89,6 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
 
     if (existing > 0 && !force) {
       throw new Error('BOQ is already consolidated for this project.');
-    } else if (existing > 0 && force) {
-      // If forcing, clear the existing mappings first
-      await prisma.bOQMapping.deleteMany({
-        where: { consolidatedBoqItem: { projectId } }
-      });
-      await prisma.consolidatedBOQItem.deleteMany({
-        where: { projectId }
-      });
     }
 
     const benchmarkItems = await prisma.procurementBenchmarkItem.findMany({
@@ -69,74 +102,20 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
     const groups = new Map<string, any>();
 
     for (const item of benchmarkItems) {
-      let oldItemCode = item.itemCode || 'N/A';
-      if (oldItemCode === 'N/A' || oldItemCode.trim() === '') {
-        oldItemCode = item.description.trim(); // Fallback category to description if missing
-      }
-
-      // Hardcoded rule: User specifically wants this lengthy string renamed to 'ACU PUMPS'
-      if (oldItemCode.includes('5.0m pump Lift') || oldItemCode.includes('BDU513A450VE')) {
-        oldItemCode = 'ACU PUMPS';
-      }
-
-      const currentDescClean = item.description.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      let finalDesc = item.description.trim();
-      let finalUnit = item.unit.trim();
-      
-      // Attempt to find an existing fuzzy-matched group
-      let matchedKey: string | null = null;
-
-      for (const [existingKey, group] of groups.entries()) {
-        const existDescClean = group.description.toLowerCase().replace(/[^a-z0-9]/g, '');
-        
-        // Fuzzy match logic
-        let localIsMatch = false;
-        if (currentDescClean === existDescClean && currentDescClean.length > 0) {
-          localIsMatch = true;
-        } else if (currentDescClean.length > 10 && existDescClean.length > 10 && Math.abs(currentDescClean.length - existDescClean.length) <= 2) {
-          if (currentDescClean.startsWith(existDescClean.substring(0, 10)) || existDescClean.startsWith(currentDescClean.substring(0, 10))) {
-            localIsMatch = true;
-          }
-        }
-
-        if (localIsMatch) {
-          matchedKey = existingKey;
-          break;
-        }
-      }
-
-      let key = matchedKey;
-
-      if (!key) {
-        // Create new group key
-        key = `${oldItemCode.trim().toLowerCase()}|${finalDesc.toLowerCase()}`;
+      const heading = item.category?.trim() || '';
+      const spec = item.description.trim();
+      const unit = item.unit?.trim() || '';
+      const key = JSON.stringify([heading,spec,unit,item.itemCode?.trim() || '']);
+      if (!groups.has(key)) {
         groups.set(key, {
-          itemCodePrefix: oldItemCode,
-          description: finalDesc,
-          unit: finalUnit,
-          quantity: 0,
-          totalCost: 0,
-          items: []
+          itemCodePrefix: heading || item.itemCode,
+          description: heading && heading !== spec ? [heading,spec].join(' — ') : spec,
+          unit,quantity:0,totalCost:0,items:[]
         });
       }
-
       const group = groups.get(key)!;
-
-      // Prioritize "pcs" or "pc" over other units if a conflict exists in the group
-      if (finalUnit.toLowerCase().includes('pc') && !group.unit.toLowerCase().includes('pc')) {
-        group.unit = finalUnit;
-      }
-      
-      // Combine total costs
       group.totalCost += item.totalCost;
-      
-      // If it's a lot, force quantity to 1. Otherwise, sum the quantities.
-      if (group.unit.toLowerCase().includes('lot')) {
-        group.quantity = 1;
-      } else {
-        group.quantity += item.quantity;
-      }
-      
+      group.quantity += item.quantity;
       group.items.push(item);
     }
 
@@ -144,6 +123,10 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
 
     // Use a transaction for safety with a longer timeout since there are thousands of BOQ mappings
     await prisma.$transaction(async (tx) => {
+      if (existing > 0 && force) {
+        await tx.bOQMapping.deleteMany({where:{consolidatedBoqItem:{projectId}}});
+        await tx.consolidatedBOQItem.deleteMany({where:{projectId}});
+      }
       for (const group of groups.values()) {
         // Calculate weighted unit cost. If quantity is 0, fallback to 0.
         const unitCost = group.quantity > 0 ? group.totalCost / group.quantity : 0;
@@ -195,74 +178,129 @@ router.post('/:projectId/auto-consolidate', async (req, res) => {
 router.post('/:projectId/upload', async (req, res) => {
   try {
     const { projectId } = req.params;
-    const govProj = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { uboqGovernanceEnabled: true },
-    });
-    const govItems = await prisma.consolidatedBOQItem.count({
-      where: { projectId, isUboqResourceGoverned: true },
-    });
-    if (govProj?.uboqGovernanceEnabled || govItems > 0) {
-      return res.status(409).json({
-        success: false,
-        error: 'UBOQ_PROTECTED_CONSOLIDATED_BOQ: Destructive Master Materials overwrite is blocked on UBOQ-governed projects',
-      });
-    }
+    if (await guardMaterialWrite(projectId,req,res,true)) return;
+    const existingCount = await prisma.consolidatedBOQItem.count({ where: { projectId } });
 
     // The Next.js Server Action preprocesses the file and sends documentData and parsedItems.
     const { documentData, parsedItems } = req.body;
+    if (!Array.isArray(parsedItems) || parsedItems.length === 0) {
+      return res.status(400).json({ success: false, error: 'At least one parsed material item is required.' });
+    }
 
-    // 1. Create or Update document record
-    const existingDocument = await prisma.document.findFirst({
-      where: { projectId, title: documentData.title },
-    });
-
-    let documentRecord;
-    if (existingDocument) {
-      documentRecord = await prisma.document.update({
-        where: { id: existingDocument.id },
-        data: {
-          fileUrl: documentData.fileUrl,
-          fileType: documentData.fileType,
-          fileSize: documentData.fileSize,
-          updatedAt: new Date(),
-        },
+    // 1. Create or Update document record (gracefully tolerate missing Document permissions if restricted)
+    try {
+      const existingDocument = await prisma.document.findFirst({
+        where: { projectId, title: documentData.title },
       });
-    } else {
-      documentRecord = await prisma.document.create({
-        data: {
-          projectId,
-          title: documentData.title,
-          category: 'MASTER_MATERIALS_LIST', // Assign a specific category for this document type
-          fileUrl: documentData.fileUrl,
-          fileType: documentData.fileType,
-          fileSize: documentData.fileSize,
-        },
+
+      if (existingDocument) {
+        await prisma.document.update({
+          where: { id: existingDocument.id },
+          data: {
+            fileUrl: documentData.fileUrl,
+            fileType: documentData.fileType,
+            fileSize: documentData.fileSize,
+            updatedAt: new Date(),
+          },
+        });
+      } else {
+        await prisma.document.create({
+          data: {
+            projectId,
+            title: documentData.title,
+            category: 'MASTER_MATERIALS_LIST',
+            fileUrl: documentData.fileUrl,
+            fileType: documentData.fileType,
+            fileSize: documentData.fileSize,
+          },
+        });
+      }
+    } catch (docErr: any) {
+      console.warn('Master Materials document metadata write skipped:', docErr?.message);
+    }
+
+    // Validate finite non-negative numbers on all items BEFORE modifying database state
+    const sanitizedItems: Array<{
+      itemCode: string;
+      category: string;
+      description: string;
+      unit: string;
+      quantity: number;
+      unitCost: number;
+      totalCost: number;
+      status: string;
+    }> = [];
+    for (const item of parsedItems.slice(0, 5000)) {
+      const qty = Number(item?.quantity);
+      const unitCost = Number(item?.unitCost);
+      const totalCost = Number(item?.totalCost);
+      if (
+        !Number.isFinite(qty) || qty < 0 ||
+        !Number.isFinite(unitCost) || unitCost < 0 ||
+        !Number.isFinite(totalCost) || totalCost < 0
+      ) {
+        return res.status(400).json({ success: false, error: 'Invalid non-finite or negative quantity/cost in parsed items.' });
+      }
+      sanitizedItems.push({
+        itemCode: String(item.itemCode || '').trim().slice(0, 60) || 'ITEM',
+        category: String(item.category || '').trim().slice(0, 120),
+        description: String(item.description || '').trim().slice(0, 300) || 'Material Item',
+        unit: String(item.unit || 'lot').trim().slice(0, 40),
+        quantity: qty,
+        unitCost,
+        totalCost,
+        status: 'PENDING',
       });
     }
 
-    // 2. Clear existing consolidated items for this project before adding new ones
-    await prisma.consolidatedBOQItem.deleteMany({
+    // 2 & 3. Atomic transaction for replace/create + AwardedBOQItem BOQMapping linkage
+    const awardedItems = await prisma.awardedBOQItem.findMany({
       where: { projectId },
+      select: { id: true, itemCode: true },
     });
+    const awardedByCode = new Map(awardedItems.map((a) => [String(a.itemCode || '').trim().toUpperCase(), a.id]));
 
-    // 3. Create new consolidated items
-    await prisma.consolidatedBOQItem.createMany({
-      data: parsedItems.map((item: any) => ({
-        projectId,
-        itemCode: item.itemCode,
-        category: item.category,
-        description: item.description,
-        unit: item.unit,
-        quantity: item.quantity,
-        revisedQuantity: item.quantity,
-        unitCost: item.unitCost,
-        totalCost: item.totalCost,
-        status: item.status,
-      })),
-    });
+    const createdCount = await prisma.$transaction(async (tx) => {
+      if (existingCount > 0) {
+        await tx.consolidatedBOQItem.deleteMany({
+          where: { projectId },
+        });
+      }
 
-    res.json({ success: true, message: 'Master materials list uploaded and consolidated successfully.' });
+      let count = 0;
+      for (const item of sanitizedItems) {
+        const created = await tx.consolidatedBOQItem.create({
+          data: {
+            projectId,
+            itemCode: item.itemCode,
+            category: item.category,
+            description: item.description,
+            unit: item.unit,
+            quantity: item.quantity,
+            revisedQuantity: item.quantity,
+            remainingBenchmarkQuantity: item.quantity,
+            unitCost: item.unitCost,
+            totalCost: item.totalCost,
+            status: item.status,
+          },
+        });
+        count++;
+        const matchedAwardedId = awardedByCode.get(item.itemCode.toUpperCase());
+        if (matchedAwardedId) {
+          await tx.bOQMapping.create({
+            data: {
+              mappingType: 'ONE_TO_ONE',
+              status: 'APPROVED',
+              awardedBoqItemId: matchedAwardedId,
+              consolidatedBoqItemId: created.id,
+            },
+          });
+        }
+      }
+      return count;
+    }, { maxWait: 10000, timeout: 60000 });
+
+    res.json({ success: true, itemCount: createdCount, message: `Master materials list uploaded (${createdCount} items consolidated).` });
   } catch (error: any) {
     console.error('AWS Backend Error in uploadMasterMaterialsList:', error);
     res.status(500).json({ success: false, error: error.message });
@@ -273,6 +311,7 @@ router.post('/items', async (req, res) => {
   try {
     const { projectId, itemCode, category, description, unit, quantity, unitCost } = req.body;
 
+    if (await guardMaterialWrite(projectId,req,res,false)) return;
     const newConsolidatedItem = await prisma.consolidatedBOQItem.create({
       data: {
         projectId,
@@ -296,9 +335,12 @@ router.post('/items', async (req, res) => {
 });
 
 router.delete('/:projectId', async (req, res) => {
+  if (!['SUPER_ADMIN','SYSTEM_ADMIN'].includes(req.user?.role) || req.pbacContext?.simulatedRole)
+    return res.status(403).json({success:false,error:'An administrator outside simulation is required.'});
   try {
     const { projectId } = req.params;
 
+    if (await guardMaterialWrite(projectId,req,res,true)) return;
     const govProj = await prisma.project.findUnique({
       where: { id: projectId },
       select: { uboqGovernanceEnabled: true },
@@ -362,8 +404,8 @@ router.post('/:projectId/download-template', async (req, res) => {
 
     const itemMap = new Map();
     consolidatedItems.forEach(item => {
-      const descClean = item.description.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      itemMap.set(descClean, item);
+      const descClean = item.description.trim();
+      itemMap.set(descClean, itemMap.has(descClean) ? null : item);
     });
 
     let headerRowIndex = -1;
@@ -393,22 +435,10 @@ router.post('/:projectId/download-template', async (req, res) => {
         // Process data rows after the header
         if (descColIndex !== -1) {
           const descCell = row.getCell(descColIndex);
-          const descVal = descCell.text?.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+          const descVal = descCell.text?.trim();
           
           if (descVal) {
             let matchedItem = itemMap.get(descVal);
-            // Implement fuzzy matching if exact match not found (as in original code)
-            if (!matchedItem) {
-               for (const [key, item] of itemMap.entries()) {
-                 if (descVal.length > 10 && key.length > 10 && Math.abs(descVal.length - key.length) <= 2) {
-                   if (descVal.startsWith(key.substring(0, 10)) || key.startsWith(descVal.substring(0, 10))) {
-                     matchedItem = item;
-                     break;
-                   }
-                 }
-               }
-            }
-
             if (matchedItem) {
               // Populate quantity and unit cost columns
               if (qtyColIndex !== -1) {

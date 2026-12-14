@@ -1,11 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { uploadMasterMaterialsList } from '@/app/actions/consolidation';
 
 export default function UploadMasterMaterialsButton({ projectId }: { projectId: string }) {
+  const router = useRouter();
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [file, setFile] = useState<File | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -18,13 +21,17 @@ export default function UploadMasterMaterialsButton({ projectId }: { projectId: 
     if (!file) return;
     setIsPending(true);
     setError('');
+    setSuccessMsg('');
     
     const formData = new FormData();
     formData.append('projectId', projectId);
     formData.append('materialsFile', file);
 
     try {
-      await uploadMasterMaterialsList(formData);
+      const res = await uploadMasterMaterialsList(formData);
+      setSuccessMsg(res?.message || 'Master materials list uploaded successfully.');
+      setFile(null);
+      router.refresh();
     } catch (err: any) {
       setError(err.message || 'An error occurred during upload.');
     } finally {
@@ -40,6 +47,7 @@ export default function UploadMasterMaterialsButton({ projectId }: { projectId: 
       </p>
       
       {error && <p style={{ color: '#ef4444', marginBottom: '15px' }}>{error}</p>}
+      {successMsg && <p style={{ color: '#10b981', marginBottom: '15px', fontWeight: 600 }}>{successMsg}</p>}
       
       <div style={{ marginBottom: '20px' }}>
         <input 

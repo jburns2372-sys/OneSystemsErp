@@ -6,6 +6,10 @@ import {
   type AwardedBoqRowClassification,
   type AwardedBoqVerificationReport,
 } from '../awarded-boq-reconciler';
+import {
+  loadProjectDocumentProcessingOverlays,
+  mergeDocumentMetadataWithOverlay,
+} from '../document-processing-overlay';
 
 export interface PopulateWorkspaceAwardedBoqInput {
   readonly projectId: string;
@@ -111,10 +115,10 @@ export async function populateWorkspaceAwardedBoqFromVerifiedDocument(
       ? project.contractAmount
       : null;
 
-  const meta =
-    sourceDoc.metadataJson && typeof sourceDoc.metadataJson === 'object'
-      ? (sourceDoc.metadataJson as Record<string, unknown>)
-      : {};
+  const overlays = await loadProjectDocumentProcessingOverlays(prisma, input.projectId, [sourceDoc.id]).catch(
+    () => ({} as Record<string, Record<string, unknown>>)
+  );
+  const meta = mergeDocumentMetadataWithOverlay(sourceDoc.metadataJson, overlays[sourceDoc.id]);
   const persistedSummary = (meta.awardedBoqVerification ?? null) as Partial<AwardedBoqVerificationReport> | null;
 
   const verification = reconcileImportedAwardedBoqCandidates(

@@ -3,7 +3,7 @@ import { backendPrisma } from '../lib/prismaRls';
 import { invokeH02ProjectMutation } from '../lib/h02ProjectMutation';
 import { Router, Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient(); // Adjust path as per your project structure
+const prisma = backendPrisma;
 
 const router = Router();
 

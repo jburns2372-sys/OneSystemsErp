@@ -5,6 +5,8 @@ import type { Prisma } from '@prisma/client';
 import { verifySession } from '@/lib/dal/auth';
 import { getUserPermissions } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 import styles from '../../page.module.css';
 
 type RetentionPackage = Prisma.SubcontractPackageGetPayload<{
@@ -73,14 +75,18 @@ export default async function RetentionPage() {
     if (hasGlobalProjectScope) {
       authorizedProjectId = scopedRequestedProjectId;
     } else {
-      const assignment = await prisma.projectUserAssignment.findFirst({
-        where: {
-          userId: session.id,
-          projectId: scopedRequestedProjectId,
-          assignmentStatus: 'active',
-        },
-        select: { projectId: true },
-      });
+      const assignment = await withUboqRlsContext(
+        { userId: session.id, sessionVersion: session.sessionVersion ?? 0, projectId: scopedRequestedProjectId },
+        () =>
+          prisma.projectUserAssignment.findFirst({
+            where: {
+              userId: session.id,
+              projectId: scopedRequestedProjectId,
+              assignmentStatus: 'active',
+            },
+            select: { projectId: true },
+          })
+      );
       if (!assignment) {
         return <AccessDenied />;
       }
@@ -91,25 +97,29 @@ export default async function RetentionPage() {
   // Fetch subcontract packages that have a retention percentage
   let packages: RetentionPackage[] = [];
   try {
-    packages = await prisma.subcontractPackage.findMany({
-      where: { 
-        // undefined only for verified global-scope roles without a selected project
-        projectId: authorizedProjectId,
-        retentionPct: { gt: 0 }
-      },
-      include: {
-        subcontractor: {
-          select: { name: true }
-        },
-        billings: {
-          select: {
-            retentionDeduction: true,
-            status: true
-          }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    const res = await runAcrossAuthorizedProjectScope(
+      (pid) =>
+        prisma.subcontractPackage.findMany({
+          where: {
+            projectId: pid,
+            retentionPct: { gt: 0 },
+          },
+          include: {
+            subcontractor: {
+              select: { name: true },
+            },
+            billings: {
+              select: {
+                retentionDeduction: true,
+                status: true,
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+      authorizedProjectId ?? null
+    );
+    packages = res.items as RetentionPackage[];
   } catch (error) {
     console.error('Failed to fetch packages for retention:', error);
   }

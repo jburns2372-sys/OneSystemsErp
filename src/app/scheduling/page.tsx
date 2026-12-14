@@ -1,43 +1,131 @@
 import { verifySession } from '@/lib/dal/auth';
-import React from "react";
-import { prisma } from "@/lib/prisma";
-import SchedulingDashboardClient from "./SchedulingDashboardClient";
-
+import React from 'react';
+import { prisma } from '@/lib/prisma';
+import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
+import SchedulingDashboardClient from './SchedulingDashboardClient';
 import { cookies } from 'next/headers';
+
+export const dynamic = 'force-dynamic';
+
+const EXCLUDED_SCHEDULE_STATUSES = [
+  'FAILED_GENERATION',
+  'FAILED_VALIDATION',
+  'INVALID_GENERATED_DRAFT',
+  'LEGACY_INVALID_DRAFT',
+  'EMPTY_DRAFT',
+  'ARCHIVED',
+];
 
 export default async function SchedulingDashboard() {
   const cookieStore = await cookies();
+  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
   const __session = await verifySession();
   const userId = __session?.id || '';
-  
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
+  const sessionVersion = __session?.sessionVersion ?? 0;
 
-  const projects = await prisma.project.findMany({
-    where: { 
-      status: { notIn: ["COMPLETED", "CLOSED"] },
-      ...(isSuperAdmin ? {} : {
-        userAssignments: {
-          some: {
-            userId: userId,
-            assignmentStatus: 'active'
-          }
-        }
-      })
+  const schedSelect = {
+    id: true,
+    name: true,
+    contractAmount: true,
+    status: true,
+    startDate: true,
+    originalContractDuration: true,
+    originalCompletionDate: true,
+    revisedCompletionDate: true,
+    manager: { select: { name: true } },
+    projectSchedule: {
+      where: {
+        status: { notIn: EXCLUDED_SCHEDULE_STATUSES },
+      },
+      orderBy: { createdAt: 'desc' as const },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        workflowStatus: true,
+        baselineCode: true,
+        revisionCode: true,
+        currentFinishDate: true,
+        _count: { select: { activities: true } },
+      },
     },
-    select: { 
-      id: true, 
-      name: true, 
-      contractAmount: true, 
-      status: true,
-      projectSchedule: {
-        select: {
-          status: true,
-          currentFinishDate: true
-        }
-      }
-    },
+  } as const;
+
+  const discovered = await listAuthorizedProjects(
+    prisma,
+    { userId, sessionVersion },
+    {
+      fallbackActiveProjectId: activeProjectId,
+      previewRecent: true,
+      fetchById: async (pid) => {
+        const p = await prisma.project.findUnique({ where: { id: pid }, select: schedSelect });
+        if (!p || ['COMPLETED', 'CLOSED'].includes(p.status)) return null;
+        return p;
+      },
+      fetchAllNonRls: (isGlobalAdmin) =>
+        prisma.project.findMany({
+          where: {
+            status: { notIn: ['COMPLETED', 'CLOSED'] },
+            ...(isGlobalAdmin
+              ? {}
+              : {
+                  OR: [
+                    { managerId: userId },
+                    { userAssignments: { some: { userId, assignmentStatus: { in: ['active', 'ACTIVE'] } } } },
+                  ],
+                }),
+          },
+          orderBy: { createdAt: 'desc' },
+          select: schedSelect,
+        }),
+    }
+  );
+
+  const normalizedProjects = discovered.projects.map((p: any) => {
+    const schedules = Array.isArray(p.projectSchedule)
+      ? p.projectSchedule.filter((s: any) => (s._count?.activities ?? 0) > 0)
+      : p.projectSchedule
+        ? [p.projectSchedule]
+        : [];
+
+    const activeSchedule =
+      schedules.find((s: any) => s.workflowStatus === 'ACTIVE_BASELINE') ??
+      schedules.find((s: any) =>
+        ['PENDING_BASELINE_APPROVAL', 'TECHNICALLY_APPROVED', 'UNDER_TECHNICAL_REVIEW', 'READY_FOR_REVIEW'].includes(
+          s.workflowStatus
+        )
+      ) ??
+      schedules[0] ??
+      null;
+
+    return {
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      managerName: p.manager?.name ?? null,
+      startDate: p.startDate ? new Date(p.startDate).toISOString().slice(0, 10) : null,
+      originalContractDuration: p.originalContractDuration ?? null,
+      targetCompletionDate: (p.revisedCompletionDate || p.originalCompletionDate)
+        ? new Date(p.revisedCompletionDate || p.originalCompletionDate).toISOString().slice(0, 10)
+        : null,
+      hasSchedule: Boolean(activeSchedule),
+      scheduleCount: schedules.length,
+      activeScheduleStatus: activeSchedule
+        ? activeSchedule.workflowStatus || activeSchedule.status
+        : 'NO_SCHEDULE',
+      baselineCode: activeSchedule?.baselineCode ?? null,
+      forecastFinishDate: activeSchedule?.currentFinishDate
+        ? new Date(activeSchedule.currentFinishDate).toISOString().slice(0, 10)
+        : null,
+    };
   });
 
-  return <SchedulingDashboardClient projects={projects} />;
+  return (
+    <SchedulingDashboardClient
+      projects={normalizedProjects}
+      activeProjectId={activeProjectId}
+      discoveryStatus={discovered.status}
+      discoveryMessage={discovered.message}
+    />
+  );
 }

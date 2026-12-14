@@ -9,12 +9,12 @@ export default function DeleteProjectButton({ projectId }: { projectId: string }
   const router = useRouter();
 
   const handleDelete = () => {
-    if (confirm('Are you sure you want to delete this project? This action cannot be undone and will delete all associated schedules, tasks, and BOQ items.')) {
+    if (confirm('Delete this empty project permanently? Projects with linked records are protected.')) {
       startTransition(async () => {
         try {
           const res = await deleteProject(projectId);
-          if (res && res.error) {
-            alert('Failed to delete: ' + res.error);
+          if (!res?.success) {
+            alert(res?.error || 'Deletion was not confirmed.');
           } else {
             router.refresh();
           }
