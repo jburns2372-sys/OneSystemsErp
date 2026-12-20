@@ -66,19 +66,21 @@ router.post('/validatePayrollPreSubmission', async (req, res) => {
 
 router.post('/submitPayrollForReview', async (req, res) => {
   try {
-    const { periodId } = req.body; // Extract argument from req.body
+    const { periodId } = req.body;
+    const currentUserId = String(req.user?.id || req.headers['x-user-session'] || '').trim();
+    if (!currentUserId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Authenticated session required' });
+    }
 
-    await prisma.payrollPeriod.update({
-      where: { id: periodId },
-      data: { status: 'FOR_REVIEW' }
-    });
-    
+    await prisma.$queryRaw`SELECT public.phase9_transition_payroll_period(${String(periodId)}::text, 'SUBMIT_FOR_REVIEW'::text)`;
+
     // Log Audit
     await prisma.payrollAuditLog.create({
       data: {
         actionType: 'PAYROLL_SUBMIT_REVIEW',
         module: 'PAYROLL',
         recordId: periodId,
+        performedById: currentUserId,
         remarks: 'Payroll period submitted to Approver'
       }
     });
@@ -91,24 +93,14 @@ router.post('/submitPayrollForReview', async (req, res) => {
 
 router.post('/approveAndLockPayroll', async (req, res) => {
   try {
-    const { periodId } = req.body; // Extract argument from req.body
+    const { periodId } = req.body;
     const currentUserId = String(req.user?.id || req.headers['x-user-session'] || '').trim();
     if (!currentUserId) {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authenticated session required' });
     }
 
-    await prisma.payrollPeriod.update({
-      where: { id: periodId },
-      data: { 
-        status: 'APPROVED',
-        isLocked: true,
-        lockedAt: new Date(),
-        lockedById: currentUserId,
-        approvedById: currentUserId,
-        dateApproved: new Date(),
-      }
-    });
-    
+    await prisma.$queryRaw`SELECT public.phase9_transition_payroll_period(${String(periodId)}::text, 'APPROVE_AND_LOCK'::text)`;
+
     // Log Audit
     await prisma.payrollAuditLog.create({
       data: {

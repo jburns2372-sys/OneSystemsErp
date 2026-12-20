@@ -51,7 +51,20 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
 
   const handleOpenManualBreakdown = () => {
     setError('');
-    const rows = assignedBoqItems.map((item: any) => ({ ...item, thisPeriodPercent: 0 }));
+    const rows =
+      assignedBoqItems.length > 0
+        ? assignedBoqItems.map((item: any) => ({ ...item, thisPeriodPercent: 0 }))
+        : [
+            {
+              id: `lump-sum-${packageData.id}`,
+              totalCost: Number(packageData.contractAmount) || 0,
+              thisPeriodPercent: 0,
+              awardedBoqItem: {
+                itemCode: 'LUMP-SUM',
+                description: packageData.scopeOfWork || 'Lump-Sum Subcontract Package Scope',
+              },
+            },
+          ];
     setBoqBreakdown(rows);
     setCalculatedOverallPercent(0);
     setAiAnalysisDone(true);
@@ -285,8 +298,8 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
                     <button
                       type="button"
                       onClick={handleOpenManualBreakdown}
-                      disabled={aiAnalysisDone || assignedBoqItems.length === 0}
-                      style={{ padding: '8px 16px', backgroundColor: '#0284c7', color: '#fff', borderRadius: '6px', border: 'none', fontWeight: 'bold', cursor: aiAnalysisDone || assignedBoqItems.length === 0 ? 'not-allowed' : 'pointer', opacity: aiAnalysisDone || assignedBoqItems.length === 0 ? 0.5 : 1 }}
+                      disabled={aiAnalysisDone || (assignedBoqItems.length === 0 && !(Number(packageData.contractAmount) > 0))}
+                      style={{ padding: '8px 16px', backgroundColor: '#0284c7', color: '#fff', borderRadius: '6px', border: 'none', fontWeight: 'bold', cursor: aiAnalysisDone || (assignedBoqItems.length === 0 && !(Number(packageData.contractAmount) > 0)) ? 'not-allowed' : 'pointer', opacity: aiAnalysisDone || (assignedBoqItems.length === 0 && !(Number(packageData.contractAmount) > 0)) ? 0.5 : 1 }}
                     >
                       Enter Itemized %
                     </button>

@@ -302,7 +302,20 @@ export default function UnifiedSubcontractWizard({
           
           {packageData.projectId ? (
             awardedBoqItems.length === 0 ? (
-              <div style={{ padding: '20px', backgroundColor: '#f9fafb', textAlign: 'center', borderRadius: '8px' }}>No Awarded BOQ items found for this project.</div>
+              <div style={{ padding: '20px', backgroundColor: '#f9fafb', borderRadius: '8px', border: '1px solid #e5e7eb' }}>
+                <p style={{ margin: '0 0 12px 0', color: '#4b5563' }}>No Awarded BOQ items found for this project. Enter a lump-sum contract amount below.</p>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', color: '#1e40af', marginBottom: '6px' }}>Lump-Sum Contract Amount (₱)</label>
+                <input
+                  type="number"
+                  name="contractAmount"
+                  min={0}
+                  step="0.01"
+                  value={packageData.contractAmount || ''}
+                  onChange={handlePackageChange}
+                  placeholder="0.00"
+                  style={{ width: '100%', maxWidth: '300px', padding: '10px', borderRadius: '6px', border: '1px solid #93c5fd', backgroundColor: '#ffffff', color: '#111827', fontWeight: 'bold' }}
+                />
+              </div>
             ) : (
               <>
                 <div style={{ marginBottom: '20px', padding: '16px', backgroundColor: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe' }}>

@@ -36,6 +36,7 @@ router.post('/reconcileBatch', async (req, res) => {
     let failedAmount = 0;
 
     await prisma.$transaction(async (tx) => {
+      const payrollReconcileUpdates: Array<{ payrollId: string; status: string; reference: string | null }> = [];
       for (const result of results) {
         const row = batch.rows.find((r) => r.payrollId === result.payslipId || r.payrollId.startsWith(result.payslipId));
         if (row && row.status === 'PENDING') {
@@ -48,17 +49,20 @@ router.post('/reconcileBatch', async (req, res) => {
             },
           });
 
-          await tx.payroll.update({
-            where: { id: row.payrollId },
-            data: {
-              paymentStatus: result.status === 'SUCCESSFUL' ? 'PAID' : 'FAILED',
-              transactionReference: result.reference || null,
-            },
+          payrollReconcileUpdates.push({
+            payrollId: row.payrollId,
+            status: result.status,
+            reference: result.reference || null,
           });
 
           if (result.status === 'SUCCESSFUL') settledAmount += Number(row.amount || 0);
           else failedAmount += Number(row.amount || 0);
         }
+      }
+
+      if (payrollReconcileUpdates.length > 0) {
+        const updatesJson = JSON.stringify(payrollReconcileUpdates);
+        await tx.$queryRaw`SELECT public.phase9_settle_payroll_batch_rows(${batchId}::text, 'RECONCILE_ROWS'::text, ${updatesJson}::jsonb)`;
       }
 
       const updatedRows = await tx.paymentBatchRow.findMany({ where: { paymentBatchId: batchId } });
