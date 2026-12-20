@@ -99,6 +99,9 @@ router.post('/getFinancialReport', async (req, res) => {
         if (cat === 'MATERIALS' && ledgerCategories.has('MATERIALS') && desc.startsWith('Payment to ') && desc.includes(' for PO: ')) {
           return true;
         }
+        if (cat === 'PAYROLL' && ledgerCategories.has('LABOR_PAYROLL') && desc.startsWith('Payroll Funding Request ')) {
+          return true;
+        }
         return false;
       };
       const nonMirroredExpenseTotal = (p.expenses || [])

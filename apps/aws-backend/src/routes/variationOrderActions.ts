@@ -1357,7 +1357,8 @@ router.post('/uploadVariationOrderDocument', async (req, res) => {
     if (!hasValidVoDocMagicBytes(buffer, cleanMime)) {
       return res.status(422).json({ success: false, error: 'VO_DOCUMENT_MAGIC_BYTE_MISMATCH: File contents failed magic-byte or OOXML security verification.' });
     }
-    const safeName = rawBaseName.slice(0, 120);
+    const stem = rawBaseName.slice(0, rawBaseName.length - ext.length).slice(0, Math.max(1, 120 - ext.length));
+    const safeName = `${stem}${ext}`;
     const storageKey = `vo-documents/${vo.projectId}/${vo.id}/${Date.now()}-${safeName}`;
     await uploadFileToS3(buffer, storageKey, cleanMime);
 

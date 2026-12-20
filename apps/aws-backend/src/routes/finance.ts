@@ -33,7 +33,7 @@ async function syncDeliveryLedgerPayment(
   const boqItemIds = [...new Set(deliveryItems.map((i: any) => i.consolidatedBoqItemId).filter(Boolean))];
   const receiptNo = payable?.delivery?.receiptNumber ?? null;
 
-  const whereClause: any = {
+  const baseWhere: any = {
     projectId: resolvedProjectId,
     costCategory: 'MATERIALS',
     referenceDocumentType: 'DELIVERY_RECEIPT',
@@ -41,16 +41,27 @@ async function syncDeliveryLedgerPayment(
     supplierName: payable?.po?.supplier?.name ?? undefined,
     approvalStatus: 'APPROVED',
   };
-  if (poItemIds.length > 0) {
-    whereClause.poItemId = { in: poItemIds };
-  } else if (boqItemIds.length > 0) {
-    whereClause.consolidatedBoqItemId = { in: boqItemIds };
-  }
 
-  const candidates = await tx.projectCostLedger.findMany({
-    where: whereClause,
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-  });
+  // Match governed rows by poItemId first; fall back to consolidatedBoqItemId (with poItemId IS NULL) for non-governed deliveries
+  let candidates: any[] = [];
+  if (poItemIds.length > 0) {
+    candidates = await tx.projectCostLedger.findMany({
+      where: { ...baseWhere, poItemId: { in: poItemIds } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+  if (candidates.length === 0 && boqItemIds.length > 0) {
+    candidates = await tx.projectCostLedger.findMany({
+      where: { ...baseWhere, consolidatedBoqItemId: { in: boqItemIds }, poItemId: null },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+  if (candidates.length === 0) {
+    candidates = await tx.projectCostLedger.findMany({
+      where: baseWhere,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
   if (candidates.length === 0) return;
 
   // Narrow candidates to exact rows created for this specific Delivery (prevents collisions on duplicate DR numbers)
@@ -63,7 +74,8 @@ async function syncDeliveryLedgerPayment(
       .sort((a: any, b: any) => a.id.localeCompare(b.id));
   }
 
-  const totalLedgerCents = matched.reduce((sum: number, r: any) => sum + Math.round(Number(r.netAmount ?? r.grossAmount ?? 0) * 100), 0);
+  const rowTotalsCents = matched.map((r: any) => Math.max(0, Math.round(Number(r.netAmount ?? r.grossAmount ?? 0) * 100)));
+  const totalLedgerCents = rowTotalsCents.reduce((sum: number, c: number) => sum + c, 0);
   if (totalLedgerCents <= 0) return;
 
   // PDC (ACCRUED) is not yet cleared cash disbursement -> keep paidAmount=0, paymentStatus='UNPAID' until clear-accrued
@@ -71,15 +83,30 @@ async function syncDeliveryLedgerPayment(
     ? 0
     : Math.min(totalLedgerCents, Math.max(0, Math.round(effectivePaidAmount * 100)));
 
-  let allocatedPaidCents = 0;
+  // Exact largest-remainder allocation with per-row ceiling guarantees SUM(paidCents) === targetPaidCents for any line distribution
+  const exactShares = rowTotalsCents.map((rowTotal: number) => (targetPaidCents * rowTotal) / totalLedgerCents);
+  const allocCents = exactShares.map((s: number, idx: number) => Math.min(rowTotalsCents[idx], Math.floor(s)));
+  let residual = targetPaidCents - allocCents.reduce((a: number, b: number) => a + b, 0);
+  const byRemainder = exactShares
+    .map((s: number, idx: number) => ({ idx, rem: s - Math.floor(s) }))
+    .sort((a, b) => b.rem - a.rem || a.idx - b.idx);
+  while (residual > 0) {
+    let progressed = false;
+    for (const entry of byRemainder) {
+      if (residual <= 0) break;
+      if (allocCents[entry.idx] < rowTotalsCents[entry.idx]) {
+        allocCents[entry.idx] += 1;
+        residual -= 1;
+        progressed = true;
+      }
+    }
+    if (!progressed) break;
+  }
+
   for (let i = 0; i < matched.length; i++) {
     const row = matched[i];
-    const rowTotalCents = Math.round(Number(row.netAmount ?? row.grossAmount ?? 0) * 100);
-    const isLast = i === matched.length - 1;
-    const rowPaidCents = isLast
-      ? Math.min(rowTotalCents, Math.max(0, targetPaidCents - allocatedPaidCents))
-      : Math.min(rowTotalCents, Math.round((targetPaidCents * rowTotalCents) / totalLedgerCents));
-    allocatedPaidCents += rowPaidCents;
+    const rowTotalCents = rowTotalsCents[i];
+    const rowPaidCents = allocCents[i];
     const rowUnpaidCents = Math.max(0, rowTotalCents - rowPaidCents);
     const rowStatus = rowPaidCents >= rowTotalCents ? 'PAID' : rowPaidCents > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
 
@@ -316,15 +343,14 @@ router.put('/payment/:payableId/clear-accrued', async (req, res) => {
 
     if (!payable || payable.status !== 'ACCRUED') throw new Error('Only accrued payables can be cleared');
     const resolvedProjectId = payable.po?.mr?.projectId ?? payable.po?.canvassForm?.projectId;
-    if (resolvedProjectId) {
-      await assertBackendProjectAccess(prisma, userId, userRole, resolvedProjectId);
+    if (!resolvedProjectId) {
+      return res.status(400).json({ error: 'Payable PO is missing project lineage' });
     }
+    await assertBackendProjectAccess(prisma, userId, userRole, resolvedProjectId);
 
     await prisma.$transaction(async (tx) => {
       await tx.accountsPayable.update({ where: { id: payableId, status: 'ACCRUED' }, data: { status: 'PAID' } });
-      if (resolvedProjectId) {
-        await syncDeliveryLedgerPayment(tx, payable, resolvedProjectId, 'PAID', payable.paidAmount || payable.amount);
-      }
+      await syncDeliveryLedgerPayment(tx, payable, resolvedProjectId, 'PAID', payable.paidAmount || payable.amount);
     });
     res.json({ success: true });
   } catch (error: any) {
