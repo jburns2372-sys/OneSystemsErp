@@ -1339,11 +1339,18 @@ export async function revokeAuthorizedTargetUserSessions(
   }
 
   const result = await runWithSocRls(actor, async (tx) => {
-    const updated = await tx.user.update({
-      where: { id: cleanTarget },
-      data: { sessionVersion: { increment: 1 } },
-      select: { id: true, sessionVersion: true },
-    });
+    const revokedRows = await tx.$queryRawUnsafe<
+      Array<{ result: { userId: string; previousSessionVersion: number; newSessionVersion: number } }>
+    >(
+      `SELECT public.phase9_soc_revoke_user_sessions($1::text, $2::text) AS result`,
+      cleanTarget,
+      cleanReason
+    );
+    const revoked = revokedRows?.[0]?.result;
+    if (!revoked || typeof revoked.newSessionVersion !== 'number') {
+      throw new Error('SOC_REVOKE_FAILED: Session revocation RPC did not return updated sessionVersion.');
+    }
+    const updated = { id: revoked.userId, sessionVersion: revoked.newSessionVersion };
 
     const secEv = await tx.securityEvent.create({
       data: {
