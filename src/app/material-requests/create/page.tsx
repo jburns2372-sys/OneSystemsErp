@@ -54,6 +54,16 @@ export default async function NewMRFPage({ searchParams }: { searchParams: Promi
     select: { id: true, name: true }
   });
 
+  const governed = Boolean((project as { uboqGovernanceEnabled?: boolean }).uboqGovernanceEnabled);
+  const resourceAccounts = (await prisma.uboqCanonicalResourceAccount.findMany({
+    where: { projectId, activeApprovedPrId: { not: null } },
+    select: {
+      id: true, consolidatedBoqItemId: true, resourceCode: true, resourceDescription: true,
+      resourceUomNormalized: true, activeApprovedPrId: true, remainingProcurementQty: true,
+    },
+    orderBy: { resourceCode: 'asc' },
+  })).map(a => ({ ...a, remainingProcurementQty: Number(a.remainingProcurementQty) }));
+
   return (
     <div style={{ padding: '20px', maxWidth: '1400px', margin: '0 auto' }}>
       <header style={{ marginBottom: '30px', borderBottom: '1px solid var(--glass-border)', paddingBottom: '20px' }}>
@@ -61,7 +71,7 @@ export default async function NewMRFPage({ searchParams }: { searchParams: Promi
         <p style={{ margin: 0, color: 'var(--text-secondary)' }}>Project: <strong>{project.name}</strong></p>
       </header>
 
-      <NewMRFForm projectId={projectId} items={items} users={users} />
+      <NewMRFForm projectId={projectId} items={items} users={users} governed={governed} resourceAccounts={resourceAccounts} />
     </div>
   );
   });

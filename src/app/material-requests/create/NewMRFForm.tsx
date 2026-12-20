@@ -20,13 +20,26 @@ interface ConsolidatedItem {
   voAdditiveQty?: number;
 }
 
+interface ResourceAccountOption {
+  id: string;
+  consolidatedBoqItemId: string;
+  resourceCode: string;
+  resourceDescription: string;
+  resourceUomNormalized: string;
+  activeApprovedPrId: string | null;
+  remainingProcurementQty: number;
+}
+
 interface Props {
   projectId: string;
   items: ConsolidatedItem[];
   users: { id: string; name: string | null }[];
+  governed?: boolean;
+  resourceAccounts?: ResourceAccountOption[];
 }
 
-export default function NewMRFForm({ projectId, items, users }: Props) {
+export default function NewMRFForm({ projectId, items, users, governed = false, resourceAccounts = [] }: Props) {
+  const [resourceChoice, setResourceChoice] = useState<Record<string, string>>({});
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
@@ -91,13 +104,33 @@ export default function NewMRFForm({ projectId, items, users }: Props) {
   function handleSubmit() {
     setError('');
     
+    // UBOQ-governed projects: every MRF line must bind to an approved canonical resource account (PRR).
+    const governedErrors: string[] = [];
     const validItemsToSubmit = items
       .filter(item => selectedItems.has(item.id))
-      .map(item => ({
-        consolidatedBoqItemId: item.id,
-        quantity: typeof quantities[item.id] === 'number' ? quantities[item.id] as number : 0,
-      }))
+      .map(item => {
+        const qty = typeof quantities[item.id] === 'number' ? quantities[item.id] as number : 0;
+        const base: {
+          consolidatedBoqItemId: string; quantity: number;
+          canonicalResourceId?: string; uboqResourceRequirementId?: string; resourceUnit?: string;
+        } = { consolidatedBoqItemId: item.id, quantity: qty };
+        const accts = resourceAccounts.filter(a => a.consolidatedBoqItemId === item.id && a.activeApprovedPrId);
+        if (accts.length > 0) {
+          const acct = accts.find(a => a.id === resourceChoice[item.id]) ?? accts[0];
+          base.canonicalResourceId = acct.id;
+          base.uboqResourceRequirementId = acct.activeApprovedPrId as string;
+          base.resourceUnit = acct.resourceUomNormalized;
+        } else if (governed && qty > 0) {
+          governedErrors.push(item.itemCode);
+        }
+        return base;
+      })
       .filter(req => req.quantity > 0);
+
+    if (governedErrors.length > 0) {
+      setError(`Governed project: no approved resource takeoff (active approved PRR) exists for ${governedErrors.join(', ')}. Approve a Procurement Resource Requirement before requesting materials.`);
+      return;
+    }
 
     if (validItemsToSubmit.length === 0) {
       setError('Please add at least one item and specify a quantity greater than 0.');
@@ -368,7 +401,26 @@ export default function NewMRFForm({ projectId, items, users }: Props) {
                           <span style={{ marginLeft: '6px', fontSize: '0.65rem', background: 'rgba(0,200,83,0.2)', color: '#00c853', padding: '2px 6px', borderRadius: '8px', fontWeight: 'bold' }}>VO</span>
                         )}
                       </td>
-                      <td style={{ padding: '12px', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{item.description}</td>
+                      <td style={{ padding: '12px', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                        {item.description}
+                        {resourceAccounts.filter(a => a.consolidatedBoqItemId === item.id && a.activeApprovedPrId).length > 0 && (
+                          <select
+                            aria-label={`Resource for ${item.itemCode}`}
+                            value={resourceChoice[item.id] ?? resourceAccounts.find(a => a.consolidatedBoqItemId === item.id && a.activeApprovedPrId)?.id ?? ''}
+                            onChange={e => setResourceChoice(prev => ({ ...prev, [item.id]: e.target.value }))}
+                            style={{ display: 'block', marginTop: '6px', width: '100%', padding: '4px 6px', borderRadius: '6px', background: 'var(--bg-dark)', color: 'var(--text-primary)', border: '1px solid var(--glass-border)', fontSize: '0.8rem' }}
+                          >
+                            {resourceAccounts.filter(a => a.consolidatedBoqItemId === item.id && a.activeApprovedPrId).map(a => (
+                              <option key={a.id} value={a.id}>
+                                {a.resourceCode} — {a.resourceDescription} ({a.remainingProcurementQty.toLocaleString(undefined, { maximumFractionDigits: 4 })} {a.resourceUomNormalized} remaining)
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {governed && resourceAccounts.filter(a => a.consolidatedBoqItemId === item.id && a.activeApprovedPrId).length === 0 && (
+                          <div style={{ marginTop: '6px', color: '#ef4444', fontSize: '0.75rem' }}>No approved resource takeoff for this governed item.</div>
+                        )}
+                      </td>
                       <td style={{ padding: '12px', textAlign: 'center', color: 'var(--text-secondary)' }}>{item.unit || '-'}</td>
                       <td style={{ padding: '12px', textAlign: 'right', color: 'var(--text-primary)', fontWeight: 'bold' }}>
                         {balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
