@@ -192,7 +192,7 @@ router.get('/deployment/options', async (req, res) => {
       }),
       prisma.project.findMany({
         where: {
-          status: 'ACTIVE',
+          status: { notIn: ['CANCELLED', 'ARCHIVED'] },
           ...(actor.isGlobalScope ? {} : { id: { in: [...actor.authorizedProjectIds] } }),
         },
         select: { id: true, name: true },
@@ -383,7 +383,7 @@ router.get('/utilization/options', async (req, res) => {
       }),
       prisma.project.findMany({
         where: {
-          status: 'ACTIVE',
+          status: { notIn: ['CANCELLED', 'ARCHIVED'] },
           ...(actor.isGlobalScope ? {} : { id: { in: [...actor.authorizedProjectIds] } }),
         },
         select: { id: true, name: true },

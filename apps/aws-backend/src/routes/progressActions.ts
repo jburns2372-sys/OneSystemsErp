@@ -125,7 +125,7 @@ router.post('/approveAccomplishment', asyncHandler(async (req, res) => {
   await assertBackendProjectAccess(prisma, userId, userRole, projectId);
 
   const updated = await prisma.subcontractAccomplishment.updateMany({
-    where: { id, status: { in: ['FOR_REVIEW', 'PENDING', 'SUBMITTED'] } },
+    where: { id, status: { in: ['FOR_REVIEW', 'DRAFT'] } },
     data: { status: 'APPROVED' },
   });
   if (updated.count !== 1) {
@@ -208,12 +208,6 @@ router.post('/approvePaymentRequest', asyncHandler(async (req, res) => {
     });
     if (updated.count !== 1) {
       throw Object.assign(new Error(`INVALID_TRANSITION: Cannot approve payment request from status ${billing.status}`), { statusCode: 409 });
-    }
-    if (billing.packageId) {
-      await tx.subcontractPackage.update({
-        where: { id: billing.packageId },
-        data: { status: 'BILLED' },
-      });
     }
     return await tx.subcontractBilling.findUnique({ where: { id } });
   });
