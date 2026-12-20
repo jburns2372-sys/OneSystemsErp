@@ -250,7 +250,7 @@ export function isPgPermissionDenied(err: unknown): boolean {
 
 export function sanitizeSocError(err: unknown, fallbackLabel: string): string {
   if (isPgPermissionDenied(err)) {
-    return `${fallbackLabel} awaits authorized DBA execution of Step 5 migration (20261214050000_phase9_soc_level4_scoped_rls_and_rpcs).`;
+    return `${fallbackLabel} was denied by database security custody policy (42501).`;
   }
   const msg = err instanceof Error ? err.message : '';
   if (
@@ -1378,7 +1378,7 @@ export async function revokeAuthorizedTargetUserSessions(
         moduleName: 'SECURITY_OPERATIONS_CENTER',
         transactionId: cleanTarget,
         actionType: 'SOC_SESSION_REVOCATION',
-        oldValue: String(target.sessionVersion ?? 0),
+        oldValue: String(revoked.previousSessionVersion),
         newValue: String(updated.sessionVersion),
         remarks: cleanReason,
       },

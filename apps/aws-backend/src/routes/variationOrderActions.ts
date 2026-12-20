@@ -1244,12 +1244,68 @@ router.post('/updateVariationOrderDetails', async (req, res) => {
   }
 });
 
-const ALLOWED_VO_DOC_MIME = new Set([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-]);
+const VO_DOC_EXT_BY_MIME: Record<string, ReadonlySet<string>> = {
+  'application/pdf': new Set(['.pdf']),
+  'image/png': new Set(['.png']),
+  'image/jpeg': new Set(['.jpg', '.jpeg']),
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': new Set(['.xlsx']),
+};
+const DANGEROUS_ZIP_ENTRY_RE = /(^|\/)\.\.(\/|$)|^\/|vbaProject\.bin|\.(exe|dll|sh|bat|cmd|ps1|jar|apk|zip|xlsm|js|vbs|html|htm|svg)$/i;
+
+function inspectSafeOoxmlXlsxZip(buf: Buffer): { ok: boolean; reason?: string } {
+  if (buf.length < 22 || buf[0] !== 0x50 || buf[1] !== 0x4b || buf[2] !== 0x03 || buf[3] !== 0x04) {
+    return { ok: false, reason: 'INVALID_ZIP_HEADER' };
+  }
+  // Locate End-of-Central-Directory (EOCD) signature 0x06054b50 from tail
+  let eocdOffset = -1;
+  const searchStart = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= searchStart; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return { ok: false, reason: 'MISSING_ZIP_EOCD' };
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  const cdSize = buf.readUInt32LE(eocdOffset + 12);
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  if (totalEntries === 0 || totalEntries > 500 || cdOffset + cdSize > buf.length) {
+    return { ok: false, reason: 'UNSAFE_ZIP_DIRECTORY' };
+  }
+  let pos = cdOffset;
+  let totalUncompressed = 0;
+  let hasContentTypes = false;
+  let hasXlDir = false;
+  for (let i = 0; i < totalEntries; i++) {
+    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) {
+      return { ok: false, reason: 'CORRUPT_ZIP_CENTRAL_DIR' };
+    }
+    const compSize = buf.readUInt32LE(pos + 20);
+    const uncompSize = buf.readUInt32LE(pos + 24);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    if (pos + 46 + nameLen > buf.length) return { ok: false, reason: 'TRUNCATED_ZIP_ENTRY' };
+    const entryName = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
+    if (DANGEROUS_ZIP_ENTRY_RE.test(entryName)) {
+      return { ok: false, reason: 'DISALLOWED_ZIP_ENTRY' };
+    }
+    if (compSize > 0 && uncompSize / compSize > 100) {
+      return { ok: false, reason: 'ZIP_BOMB_RATIO_EXCEEDED' };
+    }
+    totalUncompressed += uncompSize;
+    if (totalUncompressed > 25 * 1024 * 1024) {
+      return { ok: false, reason: 'ZIP_UNCOMPRESSED_LIMIT_EXCEEDED' };
+    }
+    if (entryName === '[Content_Types].xml') hasContentTypes = true;
+    if (entryName.startsWith('xl/')) hasXlDir = true;
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  if (!hasContentTypes || !hasXlDir) {
+    return { ok: false, reason: 'NOT_A_VALID_OOXML_WORKBOOK' };
+  }
+  return { ok: true };
+}
 
 function hasValidVoDocMagicBytes(buf: Buffer, mimeType: string): boolean {
   if (buf.length < 4) return false;
@@ -1257,7 +1313,7 @@ function hasValidVoDocMagicBytes(buf: Buffer, mimeType: string): boolean {
   if (mimeType === 'image/png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
   if (mimeType === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
   if (mimeType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
-    return buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+    return inspectSafeOoxmlXlsxZip(buf).ok;
   }
   return false;
 }
@@ -1273,23 +1329,35 @@ router.post('/uploadVariationOrderDocument', async (req, res) => {
     if (projectId && projectId !== vo.projectId) {
       return res.status(403).json({ success: false, error: 'VO_DOCUMENT_PROJECT_MISMATCH' });
     }
+    if (['REJECTED', 'CANCELLED'].includes(String(vo.currentStatus || '').toUpperCase())) {
+      return res.status(409).json({ success: false, error: 'VO_DOCUMENT_STATUS_BLOCKED: Cannot attach documents to rejected or cancelled variation orders.' });
+    }
     const cleanMime = String(mimeType || '').trim().toLowerCase();
-    if (!ALLOWED_VO_DOC_MIME.has(cleanMime)) {
+    const allowedExts = VO_DOC_EXT_BY_MIME[cleanMime];
+    if (!allowedExts) {
       return res.status(400).json({ success: false, error: 'VO_DOCUMENT_UNSUPPORTED_TYPE: Only PDF, PNG, JPEG, or XLSX supporting documents are permitted.' });
+    }
+    const rawBaseName = path.basename(String(fileName || '')).replace(/\.\.+/g, '.').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const ext = path.extname(rawBaseName).toLowerCase();
+    if (!rawBaseName || !allowedExts.has(ext)) {
+      return res.status(400).json({ success: false, error: 'VO_DOCUMENT_EXTENSION_MISMATCH: File extension must match declared MIME type.' });
     }
     if (typeof contentBase64 !== 'string' || !contentBase64.trim()) {
       return res.status(400).json({ success: false, error: 'VO_DOCUMENT_CONTENT_REQUIRED' });
     }
     const rawBase64 = contentBase64.includes(',') ? contentBase64.split(',').pop()! : contentBase64;
+    // Reject oversized payloads BEFORE decoding into a Buffer
+    if (rawBase64.length > Math.ceil((5 * 1024 * 1024 * 4) / 3) + 256) {
+      return res.status(413).json({ success: false, error: 'VO_DOCUMENT_INVALID_SIZE: File exceeds 5 MB maximum limit.' });
+    }
     const buffer = Buffer.from(rawBase64, 'base64');
     if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
       return res.status(400).json({ success: false, error: 'VO_DOCUMENT_INVALID_SIZE: File must be between 1 byte and 5 MB.' });
     }
     if (!hasValidVoDocMagicBytes(buffer, cleanMime)) {
-      return res.status(422).json({ success: false, error: 'VO_DOCUMENT_MAGIC_BYTE_MISMATCH: File contents do not match declared MIME type.' });
+      return res.status(422).json({ success: false, error: 'VO_DOCUMENT_MAGIC_BYTE_MISMATCH: File contents failed magic-byte or OOXML security verification.' });
     }
-    const rawBaseName = path.basename(String(fileName || 'supporting-document.pdf')).replace(/[^a-zA-Z0-9._-]/g, '_');
-    const safeName = rawBaseName.slice(0, 120) || 'supporting-document.pdf';
+    const safeName = rawBaseName.slice(0, 120);
     const storageKey = `vo-documents/${vo.projectId}/${vo.id}/${Date.now()}-${safeName}`;
     await uploadFileToS3(buffer, storageKey, cleanMime);
 

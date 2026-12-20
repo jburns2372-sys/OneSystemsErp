@@ -41,31 +41,27 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
     });
     const targetExecutionCost = project.procurementBenchmarkItems.length ? project.procurementBenchmarkItems.reduce((sum,b)=>sum+Number(b.totalCost),0) : benchmarkItems.reduce((acc, item) => acc + Number(item.revisedTotalCost || item.totalCost || 0), 0);
 
-    // 3. Actual Cost from ProjectCostLedger (approved entries) + approved direct expenses NOT already mirrored in ProjectCostLedger
+    // 3. Actual Cost from ProjectCostLedger (approved entries) + approved direct/petty-cash expenses NOT mirrored in ProjectCostLedger
     const costLedger = await prisma.projectCostLedger.findMany({
       where: { projectId, approvalStatus: 'APPROVED' },
     });
     const ledgerCategories = new Set(costLedger.map((entry) => String(entry.costCategory || '').toUpperCase()));
     const approvedExpenses = await prisma.expense.findMany({
       where: { projectId, status: 'APPROVED' },
-      select: { netAmount: true, amount: true, category: true },
+      select: { netAmount: true, amount: true, category: true, description: true },
     });
-    const isMirroredByLedger = (expCategory: string): boolean => {
-      const cat = String(expCategory || '').toUpperCase();
-      if (cat === 'MATERIALS' && ledgerCategories.has('MATERIALS')) return true;
-      if ((cat === 'SUBCONTRACT_PAYMENT' || cat === 'SUBCONTRACT') && ledgerCategories.has('SUBCONTRACT')) return true;
-      if ((cat === 'LABOR_PAYROLL' || cat === 'PAYROLL') && ledgerCategories.has('LABOR_PAYROLL')) return true;
-      if (
-        (cat === 'EQUIPMENT' || cat === 'EQUIPMENT_MAINTENANCE') &&
-        (ledgerCategories.has('EQUIPMENT') || ledgerCategories.has('EQUIPMENT_MAINTENANCE'))
-      ) {
+    const isMirroredSettlementExpense = (exp: { category?: string | null; description?: string | null }): boolean => {
+      const cat = String(exp.category || '').toUpperCase();
+      const desc = String(exp.description || '');
+      if ((cat === 'SUBCONTRACT_PAYMENT' || cat === 'JOB_ORDER_PAYMENT') && ledgerCategories.has('SUBCONTRACT')) return true;
+      if (cat === 'MATERIALS' && ledgerCategories.has('MATERIALS') && desc.startsWith('Payment to ') && desc.includes(' for PO: ')) {
         return true;
       }
       return false;
     };
     const ledgerActualCost = costLedger.reduce((acc, entry) => acc + Number(entry.netAmount || 0), 0);
     const directExpenseCost = approvedExpenses
-      .filter((e) => !isMirroredByLedger(e.category))
+      .filter((e) => !isMirroredSettlementExpense(e))
       .reduce((acc, e) => acc + Number(e.netAmount || e.amount || 0), 0);
     const actualCostIncurred = ledgerActualCost + directExpenseCost;
 

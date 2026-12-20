@@ -19,6 +19,81 @@ function getPbacContext(req: any) {
   };
 }
 
+// Proportionally synchronize Delivery ProjectCostLedger rows so SUM(paidAmount) === effectivePaid
+// and SUM(unpaidBalance) === Math.max(0, totalLedger - effectivePaid) across single- and multi-line DRs.
+async function syncDeliveryLedgerPayment(
+  tx: any,
+  payable: any,
+  resolvedProjectId: string,
+  effectiveStatus: 'PAID' | 'PARTIALLY_PAID' | 'ACCRUED',
+  effectivePaidAmount: number
+) {
+  const deliveryItems = Array.isArray(payable?.delivery?.items) ? payable.delivery.items : [];
+  const poItemIds = [...new Set(deliveryItems.map((i: any) => i.poItemId).filter(Boolean))];
+  const boqItemIds = [...new Set(deliveryItems.map((i: any) => i.consolidatedBoqItemId).filter(Boolean))];
+  const receiptNo = payable?.delivery?.receiptNumber ?? null;
+
+  const whereClause: any = {
+    projectId: resolvedProjectId,
+    costCategory: 'MATERIALS',
+    referenceDocumentType: 'DELIVERY_RECEIPT',
+    referenceDocumentNo: receiptNo,
+    supplierName: payable?.po?.supplier?.name ?? undefined,
+    approvalStatus: 'APPROVED',
+  };
+  if (poItemIds.length > 0) {
+    whereClause.poItemId = { in: poItemIds };
+  } else if (boqItemIds.length > 0) {
+    whereClause.consolidatedBoqItemId = { in: boqItemIds };
+  }
+
+  const candidates = await tx.projectCostLedger.findMany({
+    where: whereClause,
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  if (candidates.length === 0) return;
+
+  // Narrow candidates to exact rows created for this specific Delivery (prevents collisions on duplicate DR numbers)
+  const delivTs = new Date(payable.delivery.updatedAt || payable.delivery.createdAt).getTime();
+  let matched = candidates;
+  if (candidates.length > deliveryItems.length && deliveryItems.length > 0) {
+    matched = [...candidates]
+      .sort((a: any, b: any) => Math.abs(new Date(a.createdAt).getTime() - delivTs) - Math.abs(new Date(b.createdAt).getTime() - delivTs))
+      .slice(0, deliveryItems.length)
+      .sort((a: any, b: any) => a.id.localeCompare(b.id));
+  }
+
+  const totalLedgerCents = matched.reduce((sum: number, r: any) => sum + Math.round(Number(r.netAmount ?? r.grossAmount ?? 0) * 100), 0);
+  if (totalLedgerCents <= 0) return;
+
+  // PDC (ACCRUED) is not yet cleared cash disbursement -> keep paidAmount=0, paymentStatus='UNPAID' until clear-accrued
+  const targetPaidCents = effectiveStatus === 'ACCRUED'
+    ? 0
+    : Math.min(totalLedgerCents, Math.max(0, Math.round(effectivePaidAmount * 100)));
+
+  let allocatedPaidCents = 0;
+  for (let i = 0; i < matched.length; i++) {
+    const row = matched[i];
+    const rowTotalCents = Math.round(Number(row.netAmount ?? row.grossAmount ?? 0) * 100);
+    const isLast = i === matched.length - 1;
+    const rowPaidCents = isLast
+      ? Math.min(rowTotalCents, Math.max(0, targetPaidCents - allocatedPaidCents))
+      : Math.min(rowTotalCents, Math.round((targetPaidCents * rowTotalCents) / totalLedgerCents));
+    allocatedPaidCents += rowPaidCents;
+    const rowUnpaidCents = Math.max(0, rowTotalCents - rowPaidCents);
+    const rowStatus = rowPaidCents >= rowTotalCents ? 'PAID' : rowPaidCents > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
+
+    await tx.projectCostLedger.update({
+      where: { id: row.id },
+      data: {
+        paidAmount: Number((rowPaidCents / 100).toFixed(2)),
+        unpaidBalance: Number((rowUnpaidCents / 100).toFixed(2)),
+        paymentStatus: rowStatus,
+      },
+    });
+  }
+}
+
 // Safeguard I-02 & RLB-LEG-02: Settles AccountsPayable for approved AND historic COMPLETED POs (and SUPERSEDED PRRs),
 // using original PurchaseOrderItem (poItemId, resourceUnit, unitCost) instead of ConsolidatedBOQItem work-item unit/rate!
 router.post('/payment/issue', async (req, res) => {
@@ -133,22 +208,8 @@ router.post('/payment/issue', async (req, res) => {
         }
       });
 
-      // Keep the linked Delivery ProjectCostLedger entry payment status synchronized with AccountsPayable
-      const drRefNo = payable.delivery.receiptNumber || payable.delivery.id;
-      const pclPaymentStatus = newStatus === 'PAID' ? 'PAID' : newStatus === 'PARTIALLY_PAID' ? 'PARTIALLY_PAID' : 'UNPAID';
-      const pclUnpaidBalance = Math.max(0, Number((payable.amount - newPaidAmount).toFixed(2)));
-      await tx.projectCostLedger.updateMany({
-        where: {
-          projectId: resolvedProjectId,
-          referenceDocumentType: 'DELIVERY_RECEIPT',
-          referenceDocumentNo: drRefNo,
-        },
-        data: {
-          paidAmount: newPaidAmount,
-          unpaidBalance: pclUnpaidBalance,
-          paymentStatus: pclPaymentStatus,
-        },
-      });
+      // Proportionally synchronize matched Delivery ProjectCostLedger rows (multi-line & PDC safe)
+      await syncDeliveryLedgerPayment(tx, payable, resolvedProjectId, newStatus as any, newPaidAmount);
 
       if (newStatus === 'PAID' || newStatus === 'ACCRUED') {
         await tx.expense.create({
@@ -241,17 +302,35 @@ router.post('/payment/issue', async (req, res) => {
 
 router.put('/payment/:payableId/clear-accrued', async (req, res) => {
   try {
-    const { userId, simulatedRole } = getPbacContext(req);
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
     await requirePermission(userId!, 'PAYMENT_ISSUANCE', 'canEdit', simulatedRole);
     
     const { payableId } = req.params;
-    const payable = await prisma.accountsPayable.findUnique({ where: { id: payableId } });
+    const payable = await prisma.accountsPayable.findUnique({
+      where: { id: payableId },
+      include: {
+        po: { include: { supplier: true, mr: true, canvassForm: true } },
+        delivery: { include: { items: true } },
+      },
+    });
 
     if (!payable || payable.status !== 'ACCRUED') throw new Error('Only accrued payables can be cleared');
+    const resolvedProjectId = payable.po?.mr?.projectId ?? payable.po?.canvassForm?.projectId;
+    if (resolvedProjectId) {
+      await assertBackendProjectAccess(prisma, userId, userRole, resolvedProjectId);
+    }
 
-    await prisma.accountsPayable.update({ where: { id: payableId,status:'ACCRUED' }, data: { status: 'PAID' } });
+    await prisma.$transaction(async (tx) => {
+      await tx.accountsPayable.update({ where: { id: payableId, status: 'ACCRUED' }, data: { status: 'PAID' } });
+      if (resolvedProjectId) {
+        await syncDeliveryLedgerPayment(tx, payable, resolvedProjectId, 'PAID', payable.paidAmount || payable.amount);
+      }
+    });
     res.json({ success: true });
-  } catch (error: any) { res.status(500).json({ error: error.message }); }
+  } catch (error: any) {
+    const status = error.message?.includes('UBOQ_PBAC') ? 403 : 500;
+    res.status(status).json({ error: error.message });
+  }
 });
 
 router.post('/expense/log', async (req, res) => {

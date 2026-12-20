@@ -41,6 +41,23 @@ export default function VariationOrderDetailPage() {
   const handleSupportingDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !vo) return;
+    if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+      toast.error('Supporting document must be between 1 byte and 5 MB.');
+      e.target.value = '';
+      return;
+    }
+    const ext = file.name.toLowerCase().split('.').pop() || '';
+    const inferredMime =
+      file.type ||
+      (ext === 'pdf'
+        ? 'application/pdf'
+        : ext === 'png'
+        ? 'image/png'
+        : ext === 'jpg' || ext === 'jpeg'
+        ? 'image/jpeg'
+        : ext === 'xlsx'
+        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        : '');
     setDocUploading(true);
     try {
       const buffer = await file.arrayBuffer();
@@ -52,7 +69,7 @@ export default function VariationOrderDetailPage() {
         voId,
         projectId: vo.projectId,
         fileName: file.name,
-        mimeType: file.type || 'application/pdf',
+        mimeType: inferredMime,
         contentBase64,
         documentCategory: 'SIGNED_VO_INSTRUCTION',
       });
