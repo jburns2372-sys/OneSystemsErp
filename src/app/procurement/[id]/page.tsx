@@ -1,9 +1,8 @@
-import { verifySession } from '@/lib/dal/auth';
+import { verifyOperationalSession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
-import styles from '../../projects/page.module.css';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import Link from 'next/link';
 import POWorkflowButtons from './POWorkflowButtons';
-import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
@@ -11,36 +10,42 @@ export const dynamic = 'force-dynamic';
 export default async function PurchaseOrderDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const po = await prisma.purchaseOrder.findUnique({
-    where: { id },
-    include: {
-      supplier: true,
-      mr: { include: { project: true } },
-      preparer: true,
-      approver: true,
-      items: {
-        include: {
-          consolidatedBoqItem: true
-        }
-      }
-    }
-  });
-
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const sessionId = __session?.id || '';
-  let currentUser = null;
-  let permissions: Record<string, any> = {};
-
-  if (sessionId) {
-    currentUser = await prisma.user.findUnique({ where: { id: sessionId }, select: { id: true, name: true, role: true } });
-    if (currentUser) {
-      permissions = await getUserPermissions(currentUser.id);
-    }
+  const actor = await verifyOperationalSession();
+  if (!actor) return <div style={{ padding: '20px' }}><Link href="/login">Sign in</Link></div>;
+  const { userId, role, sessionVersion } = actor;
+  const permissions = await getUserPermissions(userId);
+  if (!permissions.IS_ADMIN && !permissions.PURCHASE_ORDER?.canView) {
+    return <div role="alert" style={{ padding: '20px', color: 'red' }}>Purchase order access restricted.</div>;
   }
 
+  const currentUser = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, role: true } });
+
+  const load = async () => {
+    const [owner] = await prisma.$queryRaw<Array<{ proj: string | null }>>`SELECT public.uboq_resolve_po_id_project(${id}::text) AS proj`;
+    const projectId = owner?.proj;
+    if (!projectId) return null;
+    return withUboqRlsContext({ userId, sessionVersion, projectId }, async () => {
+      await assertProjectGraphOwnership(prisma, { userId, userRole: role, projectId, poId: id });
+      return prisma.purchaseOrder.findFirst({
+        where: { id, mr: { projectId }, OR: [{ canvassFormId: null }, { canvassForm: { projectId } }] },
+        include: {
+          supplier: true,
+          mr: { include: { project: true } },
+          preparer: true,
+          approver: true,
+          items: {
+            include: {
+              consolidatedBoqItem: true
+            }
+          }
+        }
+      });
+    });
+  };
+  const po = await load().catch(() => null);
+
   if (!po) {
-    return <div style={{ padding: '20px', color: 'red' }}>Purchase Order not found.</div>;
+    return <div role="alert" style={{ padding: '20px', color: 'red' }}>Purchase Order not found or access denied.</div>;
   }
 
   return (
