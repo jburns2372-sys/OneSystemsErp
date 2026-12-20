@@ -146,10 +146,31 @@ router.post('/getSubcontractPackageById', async (req: Request, res: Response) =>
 
 // --- MUTATIONS ---
 
+function sanitizeSubcontractorInput(raw: any) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const allowedKeys = [
+    'name', 'businessName', 'businessType', 'address', 'contactPerson',
+    'contactNumber', 'email', 'tin', 'birReg', 'dtiSecReg', 'mayorPermit',
+    'pcabLicense', 'bankName', 'bankAccountName', 'bankAccountNumber',
+    'contractType', 'accreditation', 'requiredDocs', 'docExpiries',
+    'safetyRecords', 'evaluationRating', 'remarks',
+  ];
+  const out: any = {};
+  for (const k of allowedKeys) {
+    if (src[k] !== undefined) out[k] = src[k];
+  }
+  const extraSpec: any = src.specialization && typeof src.specialization === 'object' ? { ...src.specialization } : {};
+  if (src.tradeCategory !== undefined) extraSpec.tradeCategory = src.tradeCategory;
+  if (src.vatStatus !== undefined) extraSpec.vatStatus = src.vatStatus;
+  if (src.gcashNumber !== undefined) extraSpec.gcashNumber = src.gcashNumber;
+  if (Object.keys(extraSpec).length > 0) out.specialization = extraSpec;
+  return out;
+}
+
 router.post('/createSubcontractor', async (req: Request, res: Response) => {
   try {
     const { data } = req.body;
-    const result = await prisma.subcontractor.create({ data });
+    const result = await prisma.subcontractor.create({ data: sanitizeSubcontractorInput(data) });
     res.json({ success: true, data: result });
   } catch (error: any) {
     handleError(res, error, 'Prisma Error in createSubcontractor:');
@@ -160,7 +181,7 @@ router.post('/updateSubcontractor', async (req: Request, res: Response) => {
   try {
     const { id, data } = req.body;
     if (!id) return res.status(400).json({ success: false, error: 'Subcontractor ID is required' });
-    const result = await prisma.subcontractor.update({ where: { id }, data });
+    const result = await prisma.subcontractor.update({ where: { id }, data: sanitizeSubcontractorInput(data) });
     res.json({ success: true, data: result });
   } catch (error: any) {
     handleError(res, error, 'Prisma Error in updateSubcontractor:');

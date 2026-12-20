@@ -3,22 +3,28 @@ import Link from 'next/link';
 import BatchDetailClient from './BatchDetailClient';
 import AIAuditClient from './AIAuditClient';
 import ReconciliationUploader from './ReconciliationUploader';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
 export default async function BatchDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const batch = await prisma.paymentBatch.findUnique({
-    where: { id },
-    include: {
-      payrollPeriod: true,
-      payrollBankAccount: true,
-      rows: {
-        include: { worker: true }
-      }
-    }
-  });
+  const scope = await getActiveProjectScope();
+  const batch = scope
+    ? await scope.run(() =>
+        prisma.paymentBatch.findUnique({
+          where: { id },
+          include: {
+            payrollPeriod: true,
+            payrollBankAccount: true,
+            rows: {
+              include: { worker: true }
+            }
+          }
+        })
+      )
+    : null;
 
   if (!batch) {
     return <div style={{ padding: '20px', color: '#fff' }}>Batch not found.</div>;

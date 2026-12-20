@@ -49,7 +49,8 @@ export default async function MaterialIssuancePage() {
           returns: true,
           items: {
             include: {
-              consolidatedBoqItem: true
+              consolidatedBoqItem: true,
+              canonicalResource: { select: { availablePhysicalStockQty: true, resourceUomNormalized: true } },
             }
           }
         },
@@ -94,7 +95,8 @@ export default async function MaterialIssuancePage() {
           issuance: true,
           items: {
             include: {
-              consolidatedBoqItem: true
+              consolidatedBoqItem: true,
+              canonicalResource: { select: { availablePhysicalStockQty: true, resourceUomNormalized: true } },
             }
           }
         },

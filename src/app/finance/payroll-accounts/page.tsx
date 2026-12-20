@@ -1,16 +1,24 @@
 import { prisma } from '@/lib/prisma';
 import PayrollAccountsClient from './PayrollAccountsClient';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
+
+export const dynamic = 'force-dynamic';
 
 export default async function PayrollAccountsPage() {
-  const accounts = await prisma.payrollBankAccount.findMany({
-    orderBy: { dateCreated: 'desc' },
-    include: {
-      ledgers: {
-        orderBy: { transactionDate: 'desc' },
-        take: 5
-      }
-    }
-  });
+  const scope = await getActiveProjectScope();
+  const accounts = scope
+    ? await scope.run(() =>
+        prisma.payrollBankAccount.findMany({
+          orderBy: { dateCreated: 'desc' },
+          include: {
+            ledgers: {
+              orderBy: { transactionDate: 'desc' },
+              take: 5
+            }
+          }
+        })
+      )
+    : [];
 
   return (
     <div style={{ padding: '20px', maxWidth: '1200px', margin: '0 auto' }}>

@@ -6,6 +6,7 @@ import PaymentProfileControls from './PaymentProfileControls';
 import EditWorkerButton from './EditWorkerButton';
 import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,18 +17,23 @@ export default async function WorkerProfilePage({ params }: { params: Promise<{ 
   const permissions = await getUserPermissions(userId);
 
   const { id } = await params;
-  const worker = await prisma.worker.findUnique({
-    where: { id },
-    include: {
-      payrolls: {
-        orderBy: { createdAt: 'desc' },
-        take: 5
-      },
-      aiValidationResults: {
-        orderBy: { createdAt: 'desc' }
-      }
-    }
-  });
+  const scope = await getActiveProjectScope();
+  const worker = scope
+    ? await scope.run(() =>
+        prisma.worker.findUnique({
+          where: { id },
+          include: {
+            payrolls: {
+              orderBy: { createdAt: 'desc' },
+              take: 5
+            },
+            aiValidationResults: {
+              orderBy: { createdAt: 'desc' }
+            }
+          }
+        })
+      )
+    : null;
 
   if (!worker) {
     return <div style={{ padding: '20px', color: '#fff' }}>Worker not found.</div>;

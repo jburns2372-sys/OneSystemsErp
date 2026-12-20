@@ -146,6 +146,13 @@ router.post('/processMaterialReturn', async (req, res) => {
               remarks: `Restored ${item.returnedQty} ${acct.resourceUomNormalized} GOOD return (${materialReturn.mrsNumber})`,
             });
             lockedAccounts.set(acct.id, nextAcct);
+
+            if (item.consolidatedBoqItemId) {
+              await tx.consolidatedBOQItem.update({
+                where: { id: item.consolidatedBoqItemId },
+                data: { consumedQty: { decrement: Number(item.returnedQty) } },
+              });
+            }
           } else {
             // DAMAGED / SCRAP return: quarantined into damagedReturnedQty; NEVER inflates availablePhysicalStockQty!
             const nextAcct = await postBackendResourceLedgerDelta(tx, txId, acct, {

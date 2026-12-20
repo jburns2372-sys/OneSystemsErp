@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,14 +22,19 @@ export default async function PaymentBatchesPage() {
     }
   }
 
-  const batches = await prisma.paymentBatch.findMany({
-    include: {
-      payrollPeriod: true,
-      payrollBankAccount: true,
-      _count: { select: { rows: true } }
-    },
-    orderBy: { createdAt: 'desc' }
-  });
+  const scope = await getActiveProjectScope();
+  const batches = scope
+    ? await scope.run(() =>
+        prisma.paymentBatch.findMany({
+          include: {
+            payrollPeriod: true,
+            payrollBankAccount: true,
+            _count: { select: { rows: true } }
+          },
+          orderBy: { createdAt: 'desc' }
+        })
+      )
+    : [];
 
   return (
     <div style={{ padding: '20px', maxWidth: '1400px', margin: '0 auto', color: '#fff' }}>

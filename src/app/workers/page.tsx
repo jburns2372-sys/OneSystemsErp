@@ -4,17 +4,23 @@ import WorkerDeleteButton from './WorkerDeleteButton';
 import ExportWorkersButton from './ExportWorkersButton';
 import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
+import { verifySession } from '@/lib/dal/auth';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
 export default async function WorkersDirectoryPage() {
-  // Mock current user, replace with real session logic
-  const currentUser = await prisma.user.findFirst() || { id: 'mock-id' };
-  const permissions = await getUserPermissions(currentUser.id);
+  const session = await verifySession();
+  const permissions = session?.id ? await getUserPermissions(session.id) : {};
 
-  const workers = await prisma.worker.findMany({
-    orderBy: { createdAt: 'desc' }
-  });
+  const scope = await getActiveProjectScope();
+  const workers = scope
+    ? await scope.run(() =>
+        prisma.worker.findMany({
+          orderBy: { createdAt: 'desc' }
+        })
+      )
+    : [];
 
   return (
     <div style={{ padding: '20px', maxWidth: '1200px', margin: '0 auto', color: '#fff' }}>

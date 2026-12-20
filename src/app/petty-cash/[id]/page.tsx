@@ -3,21 +3,27 @@ import { prisma } from '@/lib/prisma';
 import { notFound } from 'next/navigation';
 import PCLedgerClient from './PCLedgerClient';
 import Link from 'next/link';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PettyCashLedgerPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const account = await prisma.pettyCashAccount.findUnique({
-    where: { id },
-    include: {
-      project: true,
-      custodian: true,
-      expenses: { orderBy: { date: 'desc' } },
-      replenishments: { orderBy: { createdAt: 'desc' } }
-    }
-  });
+  const scope = await getActiveProjectScope();
+  const account = scope
+    ? await scope.run(() =>
+        prisma.pettyCashAccount.findUnique({
+          where: { id },
+          include: {
+            project: true,
+            custodian: true,
+            expenses: { orderBy: { date: 'desc' } },
+            replenishments: { orderBy: { createdAt: 'desc' } }
+          }
+        })
+      )
+    : null;
 
   if (!account) return notFound();
 

@@ -49,7 +49,9 @@ export default function CreateIssuanceModal({ projects, users, onClose }: { proj
   const getAvailableQty = (boqItemId: string) => {
     const boq = boqItems.find(b => b.id === boqItemId);
     if (!boq) return 0;
-    return boq.deliveredQty - boq.consumedQty;
+    return typeof boq.availablePhysicalStockQty === 'number'
+      ? boq.availablePhysicalStockQty
+      : (boq.deliveredQty - boq.consumedQty);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -81,11 +83,21 @@ export default function CreateIssuanceModal({ projects, users, onClose }: { proj
     setLoading(true);
     setError('');
 
+    const payloadItems = items.map((it) => {
+      const boq = boqItems.find((b) => b.id === it.consolidatedBoqItemId);
+      return {
+        ...it,
+        ...(boq?.canonicalResourceId ? { canonicalResourceId: boq.canonicalResourceId } : {}),
+        ...(boq?.uboqResourceRequirementId ? { uboqResourceRequirementId: boq.uboqResourceRequirementId } : {}),
+        ...(boq?.resourceUnit ? { resourceUnit: boq.resourceUnit } : {}),
+      };
+    });
+
     const res = await createIssuanceSlip({
       projectId,
       foremanId,
       activity,
-      items
+      items: payloadItems
     });
 
     if (res.success) {
@@ -344,8 +356,10 @@ export default function CreateIssuanceModal({ projects, users, onClose }: { proj
                 {/* Rows */}
                 {items.map((item, index) => {
                   const boqItem = boqItems.find(b => b.id === item.consolidatedBoqItemId);
-                  const available = boqItem ? (boqItem.deliveredQty - boqItem.consumedQty) : 0;
-                  const unit = boqItem ? boqItem.unit : '';
+                  const available = boqItem
+                    ? (typeof boqItem.availablePhysicalStockQty === 'number' ? boqItem.availablePhysicalStockQty : (boqItem.deliveredQty - boqItem.consumedQty))
+                    : 0;
+                  const unit = boqItem ? (boqItem.resourceUnit || boqItem.unit) : '';
 
                   return (
                     <div key={index} style={{ 
@@ -380,11 +394,11 @@ export default function CreateIssuanceModal({ projects, users, onClose }: { proj
                       >
                         <option value="" disabled>Select from available inventory...</option>
                         {boqItems.map(b => {
-                          const stock = b.deliveredQty - b.consumedQty;
+                          const stock = typeof b.availablePhysicalStockQty === 'number' ? b.availablePhysicalStockQty : (b.deliveredQty - b.consumedQty);
                           const isSelectedElsewhere = items.some((it, i) => i !== index && it.consolidatedBoqItemId === b.id);
                           return (
                             <option key={b.id} value={b.id} disabled={isSelectedElsewhere}>
-                              [{b.category || 'N/A'}] {b.description} {isSelectedElsewhere ? '(Already Added)' : ''}
+                              [{b.category || 'N/A'}] {b.description}{b.resourceCode ? ` (${b.resourceCode})` : ''} — {stock} {b.resourceUnit || b.unit} {isSelectedElsewhere ? '(Already Added)' : ''}
                             </option>
                           );
                         })}

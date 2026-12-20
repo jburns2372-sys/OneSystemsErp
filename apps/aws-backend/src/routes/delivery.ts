@@ -362,6 +362,16 @@ router.post('/:id/approve', async (req, res) => {
           const actualLineCost = Number((item.quantity * item.poItem.unitCost).toFixed(2));
           totalApAmount += actualLineCost;
 
+          if (item.consolidatedBoqItemId) {
+            await tx.consolidatedBOQItem.update({
+              where: { id: item.consolidatedBoqItemId },
+              data: {
+                deliveredQty: { increment: item.quantity },
+                actualCost: { increment: actualLineCost },
+              },
+            });
+          }
+
           if (projectId) {
             await tx.projectCostLedger.create({
               data: {

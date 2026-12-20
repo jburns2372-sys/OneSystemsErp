@@ -409,6 +409,13 @@ router.post('/:id/approve', async (req, res) => {
             remarks: `Released ${item.releasedQty} ${acct.resourceUomNormalized} on ${slip.misNumber}`,
           });
           lockedAccounts.set(acct.id, nextAcct);
+
+          if (item.consolidatedBoqItemId) {
+            await tx.consolidatedBOQItem.update({
+              where: { id: item.consolidatedBoqItemId },
+              data: { consumedQty: { increment: Number(item.releasedQty) } },
+            });
+          }
         }
 
         const transitioned = await tx.materialIssuance.updateMany({

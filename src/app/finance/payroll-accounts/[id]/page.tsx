@@ -1,23 +1,29 @@
 import { prisma } from '@/lib/prisma';
 import AccountDetailsClient from './AccountDetailsClient';
 import Link from 'next/link';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PayrollAccountDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   
-  const account = await prisma.payrollBankAccount.findUnique({
-    where: { id },
-    include: {
-      ledgers: {
-        orderBy: { transactionDate: 'desc' }
-      },
-      fundingRequests: {
-        orderBy: { createdAt: 'desc' }
-      }
-    }
-  });
+  const scope = await getActiveProjectScope();
+  const account = scope
+    ? await scope.run(() =>
+        prisma.payrollBankAccount.findUnique({
+          where: { id },
+          include: {
+            ledgers: {
+              orderBy: { transactionDate: 'desc' }
+            },
+            fundingRequests: {
+              orderBy: { createdAt: 'desc' }
+            }
+          }
+        })
+      )
+    : null;
 
   if (!account) {
     return <div style={{ padding: '20px', color: '#fff' }}>Account not found.</div>;

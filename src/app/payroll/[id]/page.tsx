@@ -11,7 +11,7 @@ export default async function PayrollPeriodPage({ params }: { params: Promise<{ 
   const scope = await getActiveProjectScope(resolved?.p ?? null);
   if (!scope) return notFound();
 
-  const { period, boqItems } = await scope.run(async () => {
+  const { period, boqItems, allWorkers, bankAccounts } = await scope.run(async () => {
     const p = await prisma.payrollPeriod.findUnique({
       where: { id },
       include: {
@@ -21,24 +21,22 @@ export default async function PayrollPeriodPage({ params }: { params: Promise<{ 
       },
     });
     const b = await prisma.awardedBOQItem.findMany({
-      where: { projectId: scope.projectId, itemCode: 'Site Management Work' },
+      where: { projectId: scope.projectId },
       orderBy: { description: 'asc' },
     });
-    return { period: p, boqItems: b };
+    const w = await prisma.worker.findMany({
+      orderBy: { lastName: 'asc' }
+    });
+    const ba = await prisma.payrollBankAccount.findMany({
+      where: { status: 'ACTIVE' },
+      orderBy: { bankName: 'asc' }
+    });
+    return { period: p, boqItems: b, allWorkers: w, bankAccounts: ba };
   });
 
   if (!period) return notFound();
 
-  let workers = await prisma.worker.findMany({
-    orderBy: { lastName: 'asc' }
-  });
-
-  workers = workers.filter(w => w.employmentStatus === 'ACTIVE' && w.subjectToPayrollCutoff === true);
-
-  const bankAccounts = await prisma.payrollBankAccount.findMany({
-    where: { status: 'ACTIVE' },
-    orderBy: { bankName: 'asc' }
-  });
+  const workers = allWorkers.filter(w => w.employmentStatus === 'ACTIVE' && w.subjectToPayrollCutoff === true);
 
   return (
     <div className={styles.pageContainer}>
