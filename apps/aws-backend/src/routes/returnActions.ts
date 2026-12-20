@@ -183,7 +183,7 @@ router.post('/processMaterialReturn', async (req, res) => {
         return completed;
       });
 
-      return res.json({ success: true, data: updatedReturn });
+      return res.json({ success: true, projectId: updatedReturn.projectId, data: updatedReturn });
     }
 
     // Legacy non-governed return path
@@ -212,7 +212,7 @@ router.post('/processMaterialReturn', async (req, res) => {
       data: { status: 'COMPLETED' }
     });
 
-    res.json({ success: true, data: updatedReturn });
+    res.json({ success: true, projectId: updatedReturn.projectId, data: updatedReturn });
   } catch (error: any) {
     console.error('Error processing material return (AWS):', error);
     const msg = error.message || 'Failed to process return slip';

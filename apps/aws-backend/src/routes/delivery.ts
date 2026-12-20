@@ -439,7 +439,7 @@ router.post('/:id/approve', async (req, res) => {
       });
 
       await approveTransaction(user.id, user.role || 'PROJECT_ACCOUNTANT', 'DELIVERY_RECEIVING', id, 'Approved Delivery', simulatedRole);
-      return res.json({ success: true });
+      return res.json({ success: true, projectId: projectId ?? null });
     }
 
     await prisma.$transaction(async (tx) => {
@@ -534,7 +534,7 @@ router.post('/:id/approve', async (req, res) => {
 
     await approveTransaction(user.id, user.role || 'PROJECT_ACCOUNTANT', 'DELIVERY_RECEIVING', id, 'Approved Delivery', simulatedRole);
 
-    res.json({ success: true });
+    res.json({ success: true, projectId: projectId ?? null });
   } catch (error: any) {
     console.error('Error approving delivery:', error);
     const msg = error.message || 'Failed to approve delivery';

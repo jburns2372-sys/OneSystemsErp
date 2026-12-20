@@ -74,6 +74,15 @@ export async function approveIssuanceSlip(issuanceId: string, accountantId: stri
   if (result.success) {
     revalidatePath('/material-issuance');
     revalidatePath('/inventory/stocks');
+    const committedProjectId = result.projectId || result.issuance?.projectId;
+    if (committedProjectId) {
+      await notifyProjectScheduleImpact({
+        projectId: committedProjectId,
+        eventType: 'MATERIAL_ISSUED',
+        sourceId: issuanceId,
+        idempotencyKey: `MATERIAL_ISSUED_APPROVED:${issuanceId}`,
+      });
+    }
   }
 
   return result;

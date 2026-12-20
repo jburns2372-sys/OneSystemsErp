@@ -348,7 +348,7 @@ router.post('/po/:poId/approve', async (req, res) => {
       });
 
       await approveTransaction(userId, currentUser.role || 'PROJECT_DIRECTOR', 'PURCHASE_ORDER', po.id, 'Approved PO digitally', simulatedRole);
-      return res.json({ success: true });
+      return res.json({ success: true, projectId: projectId ?? null });
     }
 
     if (po.preparerId === userId && currentUser.role !== 'SUPER_ADMIN' && currentUser.role !== 'ADMIN') {
@@ -386,7 +386,7 @@ router.post('/po/:poId/approve', async (req, res) => {
 
     await approveTransaction(userId, currentUser.role || 'PROJECT_DIRECTOR', 'PURCHASE_ORDER', po.id, 'Approved PO digitally', simulatedRole);
 
-    res.json({ success: true });
+    res.json({ success: true, projectId: projectId ?? null });
   } catch (error: any) {
     console.error('Error approving PO:', error);
     const msg = error.message || 'Failed to approve PO';
