@@ -72,17 +72,17 @@ router.post('/submitPayrollForReview', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authenticated session required' });
     }
 
-    await prisma.$queryRaw`SELECT public.phase9_transition_payroll_period(${String(periodId)}::text, 'SUBMIT_FOR_REVIEW'::text)`;
-
-    // Log Audit
-    await prisma.payrollAuditLog.create({
-      data: {
-        actionType: 'PAYROLL_SUBMIT_REVIEW',
-        module: 'PAYROLL',
-        recordId: periodId,
-        performedById: currentUserId,
-        remarks: 'Payroll period submitted to Approver'
-      }
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT public.phase9_transition_payroll_period(${String(periodId)}::text, 'SUBMIT_FOR_REVIEW'::text)`;
+      await tx.payrollAuditLog.create({
+        data: {
+          actionType: 'PAYROLL_SUBMIT_REVIEW',
+          module: 'PAYROLL',
+          recordId: periodId,
+          performedById: currentUserId,
+          remarks: 'Payroll period submitted to Approver'
+        }
+      });
     });
     
     res.json({ success: true });
@@ -99,17 +99,17 @@ router.post('/approveAndLockPayroll', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authenticated session required' });
     }
 
-    await prisma.$queryRaw`SELECT public.phase9_transition_payroll_period(${String(periodId)}::text, 'APPROVE_AND_LOCK'::text)`;
-
-    // Log Audit
-    await prisma.payrollAuditLog.create({
-      data: {
-        actionType: 'PAYROLL_APPROVED_LOCKED',
-        module: 'PAYROLL',
-        recordId: periodId,
-        performedById: currentUserId,
-        remarks: 'Payroll period approved and locked.'
-      }
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT public.phase9_transition_payroll_period(${String(periodId)}::text, 'APPROVE_AND_LOCK'::text)`;
+      await tx.payrollAuditLog.create({
+        data: {
+          actionType: 'PAYROLL_APPROVED_LOCKED',
+          module: 'PAYROLL',
+          recordId: periodId,
+          performedById: currentUserId,
+          remarks: 'Payroll period approved and locked.'
+        }
+      });
     });
 
     res.json({ success: true });

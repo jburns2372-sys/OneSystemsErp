@@ -345,8 +345,10 @@ router.post('/updateSubcontractPackageStatus', async (req: Request, res: Respons
     const { id, status } = req.body;
     if (!id) return res.status(400).json({ success: false, error: 'Subcontract Package ID is required' });
     if (!status) return res.status(400).json({ success: false, error: 'Status is required' });
-    await backendPrisma.$queryRaw`SELECT public.phase9_transition_subcontract_package(${String(id)}::text, ${String(status)}::text)`;
-    const result = await backendPrisma.subcontractPackage.findUnique({ where: { id } });
+    const result = await backendPrisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT public.phase9_transition_subcontract_package(${String(id)}::text, ${String(status)}::text)`;
+      return tx.subcontractPackage.findUnique({ where: { id } });
+    });
     res.json({ success: true, data: result });
   } catch (error: any) {
     handleError(res, error, 'Prisma Error in updateSubcontractPackageStatus:');

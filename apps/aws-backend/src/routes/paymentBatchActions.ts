@@ -93,7 +93,9 @@ router.post('/generatePaymentBatch', async (req, res) => {
     ]);
 
     const linkRowsJson = JSON.stringify(period.payrolls.map((p) => ({ payrollId: p.id })));
-    await prisma.$queryRaw`SELECT public.phase9_settle_payroll_batch_rows(${batch.id}::text, 'LINK_BATCH'::text, ${linkRowsJson}::jsonb)`;
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT public.phase9_settle_payroll_batch_rows(${batch.id}::text, 'LINK_BATCH'::text, ${linkRowsJson}::jsonb)`;
+    });
 
     await submitTransaction(actor.userId, actor.role || 'FINANCE_OFFICER', 'PAYROLL', batch.id);
 
