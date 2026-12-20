@@ -422,6 +422,42 @@ router.post('/utilization/create', async (req, res) => {
     if (equipment) {
       const newTotalHours = (equipment.lastEngineHours || 0) + hoursUsed;
       await prisma.equipment.update({ where: { id: equipmentId }, data: { lastEngineHours: newTotalHours } });
+      const hourlyRate = Number(equipment.hourlyRate || 0);
+      const utilizationCost = Number((Number(hoursUsed || 0) * hourlyRate).toFixed(2));
+      if (utilizationCost > 0) {
+        await prisma.projectCostLedger.create({
+          data: {
+            projectId,
+            costDate: new Date(date),
+            costCategory: 'EQUIPMENT',
+            costType: 'DIRECT',
+            directIndirect: 'DIRECT',
+            supplierName: `${equipment.code} - ${equipment.name}`,
+            referenceDocumentType: 'EQUIPMENT_UTILIZATION',
+            referenceDocumentNo: log.id,
+            quantity: Number(hoursUsed || 0),
+            unitCost: hourlyRate,
+            grossAmount: utilizationCost,
+            vatAmount: 0,
+            withholdingTaxAmount: 0,
+            netAmount: utilizationCost,
+            paidAmount: utilizationCost,
+            unpaidBalance: 0,
+            paymentStatus: 'PAID',
+            approvalStatus: 'APPROVED',
+            encodedById: actor.userId,
+          },
+        });
+      }
+      await prisma.auditLog.create({
+        data: {
+          actionType: 'EQUIPMENT_UTILIZATION_LOGGED',
+          moduleName: 'EQUIPMENT',
+          transactionId: log.id,
+          userId: actor.userId,
+          newValue: JSON.stringify({ projectId, equipmentId, hoursUsed, fuelConsumed, utilizationCost }),
+        },
+      });
     }
     res.json(log);
   } catch (error: any) {
@@ -651,6 +687,48 @@ router.put('/maintenance/:id/status', async (req, res) => {
       data: updateData,
       include: { equipment: { select: { code: true, name: true, status: true } } },
     });
+    if (newStatus === 'COMPLETED') {
+      const finalCost = Number(result.cost || 0);
+      const latestDep = await prisma.equipmentDeployment.findFirst({
+        where: { equipmentId: maintenance.equipmentId },
+        orderBy: { createdAt: 'desc' },
+        select: { projectId: true },
+      });
+      if (finalCost > 0 && latestDep?.projectId) {
+        await prisma.projectCostLedger.create({
+          data: {
+            projectId: latestDep.projectId,
+            costDate: new Date(),
+            costCategory: 'EQUIPMENT_MAINTENANCE',
+            costType: 'DIRECT',
+            directIndirect: 'DIRECT',
+            supplierName: `${result.equipment.code} - ${result.equipment.name}`,
+            referenceDocumentType: 'EQUIPMENT_MAINTENANCE',
+            referenceDocumentNo: result.id,
+            quantity: 1,
+            unitCost: finalCost,
+            grossAmount: finalCost,
+            vatAmount: 0,
+            withholdingTaxAmount: 0,
+            netAmount: finalCost,
+            paidAmount: finalCost,
+            unpaidBalance: 0,
+            paymentStatus: 'PAID',
+            approvalStatus: 'APPROVED',
+            encodedById: actor.userId,
+          },
+        });
+      }
+      await prisma.auditLog.create({
+        data: {
+          actionType: 'EQUIPMENT_MAINTENANCE_COMPLETED',
+          moduleName: 'EQUIPMENT',
+          transactionId: result.id,
+          userId: actor.userId,
+          newValue: JSON.stringify({ equipmentId: maintenance.equipmentId, projectId: latestDep?.projectId || null, cost: finalCost }),
+        },
+      });
+    }
     res.json(result);
   } catch (error: any) {
     return handleModuleRouteError(res, error);

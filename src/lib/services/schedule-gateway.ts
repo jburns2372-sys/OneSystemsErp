@@ -778,6 +778,7 @@ export async function executeBaselineActivationMutation({
         validationSnapshot: 'PASS',
         snapshotVersion: '2.2',
         scheduleSnapshotHash: snapshotHash,
+        lockedBOQChecksum: schedule.lockedBOQChecksum,
         activatedByNameSnapshot: actorNameSnapshot,
         activatedByRoleSnapshot: actorRoleSnapshot,
         previousBaselineId: existingActive?.id,

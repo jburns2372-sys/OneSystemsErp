@@ -1,17 +1,17 @@
 // @ts-nocheck
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { backendPrisma as prisma } from '../lib/prismaRls';
+import { handleModuleRouteError, resolveVerifiedBackendActor } from '../lib/erpModuleScope';
 
 const router = Router();
 
 router.post('/createPayrollAccount', async (req, res) => {
   try {
-    const { data, userId } = req.body;
+    const { data } = req.body ?? {};
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canCreate' });
 
-    // Validate input if necessary
-    if (!data || !userId) {
-      return res.status(400).json({ success: false, error: 'Missing data or userId' });
+    if (!data) {
+      return res.status(400).json({ success: false, error: 'Missing account data' });
     }
 
     const account = await prisma.payrollBankAccount.create({
@@ -20,32 +20,30 @@ router.post('/createPayrollAccount', async (req, res) => {
         bankBranch: data.bankBranch,
         accountNumber: data.accountNumber,
         accountName: data.accountName,
-        currency: data.currency,
-        beginningBalance: data.beginningBalance,
-        currentAvailableBalance: data.beginningBalance,
-        createdById: userId,
+        currency: data.currency || 'PHP',
+        beginningBalance: Number(data.beginningBalance || 0),
+        currentAvailableBalance: Number(data.beginningBalance || 0),
+        createdById: actor.userId,
         status: 'ACTIVE'
       }
     });
 
-    // Create opening ledger entry
-    if (data.beginningBalance > 0) {
+    if (Number(data.beginningBalance || 0) > 0) {
       await prisma.payrollBankLedger.create({
         data: {
           payrollBankAccountId: account.id,
           transactionType: 'DEPOSIT',
-          amount: data.beginningBalance,
-          balanceAfter: data.beginningBalance,
+          amount: Number(data.beginningBalance),
+          balanceAfter: Number(data.beginningBalance),
           remarks: 'Opening Balance',
-          createdById: userId
+          createdById: actor.userId
         }
       });
     }
 
     res.json({ success: true, accountId: account.id });
   } catch (error: any) {
-    console.error('Error creating payroll account:', error);
-    res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 

@@ -166,8 +166,8 @@ router.post('/submitBillingToPM', asyncHandler(async (req, res) => {
   await assertBackendProjectAccess(prisma, userId, userRole, projectId);
 
   const updated = await prisma.subcontractBilling.updateMany({
-    where: { id, status: { in: ['DRAFT', 'PENDING'] } },
-    data: { status: 'SUBMITTED_TO_PM' },
+    where: { id, status: 'DRAFT' },
+    data: { status: 'SUBMITTED', approvalStatus: 'SUBMITTED' },
   });
   if (updated.count !== 1) {
     throw Object.assign(new Error(`INVALID_TRANSITION: Cannot submit billing from status ${billing.status}`), { statusCode: 409 });
@@ -184,8 +184,8 @@ router.post('/endorseBillingToPD', asyncHandler(async (req, res) => {
   await assertBackendProjectAccess(prisma, userId, userRole, projectId);
 
   const updated = await prisma.subcontractBilling.updateMany({
-    where: { id, status: 'SUBMITTED_TO_PM' },
-    data: { status: 'ENDORSED_TO_PD' },
+    where: { id, status: 'SUBMITTED' },
+    data: { status: 'FOR_VALIDATION', approvalStatus: 'FOR_ACCOUNTING_REVIEW' },
   });
   if (updated.count !== 1) {
     throw Object.assign(new Error(`INVALID_TRANSITION: Cannot endorse billing from status ${billing.status}`), { statusCode: 409 });
@@ -201,14 +201,22 @@ router.post('/approvePaymentRequest', asyncHandler(async (req, res) => {
   const { billing, projectId } = await resolveProjectForBilling(id);
   await assertBackendProjectAccess(prisma, userId, userRole, projectId);
 
-  const updated = await prisma.subcontractBilling.updateMany({
-    where: { id, status: 'ENDORSED_TO_PD' },
-    data: { status: 'APPROVED_BY_PD' },
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = await tx.subcontractBilling.updateMany({
+      where: { id, status: 'FOR_VALIDATION' },
+      data: { status: 'APPROVED_FOR_PAYMENT', approvalStatus: 'APPROVED' },
+    });
+    if (updated.count !== 1) {
+      throw Object.assign(new Error(`INVALID_TRANSITION: Cannot approve payment request from status ${billing.status}`), { statusCode: 409 });
+    }
+    if (billing.packageId) {
+      await tx.subcontractPackage.update({
+        where: { id: billing.packageId },
+        data: { status: 'BILLED' },
+      });
+    }
+    return await tx.subcontractBilling.findUnique({ where: { id } });
   });
-  if (updated.count !== 1) {
-    throw Object.assign(new Error(`INVALID_TRANSITION: Cannot approve payment request from status ${billing.status}`), { statusCode: 409 });
-  }
-  const result = await prisma.subcontractBilling.findUnique({ where: { id } });
   return res.json({ success: true, data: result });
 }));
 
@@ -222,27 +230,37 @@ router.post('/endorseSubcontractPayment', asyncHandler(async (req, res) => {
   const { billing, projectId } = await resolveProjectForBilling(billingId);
   await assertBackendProjectAccess(prisma, userId, userRole, projectId);
 
-  const cleanRef = String(paymentData.paymentRef || '').trim() || null;
-  const amount = Number(paymentData.amount);
+  const cleanRef = String(paymentData.paymentRef || paymentData.referenceNumber || '').trim() || null;
+  const amount = Number(paymentData.amount ?? billing.netPayable);
   if (!Number.isFinite(amount) || amount <= 0) {
     throw Object.assign(new Error('Positive payment amount is required'), { statusCode: 400 });
   }
+  const method = String(paymentData.paymentMethod || paymentData.method || 'BANK TRANSFER').trim();
+  const paymentDate = paymentData.paidAt ? new Date(paymentData.paidAt) : new Date();
 
   const newPayment = await prisma.$transaction(async (tx) => {
     const claimed = await tx.subcontractBilling.updateMany({
-      where: { id: billingId, status: 'APPROVED_BY_PD' },
-      data: { status: 'ENDORSED_FOR_PAYMENT' },
+      where: {
+        id: billingId,
+        status: 'APPROVED_FOR_PAYMENT',
+        paymentStatus: 'PENDING',
+        approvalStatus: { not: 'FOR_APPROVAL' },
+      },
+      data: {
+        approvalStatus: 'FOR_APPROVAL',
+        accountingStatus: 'REVIEWED',
+      },
     });
     if (claimed.count !== 1) {
       throw Object.assign(
-        new Error(`SUBCONTRACT_PAYMENT_REPLAY_BLOCKED: Billing must be APPROVED_BY_PD to endorse payment (current: ${billing.status})`),
+        new Error(`SUBCONTRACT_PAYMENT_REPLAY_BLOCKED: Billing must be APPROVED_FOR_PAYMENT and not already endorsed (current: ${billing.status}/${billing.approvalStatus})`),
         { statusCode: 409 }
       );
     }
 
     if (cleanRef) {
-      const existingRef = await tx.subcontractPayment.findFirst({
-        where: { billingId, paymentRef: cleanRef },
+      const existingRef = await tx.paymentRecord.findFirst({
+        where: { billingId, referenceNumber: cleanRef },
         select: { id: true },
       });
       if (existingRef) {
@@ -253,21 +271,33 @@ router.post('/endorseSubcontractPayment', asyncHandler(async (req, res) => {
       }
     }
 
-    return await tx.subcontractPayment.create({
+    const rec = await tx.paymentRecord.create({
       data: {
-        ...paymentData,
-        amount,
-        paymentRef: cleanRef,
         billingId,
-        status: 'ENDORSED_BY_FINANCE',
+        amountPaid: amount,
+        paymentDate,
+        method,
+        referenceNumber: cleanRef,
       },
     });
+
+    await tx.auditLog.create({
+      data: {
+        actionType: 'SUBCONTRACT_PAYMENT_ENDORSED',
+        moduleName: 'SUBCONTRACTING',
+        transactionId: billingId,
+        userId,
+        newValue: JSON.stringify({ paymentRecordId: rec.id, amountPaid: amount, method, referenceNumber: cleanRef }),
+      },
+    });
+
+    return rec;
   });
 
   return res.json({ success: true, data: newPayment });
 }));
 
-// Atomic replay-protected payment approval
+// Atomic replay-protected payment approval & financial posting
 router.post('/approveSubcontractPayment', asyncHandler(async (req, res) => {
   const { userId, userRole } = requireActor(req);
   const { billingId } = req.body || {};
@@ -277,20 +307,106 @@ router.post('/approveSubcontractPayment', asyncHandler(async (req, res) => {
 
   const result = await prisma.$transaction(async (tx) => {
     const claimed = await tx.subcontractBilling.updateMany({
-      where: { id: billingId, status: 'ENDORSED_FOR_PAYMENT' },
-      data: { status: 'APPROVED_FOR_PAYMENT' },
+      where: {
+        id: billingId,
+        status: 'APPROVED_FOR_PAYMENT',
+        paymentStatus: 'PENDING',
+        approvalStatus: 'FOR_APPROVAL',
+      },
+      data: {
+        status: 'PAID',
+        paymentStatus: 'PAID',
+        approvalStatus: 'APPROVED',
+      },
     });
     if (claimed.count !== 1) {
       throw Object.assign(
-        new Error(`SUBCONTRACT_PAYMENT_REPLAY_BLOCKED: Billing must be ENDORSED_FOR_PAYMENT to approve (current: ${billing.status})`),
+        new Error(`SUBCONTRACT_PAYMENT_REPLAY_BLOCKED: Billing must be endorsed for approval before release (current: ${billing.status}/${billing.approvalStatus}/${billing.paymentStatus})`),
         { statusCode: 409 }
       );
     }
-    await tx.subcontractPayment.updateMany({
-      where: { billingId, status: 'ENDORSED_BY_FINANCE' },
-      data: { status: 'APPROVED_BY_MANAGEMENT' },
+
+    const fullBilling = await tx.subcontractBilling.findUnique({
+      where: { id: billingId },
+      include: { subcontractor: true, package: true, jobOrder: true, payments: { orderBy: { createdAt: 'desc' }, take: 1 } },
     });
-    return await tx.subcontractBilling.findUnique({ where: { id: billingId } });
+    const latestPay = fullBilling?.payments?.[0];
+    const paidAmount = Number(latestPay?.amountPaid ?? fullBilling?.netPayable ?? 0);
+    const expenseCategory = fullBilling?.jobOrderId ? 'JOB_ORDER_PAYMENT' : 'SUBCONTRACT_PAYMENT';
+    const subName = fullBilling?.subcontractor?.name || 'Subcontractor';
+
+    await tx.expense.create({
+      data: {
+        projectId,
+        amount: paidAmount,
+        totalBreakdownAmount: paidAmount,
+        date: latestPay?.paymentDate || new Date(),
+        category: expenseCategory,
+        description: `Subcontract Progress Payment for Invoice ${fullBilling?.billingNumber} - ${subName}`,
+        receiptRef: latestPay?.referenceNumber || fullBilling?.billingNumber || billingId,
+        supplierName: subName,
+        isAccrued: false,
+        netAmount: paidAmount,
+        vatAmount: 0,
+        billingEligibility: 'BILLABLE',
+        status: 'APPROVED',
+        loggedById: userId,
+        costType: 'DIRECT',
+        breakdownItems: {
+          create: [{
+            description: `${expenseCategory} Billing ${fullBilling?.billingNumber}`,
+            quantity: 1,
+            unit: 'lot',
+            unitCost: paidAmount,
+            totalCost: paidAmount,
+            supplierName: subName,
+          }],
+        },
+      },
+    });
+
+    await tx.projectCostLedger.create({
+      data: {
+        projectId,
+        costDate: latestPay?.paymentDate || new Date(),
+        costCategory: 'SUBCONTRACT',
+        costType: 'DIRECT',
+        directIndirect: 'DIRECT',
+        subcontractorName: subName,
+        referenceDocumentType: 'SUBCONTRACT_BILLING',
+        referenceDocumentNo: fullBilling?.billingNumber || billingId,
+        quantity: 1,
+        unitCost: fullBilling?.currentGross ?? paidAmount,
+        grossAmount: fullBilling?.currentGross ?? paidAmount,
+        vatAmount: 0,
+        withholdingTaxAmount: fullBilling?.whtDeduction ?? 0,
+        netAmount: paidAmount,
+        paidAmount,
+        unpaidBalance: 0,
+        paymentStatus: 'PAID',
+        approvalStatus: 'APPROVED',
+        encodedById: userId,
+        approvedById: userId,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actionType: 'SUBCONTRACT_PAYMENT_APPROVED',
+        moduleName: 'SUBCONTRACTING',
+        transactionId: billingId,
+        userId,
+        newValue: JSON.stringify({
+          billingNumber: fullBilling?.billingNumber,
+          currentGross: fullBilling?.currentGross,
+          retentionDeduction: fullBilling?.retentionDeduction,
+          netPayable: paidAmount,
+          referenceNumber: latestPay?.referenceNumber || null,
+        }),
+      },
+    });
+
+    return fullBilling;
   });
 
   return res.json({ success: true, data: result });
@@ -305,19 +421,15 @@ router.post('/rejectSubcontractPayment', asyncHandler(async (req, res) => {
 
   const result = await prisma.$transaction(async (tx) => {
     const claimed = await tx.subcontractBilling.updateMany({
-      where: { id: billingId, status: 'ENDORSED_FOR_PAYMENT' },
-      data: { status: 'REJECTED_PAYMENT' },
+      where: { id: billingId, status: 'APPROVED_FOR_PAYMENT', approvalStatus: 'FOR_APPROVAL' },
+      data: { approvalStatus: 'REJECTED', paymentStatus: 'PENDING' },
     });
     if (claimed.count !== 1) {
       throw Object.assign(
-        new Error(`INVALID_TRANSITION: Cannot reject payment from status ${billing.status}`),
+        new Error(`INVALID_TRANSITION: Cannot reject payment from status ${billing.status}/${billing.approvalStatus}`),
         { statusCode: 409 }
       );
     }
-    await tx.subcontractPayment.updateMany({
-      where: { billingId, status: 'ENDORSED_BY_FINANCE' },
-      data: { status: 'REJECTED_BY_MANAGEMENT' },
-    });
     return await tx.subcontractBilling.findUnique({ where: { id: billingId } });
   });
 
@@ -333,8 +445,8 @@ router.post('/processPayment', asyncHandler(async (req, res) => {
   await assertBackendProjectAccess(prisma, userId, userRole, projectId);
 
   const updated = await prisma.subcontractBilling.updateMany({
-    where: { id: billingId, status: 'APPROVED_FOR_PAYMENT' },
-    data: { status: 'PAID' },
+    where: { id: billingId, status: 'APPROVED_FOR_PAYMENT', paymentStatus: 'PENDING' },
+    data: { status: 'PAID', paymentStatus: 'PAID' },
   });
   if (updated.count !== 1) {
     throw Object.assign(

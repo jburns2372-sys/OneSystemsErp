@@ -39,7 +39,8 @@ export default async function SubcontractPayableDetailsPage({
             subcontractor: true,
             package: true,
             jobOrder: true,
-            project: true
+            project: true,
+            payments: { orderBy: { createdAt: 'desc' } },
           }
         })
       )

@@ -92,8 +92,10 @@ router.post('/submitPayrollForReview', async (req, res) => {
 router.post('/approveAndLockPayroll', async (req, res) => {
   try {
     const { periodId } = req.body; // Extract argument from req.body
-    // Current user context (mocked for now)
-    const currentUserId = 'clxw8xxvj0000vwu4xxw8xxvj'; // This should come from an auth context in a real API
+    const currentUserId = String(req.user?.id || req.headers['x-user-session'] || '').trim();
+    if (!currentUserId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Authenticated session required' });
+    }
 
     await prisma.payrollPeriod.update({
       where: { id: periodId },
@@ -101,7 +103,9 @@ router.post('/approveAndLockPayroll', async (req, res) => {
         status: 'APPROVED',
         isLocked: true,
         lockedAt: new Date(),
-        lockedById: currentUserId
+        lockedById: currentUserId,
+        approvedById: currentUserId,
+        dateApproved: new Date(),
       }
     });
     
@@ -111,6 +115,7 @@ router.post('/approveAndLockPayroll', async (req, res) => {
         actionType: 'PAYROLL_APPROVED_LOCKED',
         module: 'PAYROLL',
         recordId: periodId,
+        performedById: currentUserId,
         remarks: 'Payroll period approved and locked.'
       }
     });

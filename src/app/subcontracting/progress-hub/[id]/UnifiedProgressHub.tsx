@@ -2,9 +2,11 @@
 // Force HMR refresh
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { createAccomplishment, createBilling, approveAccomplishment, submitBillingToPM, endorseBillingToPD, approvePaymentRequest } from '@/app/actions/progressActions';
 
 export default function UnifiedProgressHub({ packageData }: { packageData: any }) {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<'accomplishments' | 'billings' | 'payments'>('accomplishments');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -40,6 +42,30 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
     }
   }, [maxBilleable]);
 
+  const recalcOverall = (rows: any[]) => {
+    const denom = Number(packageData.contractAmount) || 0;
+    if (denom <= 0) return 0;
+    const totalFinancial = rows.reduce((sum: number, item: any) => sum + ((Number(item.totalCost) || 0) * ((Number(item.thisPeriodPercent) || 0) / 100)), 0);
+    return Number(((totalFinancial / denom) * 100).toFixed(4));
+  };
+
+  const handleOpenManualBreakdown = () => {
+    setError('');
+    const rows = assignedBoqItems.map((item: any) => ({ ...item, thisPeriodPercent: 0 }));
+    setBoqBreakdown(rows);
+    setCalculatedOverallPercent(0);
+    setAiAnalysisDone(true);
+  };
+
+  const handleItemPercentChange = (itemId: string, rawVal: string) => {
+    const parsed = Math.max(0, Math.min(100, parseFloat(rawVal) || 0));
+    setBoqBreakdown((prev) => {
+      const next = prev.map((row: any) => (row.id === itemId ? { ...row, thisPeriodPercent: parsed } : row));
+      setCalculatedOverallPercent(recalcOverall(next));
+      return next;
+    });
+  };
+
   const handleSimulateAI = () => {
     if (!simulatedFile) {
       setError("Please upload a file first.");
@@ -49,32 +75,23 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
     setIsSimulatingAI(true);
     setError('');
     
-    // Simulate AI processing delay
     setTimeout(() => {
-      // Hardcoded simulation based on mock_report.txt
       const mockBreakdown = assignedBoqItems.map((item: any) => {
         let percent = 0;
-        if (item.awardedBoqItem.description.includes('Mobilization')) percent = 100;
-        else if (item.awardedBoqItem.description.includes('Project Management')) percent = 25;
-        else if (item.awardedBoqItem.description.includes('Admin Support')) percent = 40;
+        const desc = item.awardedBoqItem?.description || '';
+        if (desc.includes('Mobilization')) percent = 100;
+        else if (desc.includes('Project Management')) percent = 25;
+        else if (desc.includes('Admin Support')) percent = 40;
         return { ...item, thisPeriodPercent: percent };
       });
       
       setBoqBreakdown(mockBreakdown);
-      
-      // Calculate mathematically weighted overall percentage
-      let totalFinancialAccomplishment = 0;
-      mockBreakdown.forEach((item: any) => {
-        totalFinancialAccomplishment += (item.totalCost || 0) * (item.thisPeriodPercent / 100);
-      });
-      
-      const overallPercent = (totalFinancialAccomplishment / packageData.contractAmount) * 100;
-      setCalculatedOverallPercent(overallPercent);
+      setCalculatedOverallPercent(recalcOverall(mockBreakdown));
       
       setIsSimulatingAI(false);
       setAiAnalysisDone(true);
-      setSuccessMsg("AI evaluation complete! Item percentages have been extracted from the report.");
-    }, 2000);
+      setSuccessMsg("Breakdown ready! Review or adjust item percentages before submitting.");
+    }, 800);
   };
 
   const handleCreateAccomplishment = async () => {
@@ -109,6 +126,7 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
       setSimulatedFile(null);
       setAiAnalysisDone(false);
       setBoqBreakdown([]);
+      router.refresh();
     } else {
       setError(res.error || 'Failed to submit accomplishment');
     }
@@ -145,6 +163,7 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
     if (res.success) {
       setSuccessMsg('Billing created successfully.');
       setBillingGross(0);
+      router.refresh();
     } else {
       setError(res.error || 'Failed to create billing');
     }
@@ -156,6 +175,7 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
     const res = await approvePaymentRequest(billingId, packageData.id);
     if (res.success) {
       setSuccessMsg('Payment request approved successfully.');
+      router.refresh();
     } else {
       setError(res.error || 'Failed to approve payment request');
     }
@@ -167,6 +187,7 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
     const res = await approveAccomplishment(id, packageData.id);
     if (res.success) {
       setSuccessMsg('Accomplishment approved successfully. It is now eligible for billing.');
+      router.refresh();
     } else {
       setError(res.error || 'Failed to approve accomplishment');
     }
@@ -178,6 +199,7 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
     const res = await submitBillingToPM(id, packageData.id);
     if (res.success) {
       setSuccessMsg('Billing successfully submitted to Project Manager.');
+      router.refresh();
     } else {
       setError(res.error || 'Failed to submit billing');
     }
@@ -189,6 +211,7 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
     const res = await endorseBillingToPD(id, packageData.id);
     if (res.success) {
       setSuccessMsg('Billing successfully endorsed to Project Director.');
+      router.refresh();
     } else {
       setError(res.error || 'Failed to endorse billing');
     }
@@ -258,7 +281,15 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
                     />
                     <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '4px 0 0 0' }}>Download <a href="/Accomplishment_Report_Seed.pdf" download style={{ color: '#3b82f6', textDecoration: 'underline' }}>Sample Report</a> for simulation.</p>
                   </div>
-                  <div>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={handleOpenManualBreakdown}
+                      disabled={aiAnalysisDone || assignedBoqItems.length === 0}
+                      style={{ padding: '8px 16px', backgroundColor: '#0284c7', color: '#fff', borderRadius: '6px', border: 'none', fontWeight: 'bold', cursor: aiAnalysisDone || assignedBoqItems.length === 0 ? 'not-allowed' : 'pointer', opacity: aiAnalysisDone || assignedBoqItems.length === 0 ? 0.5 : 1 }}
+                    >
+                      Enter Itemized %
+                    </button>
                     <button 
                       onClick={handleSimulateAI} 
                       disabled={isSimulatingAI || !simulatedFile || aiAnalysisDone}
@@ -272,14 +303,14 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
                 {aiAnalysisDone && (
                   <div style={{ backgroundColor: '#fff', border: '1px solid #d1d5db', borderRadius: '8px', overflow: 'hidden', marginBottom: '20px' }}>
                     <div style={{ padding: '12px 16px', backgroundColor: '#f9fafb', borderBottom: '1px solid #e5e7eb', fontWeight: 'bold', color: '#111827' }}>
-                      AI Itemized Breakdown
+                      Itemized Accomplishment Breakdown
                     </div>
                     <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                       <thead>
                         <tr style={{ color: '#6b7280', borderBottom: '1px solid #e5e7eb', backgroundColor: '#f9fafb' }}>
                           <th style={{ padding: '12px 16px' }}>BOQ Item</th>
                           <th style={{ padding: '12px 16px' }}>Total Cost</th>
-                          <th style={{ padding: '12px 16px' }}>AI Extracted %</th>
+                          <th style={{ padding: '12px 16px' }}>This Period %</th>
                           <th style={{ padding: '12px 16px' }}>Accomplished Value</th>
                         </tr>
                       </thead>
@@ -288,8 +319,18 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
                           <tr key={item.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
                             <td style={{ padding: '12px 16px', color: '#111827' }}>{item.awardedBoqItem.description}</td>
                             <td style={{ padding: '12px 16px', color: '#111827' }}>₱{(item.totalCost || 0).toLocaleString()}</td>
-                            <td style={{ padding: '12px 16px', color: '#8b5cf6', fontWeight: 'bold' }}>{item.thisPeriodPercent}%</td>
-                            <td style={{ padding: '12px 16px', color: '#059669', fontWeight: 'bold' }}>₱{((item.totalCost || 0) * (item.thisPeriodPercent / 100)).toLocaleString()}</td>
+                            <td style={{ padding: '12px 16px', color: '#8b5cf6', fontWeight: 'bold' }}>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.01"
+                                value={item.thisPeriodPercent}
+                                onChange={(e) => handleItemPercentChange(item.id, e.target.value)}
+                                style={{ width: '90px', padding: '4px 8px', borderRadius: '4px', border: '1px solid #c4b5fd', color: '#111827', backgroundColor: '#ffffff' }}
+                              /> %
+                            </td>
+                            <td style={{ padding: '12px 16px', color: '#059669', fontWeight: 'bold' }}>₱{((item.totalCost || 0) * ((Number(item.thisPeriodPercent) || 0) / 100)).toLocaleString()}</td>
                           </tr>
                         ))}
                       </tbody>

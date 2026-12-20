@@ -4,6 +4,7 @@ import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -79,6 +80,13 @@ export async function updateDeploymentStatus(id: string, newStatus: string) {
     method: 'PUT',
     body: JSON.stringify({ newStatus })
   });
+  if (result?.projectId) {
+    await notifyProjectScheduleImpact({
+      projectId: result.projectId,
+      eventType: 'EQUIPMENT_STATUS_UPDATED',
+      sourceId: id,
+    });
+  }
   revalidatePath('/equipment/deployments');
   return result;
 }
@@ -103,6 +111,14 @@ export async function createUtilizationLog(data: any) {
     method: 'POST',
     body: JSON.stringify(data)
   });
+  const projectId = result?.projectId || data?.projectId;
+  if (projectId && result?.id) {
+    await notifyProjectScheduleImpact({
+      projectId,
+      eventType: 'EQUIPMENT_STATUS_UPDATED',
+      sourceId: result.id,
+    });
+  }
   revalidatePath('/equipment/utilization');
   return result;
 }

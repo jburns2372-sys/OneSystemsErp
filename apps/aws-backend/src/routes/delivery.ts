@@ -6,7 +6,7 @@ import { backendPrisma } from '../lib/prismaRls';
 import { requirePermission } from '../lib/permissions';
 import { submitTransaction, approveTransaction } from '../lib/workflow';
 import { validateTransactionWithAI, verifyDeliveryDocumentWithAI } from '../lib/aiValidation';
-import { generateDownloadUrl, uploadFileToS3 } from '../services/s3.service';
+import { downloadPrivateAttachmentIfBlob, generateDownloadUrl, uploadFileToS3 } from '../services/s3.service';
 import {
   assertBackendProjectAccess,
   postBackendResourceLedgerDelta,
@@ -170,7 +170,9 @@ router.post('/encode', async (req, res) => {
       proofFileUrl = await uploadFileToS3(buffer, s3Key, mimeType);
       if (!proofFileUrl) throw new Error('Proof storage unavailable');
       hasProof=true;
-      drDocumentText = `[AI EXTRACTED OCR & VISION MATCH PASSED]: ${visionResult.findings}`;
+      drDocumentText = visionResult.degraded
+        ? `[AI VISION UNAVAILABLE — HUMAN PROOF REVIEW REQUIRED]: ${visionResult.findings}`
+        : `[AI EXTRACTED OCR & VISION MATCH PASSED]: ${visionResult.findings}`;
     } else if (noFileReason) {
       hasProof = false;
     }
@@ -786,6 +788,12 @@ router.get('/:id/proof',async(req,res)=>{
     const record=await prisma.delivery.findUnique({where:{id:req.params.id},include:{po:{include:{mr:true}}}});
     if (!record?.hasProof || !record.po.mr?.projectId || !record.proofFileUrl?.startsWith('deliveries/')) return res.sendStatus(404);
     await assertBackendProjectAccess(prisma,userId,userRole,record.po.mr.projectId);
+    const blobObj = await downloadPrivateAttachmentIfBlob(record.proofFileUrl);
+    if (blobObj) {
+      res.set('Cache-Control', 'private, no-store');
+      res.set('Content-Type', blobObj.contentType);
+      return res.send(blobObj.buffer);
+    }
     res.set('Cache-Control','private, no-store').json({url:await generateDownloadUrl(record.proofFileUrl)});
   } catch {res.sendStatus(403);}
 });

@@ -24,9 +24,13 @@ export default function SubcontractPaymentForm({
     paidAt: new Date(new Date().getTime() + 8 * 60 * 60 * 1000).toISOString().split('T')[0] // GMT+8 today
   });
 
+  const latestPayment = billing.payments?.[0] || null;
   const isPaid = billing.paymentStatus === 'PAID' || billing.status === 'PAID';
-  const isEndorsed = billing.endorsedForPayment;
+  const isEndorsed = Boolean(billing.endorsedForPayment) || billing.approvalStatus === 'FOR_APPROVAL';
   const isDirector = userRole === 'PROJECT_DIRECTOR' || userRole === 'SUPER_ADMIN';
+  const displayMethod = latestPayment?.method || billing.paymentMethod || 'N/A';
+  const displayRef = latestPayment?.referenceNumber || billing.paymentRef || 'N/A';
+  const displayDate = latestPayment?.paymentDate || billing.paidAt;
 
   const handleEndorse = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,9 +106,9 @@ export default function SubcontractPaymentForm({
         <div style={{ textAlign: 'center', padding: '40px 20px', background: 'rgba(16, 185, 129, 0.1)', borderRadius: '8px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
           <div style={{ fontSize: '3rem', marginBottom: '10px' }}>✅</div>
           <h3 style={{ color: '#10b981', margin: '0 0 10px 0' }}>Payment Released</h3>
-          <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}>Method: <strong>{billing.paymentMethod}</strong></p>
-          <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}>Reference: <strong>{billing.paymentRef}</strong></p>
-          <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}>Approved Date: <strong>{billing.paidAt ? new Date(billing.paidAt).toLocaleDateString() : 'N/A'}</strong></p>
+          <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}>Method: <strong>{displayMethod}</strong></p>
+          <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}>Reference: <strong>{displayRef}</strong></p>
+          <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}>Approved Date: <strong>{displayDate ? new Date(displayDate).toLocaleDateString() : 'N/A'}</strong></p>
         </div>
       ) : isEndorsed ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -116,15 +120,15 @@ export default function SubcontractPaymentForm({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', fontSize: '0.9rem' }}>
               <div>
                 <span style={{ display: 'block', color: 'var(--text-secondary)' }}>Method</span>
-                <strong style={{ color: 'var(--text-primary)' }}>{billing.paymentMethod}</strong>
+                <strong style={{ color: 'var(--text-primary)' }}>{displayMethod}</strong>
               </div>
               <div>
                 <span style={{ display: 'block', color: 'var(--text-secondary)' }}>Reference</span>
-                <strong style={{ color: 'var(--text-primary)' }}>{billing.paymentRef || 'N/A'}</strong>
+                <strong style={{ color: 'var(--text-primary)' }}>{displayRef}</strong>
               </div>
               <div>
                 <span style={{ display: 'block', color: 'var(--text-secondary)' }}>Date</span>
-                <strong style={{ color: 'var(--text-primary)' }}>{billing.paidAt ? new Date(billing.paidAt).toLocaleDateString() : 'N/A'}</strong>
+                <strong style={{ color: 'var(--text-primary)' }}>{displayDate ? new Date(displayDate).toLocaleDateString() : 'N/A'}</strong>
               </div>
               <div>
                 <span style={{ display: 'block', color: 'var(--text-secondary)' }}>Amount</span>

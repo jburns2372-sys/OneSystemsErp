@@ -25,7 +25,7 @@ export default function BatchGeneratorClient({ periods, accounts }: { periods: a
       formData.periodId, 
       formData.paymentMethodType, 
       formData.accountId, 
-      'admin-user' // Hardcoded for demo
+      ''
     );
     
     setLoading(false);
@@ -49,7 +49,7 @@ export default function BatchGeneratorClient({ periods, accounts }: { periods: a
       formData.accountId,
       shortageAmount,
       `Insufficient funds for ${formData.paymentMethodType} batch`,
-      'admin-user',
+      '',
       formData.periodId
     );
     setLoading(false);

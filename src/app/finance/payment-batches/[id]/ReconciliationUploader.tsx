@@ -40,7 +40,7 @@ export default function ReconciliationUploader({ batchId, disabled }: { batchId:
         if (results.length === 0) throw new Error("No valid rows found in CSV.");
 
         setLoading(true);
-        const res = await reconcileBatch(batchId, results, 'admin-user');
+        const res = await reconcileBatch(batchId, results, '');
         setLoading(false);
 
         if (res.success) {

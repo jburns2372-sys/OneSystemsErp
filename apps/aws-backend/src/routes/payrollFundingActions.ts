@@ -1,19 +1,16 @@
 // @ts-nocheck
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { backendPrisma as prisma } from '../lib/prismaRls';
 import { submitTransaction, approveTransaction } from '../lib/workflow';
-import { requirePermission } from '../lib/permissions';
+import { handleModuleRouteError, resolveVerifiedBackendActor } from '../lib/erpModuleScope';
 
 const router = Router();
 
 router.post('/createFundingRequest', async (req, res) => {
   try {
-    const { periodId, destinationAccountId, userId, boqItemId } = req.body; // userId should be provided by authenticated request
-
-    // In a production backend, userId would typically be derived from an authenticated session/token,
-    // not directly from req.body. For this migration, we use the provided userId for actions and permissions.
-    await requirePermission(userId, 'PAYROLL', 'canSubmit');
+    const { periodId, destinationAccountId, boqItemId } = req.body ?? {};
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'PAYROLL', permissionAction: 'canSubmit' });
+    const userId = actor.userId;
 
     const period = await prisma.payrollPeriod.findUnique({
       where: { id: periodId },
@@ -89,16 +86,18 @@ router.post('/createFundingRequest', async (req, res) => {
       }
     }
 
+    // Return payrollPeriodId for Next.js revalidation
     return res.json({ success: true, requestId: request.id });
   } catch (error: any) {
-    console.error('Error creating funding request:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return handleModuleRouteError(res, error);
   }
 });
 
 router.post('/approveFundingRequest', async (req, res) => {
   try {
-    const { requestId, userId } = req.body; // userId should be provided by authenticated request
+    const { requestId } = req.body ?? {};
+    const actor = await resolveVerifiedBackendActor(req, { moduleName: 'PAYROLL', permissionAction: 'canApprove' });
+    const userId = actor.userId;
 
     const request = await prisma.payrollFundingRequest.findUnique({
       where: { id: requestId },
@@ -109,13 +108,7 @@ router.post('/approveFundingRequest', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Funding request not found' });
     }
     
-    // Fetch the user's role for permissions and maker-checker validation.
-    const actingUser = await prisma.user.findUnique({ where: { id: userId } });
-    if (!actingUser) {
-      return res.status(403).json({ success: false, error: 'User not found or unauthorized' });
-    }
-
-    await requirePermission(actingUser.id, 'PAYROLL', 'canApprove');
+    const actingUser = { id: actor.userId, role: actor.role };
       
     // Enforce Maker-Checker
     if (request.preparedById === actingUser.id && actingUser.role !== 'SUPER_ADMIN' && actingUser.role !== 'ADMIN') {

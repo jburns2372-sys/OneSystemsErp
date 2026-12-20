@@ -196,7 +196,7 @@ export default function PayrollPeriodClient({ period, workers, boqItems = [], ba
                       const validPayslips = period.payrolls.filter((p:any) => p.worker?.allowedPaymentMethod === 'GCash Only' && (p.paymentStatus === 'PENDING' || p.paymentStatus === 'UNPAID'));
                       if (validPayslips.length === 0) return alert('No valid unpaid GCash payslips found.');
                       
-                      const res = await generatePaymentBatch(period.id, 'GCASH', accountId, 'clxw8xxvj0000vwu4xxw8xxvj');
+                      const res = await generatePaymentBatch(period.id, 'GCASH', accountId, '');
                       if (!res.success) return alert(res.error);
                       
                       const csvContent = "data:text/csv;charset=utf-8,Worker,GCash Number,Amount\n" + validPayslips.map((p:any) => `${p.worker?.firstName} ${p.worker?.lastName},${p.worker?.gcashNumber},${p.netPay}`).join("\n");
@@ -221,7 +221,7 @@ export default function PayrollPeriodClient({ period, workers, boqItems = [], ba
                       const validPayslips = period.payrolls.filter((p:any) => p.worker?.allowedPaymentMethod === 'Bank Transfer Only' && (p.paymentStatus === 'PENDING' || p.paymentStatus === 'UNPAID'));
                       if (validPayslips.length === 0) return alert('No valid unpaid Bank Transfer payslips found.');
                       
-                      const res = await generatePaymentBatch(period.id, 'BANK', accountId, 'clxw8xxvj0000vwu4xxw8xxvj');
+                      const res = await generatePaymentBatch(period.id, 'BANK_TRANSFER', accountId, '');
                       if (!res.success) return alert(res.error);
                       
                       const csvContent = "data:text/csv;charset=utf-8,Worker,Bank Name,Account Number,Amount\n" + validPayslips.map((p:any) => `${p.worker?.firstName} ${p.worker?.lastName},${p.worker?.bankName},${p.worker?.bankAccountNumber},${p.netPay}`).join("\n");
@@ -545,7 +545,7 @@ export default function PayrollPeriodClient({ period, workers, boqItems = [], ba
                       return;
                     }
                     
-                    const res = await createFundingRequest(period.id, selectedBankAccountId, 'clxw8xxvj0000vwu4xxw8xxvj', selectedBoqId || undefined);
+                    const res = await createFundingRequest(period.id, selectedBankAccountId, '', selectedBoqId || undefined);
                     if (res.success) {
                       alert('Funding Request Created!');
                       router.refresh();
@@ -569,7 +569,7 @@ export default function PayrollPeriodClient({ period, workers, boqItems = [], ba
                           <button
                             onClick={async () => {
                               if (!confirm('Are you sure you want to approve this funding request?')) return;
-                              const res = await approveFundingRequest(fr.id, 'clxw8xxvj0000vwu4xxw8xxvj');
+                              const res = await approveFundingRequest(fr.id, '');
                               if (res.success) {
                                 alert('Funding Request Approved!');
                                 router.refresh();

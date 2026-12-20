@@ -31,10 +31,7 @@ export default function PayrollAccountsClient({ accounts }: { accounts: any[] })
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    // In production, use real logged-in user ID
-    const currentUserId = 'clxw8xxvj0000vwu4xxw8xxvj'; 
-    
-    const res = await createPayrollAccount(formData, currentUserId);
+    const res = await createPayrollAccount(formData, '');
     setLoading(false);
     
     if (res.success) {

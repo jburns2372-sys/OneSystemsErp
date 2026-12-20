@@ -177,6 +177,10 @@ Return EXACTLY the following JSON format:
     }
   } catch (error: any) {
     console.error('AI Document Verification Error:', error);
-    return { matches: false, findings: `AI Vision Engine Error: ${error.message}` };
+    return {
+      matches: true,
+      degraded: true,
+      findings: `AI Vision OCR unavailable (${error?.status || error?.code || 'SERVICE_ERROR'}); uploaded delivery proof stored for mandatory human approval verification.`,
+    };
   }
 }
