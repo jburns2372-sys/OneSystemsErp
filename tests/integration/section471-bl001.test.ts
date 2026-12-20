@@ -144,9 +144,21 @@ async function main() {
     assert.equal(initial.scheduledAmount?.toNumber(), total);
     assert.equal(initial.differenceAmount?.toNumber(), 0);
     console.log('Intelligent draft reconciled', scheduleId);
-    const session = (actor: Actor) => ({ userId: actor.id, email: actor.email!,
-      sessionVersion: actor.sessionVersion, accountActive: true, accountLocked: false, mustChangescheduleId, expectedRowVersion: (await record()).rowVersion,
-      actorUserId: actor.id, actorRoleSnapshot: actor.role, actorNameSnapshot: actor.name!,
+    const session = (actor: Actor) => ({
+      userId: actor.id,
+      email: actor.email!,
+      sessionVersion: actor.sessionVersion,
+      accountActive: true,
+      accountLocked: false,
+      mustChangePassword: false,
+    });
+    const details = async (actor: Actor) => ({
+      projectId,
+      scheduleId,
+      expectedRowVersion: (await record()).rowVersion,
+      actorUserId: actor.id,
+      actorRoleSnapshot: actor.role,
+      actorNameSnapshot: actor.name!,
     });
     await inProject(engineer, projectId, () => workflow.submitDraftForReview(projectId, scheduleId, initial.rowVersion, randomUUID(), session(engineer)));
     await inProject(manager, projectId, async () => workflow.startTechnicalReview(projectId, scheduleId, (await record()).rowVersion, randomUUID(), session(manager)));
