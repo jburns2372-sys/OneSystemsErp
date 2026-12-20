@@ -1160,12 +1160,12 @@ export async function scanAllProjectsForIdentityCheck(
   if (typeof client?.$queryRaw === 'function' && params.rlsScopeProjectId) {
     try {
       const rpcRows = (await client.$queryRaw`SELECT public.phase9_check_project_identity_scope(
-        ${params.rlsScopeProjectId},
-        ${params.incoming.name},
-        ${params.incoming.client ?? null},
-        ${params.incoming.contractNumber ?? null},
-        ${params.incoming.sector},
-        ${params.incoming.employerId ?? null}
+        ${params.rlsScopeProjectId}::text,
+        ${params.incoming.name}::text,
+        ${params.incoming.client ?? null}::text,
+        ${params.incoming.contractNumber ?? null}::text,
+        ${params.incoming.sector}::text,
+        ${params.incoming.employerId ?? null}::text
       ) AS result`) as Array<{ result?: Record<string, unknown> }>;
       const res = rpcRows?.[0]?.result;
       if (res && typeof res === 'object' && typeof res.decision === 'string') {
@@ -1432,16 +1432,16 @@ export async function scanAndEvaluateCrossProjectDocumentOwnership(
   if (typeof client?.$queryRaw === 'function') {
     try {
       const rpcRows = (await client.$queryRaw`SELECT public.phase9_check_document_ownership_scope(
-        ${params.selectedProjectId},
-        ${params.incomingSha256},
-        ${params.incomingRole},
-        ${params.incomingFingerprint.boqStructureHash ?? null},
-        ${params.incomingFingerprint.contractIdentityHash ?? null},
-        ${params.incomingFingerprint.normalizedTextHash ?? null},
-        ${params.incomingFingerprint.contractRefs as string[]},
-        ${params.incomingFingerprint.recalculatedTotal ?? null},
-        ${params.incomingFingerprint.payItemCount},
-        ${params.incomingFingerprint.isGenericTemplate}
+        ${params.selectedProjectId}::text,
+        ${params.incomingSha256}::text,
+        ${params.incomingRole}::text,
+        ${params.incomingFingerprint.boqStructureHash ?? null}::text,
+        ${params.incomingFingerprint.contractIdentityHash ?? null}::text,
+        ${params.incomingFingerprint.normalizedTextHash ?? null}::text,
+        ${params.incomingFingerprint.contractRefs as string[]}::text[],
+        ${params.incomingFingerprint.recalculatedTotal ?? null}::numeric,
+        ${params.incomingFingerprint.payItemCount}::integer,
+        ${params.incomingFingerprint.isGenericTemplate}::boolean
       ) AS result`) as Array<{ result?: Record<string, unknown> }>;
       const res = rpcRows?.[0]?.result;
       if (res && typeof res === 'object' && typeof res.decision === 'string') {
