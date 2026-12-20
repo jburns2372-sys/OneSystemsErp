@@ -264,10 +264,13 @@ export async function resolveBackendRequestProjectContext(
   if (req.method !== 'DELETE' && (m = relPath.match(/^subcontracting\/(packages|job-orders)\/([^/?#]+)(?:\/.*)?$/i))) {
     ordinaryKind = m[1].toLowerCase() === 'packages' ? 'PACKAGE' : 'JOB_ORDER'; ordinaryId = decodeURIComponent(m[2]);
   }
-  if (['subcontractingActions/getSubcontractPackageById','subcontractingActions/updateSubcontractPackage','subcontractingActions/updateFullSubcontractPackage'].includes(relPath)) { ordinaryKind = 'PACKAGE'; ordinaryId = req.body?.id; }
+  if (['subcontractingActions/getSubcontractPackageById','subcontractingActions/updateSubcontractPackage','subcontractingActions/updateFullSubcontractPackage','subcontractingActions/updateSubcontractPackageStatus'].includes(relPath)) { ordinaryKind = 'PACKAGE'; ordinaryId = req.body?.id; }
   if (['jobOrderActions/getJobOrderById','jobOrderActions/updateJobOrder'].includes(relPath)) { ordinaryKind = 'JOB_ORDER'; ordinaryId = req.body?.id; }
   if (ordinaryKind && typeof ordinaryId === 'string' && ordinaryId) addCandidate(await querySingleProjectResolver(Prisma.sql`SELECT public.uboq_h02_record_project(${ordinaryKind}::text,${ordinaryId}::text) AS proj`));
-  if (relPath.startsWith('payroll/') && typeof req.body?.payrollPeriodId === 'string') addCandidate(await querySingleProjectResolver(Prisma.sql`SELECT public.uboq_resolve_payroll_period_project(${req.body.payrollPeriodId}::text) AS proj`));
+  const resolvedPayrollPeriodId =
+    (relPath.startsWith('payroll/') && typeof req.body?.payrollPeriodId === 'string' ? req.body.payrollPeriodId : null) ||
+    ((relPath.startsWith('payrollAiValidator/') || relPath.startsWith('paymentBatchActions/') || relPath.startsWith('payrollFundingActions/')) && typeof req.body?.periodId === 'string' ? req.body.periodId : null);
+  if (resolvedPayrollPeriodId) addCandidate(await querySingleProjectResolver(Prisma.sql`SELECT public.uboq_resolve_payroll_period_project(${resolvedPayrollPeriodId}::text) AS proj`));
 
   const allCandidateProjectIds = Array.from(candidates);
   const primaryProjectId = allCandidateProjectIds[0] ?? null;

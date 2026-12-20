@@ -79,7 +79,7 @@ router.post('/submitPayrollForReview', async (req, res) => {
           actionType: 'PAYROLL_SUBMIT_REVIEW',
           module: 'PAYROLL',
           recordId: periodId,
-          performedById: currentUserId,
+          userId: currentUserId,
           remarks: 'Payroll period submitted to Approver'
         }
       });
@@ -106,7 +106,7 @@ router.post('/approveAndLockPayroll', async (req, res) => {
           actionType: 'PAYROLL_APPROVED_LOCKED',
           module: 'PAYROLL',
           recordId: periodId,
-          performedById: currentUserId,
+          userId: currentUserId,
           remarks: 'Payroll period approved and locked.'
         }
       });
