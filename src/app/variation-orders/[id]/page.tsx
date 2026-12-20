@@ -17,7 +17,8 @@ import {
   approveVariationOrderStage,
   deleteVariationOrder,
   deleteVariationOrderItem,
-  updateVariationOrderDetails
+  updateVariationOrderDetails,
+  uploadVariationOrderDocument
 } from '@/app/actions/variationOrderActions';
 import { preCheckVariationOrder } from '@/app/actions/aiVariationValidationActions';
 import AIValidationPanel from '@/components/VariationOrders/AIValidationPanel';
@@ -35,6 +36,35 @@ export default function VariationOrderDetailPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [showApprovalHistory, setShowApprovalHistory] = useState(false);
+  const [docUploading, setDocUploading] = useState(false);
+
+  const handleSupportingDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !vo) return;
+    setDocUploading(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+      const contentBase64 = btoa(binary);
+      await uploadVariationOrderDocument({
+        voId,
+        projectId: vo.projectId,
+        fileName: file.name,
+        mimeType: file.type || 'application/pdf',
+        contentBase64,
+        documentCategory: 'SIGNED_VO_INSTRUCTION',
+      });
+      toast.success(`Supporting document "${file.name}" attached.`);
+      await fetchVO();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to upload supporting document');
+    } finally {
+      setDocUploading(false);
+      e.target.value = '';
+    }
+  };
 
   useEffect(() => {
     fetchVO();
@@ -474,6 +504,53 @@ export default function VariationOrderDetailPage() {
             )}
           </table>
         </div>
+      </div>
+
+      {/* SUPPORTING SOURCE DOCUMENTS */}
+      <div style={{ marginBottom: '24px', padding: '20px', background: 'var(--glass-bg)', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <FileText size={16} style={{ color: 'var(--accent-color)' }} /> Supporting Source Documents ({vo.documents?.length || 0})
+          </h3>
+          <label
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '8px',
+              fontSize: '0.8rem', fontWeight: '600', cursor: docUploading ? 'not-allowed' : 'pointer',
+              background: 'rgba(0,176,255,0.1)', color: 'var(--accent-color)', border: '1px solid rgba(0,176,255,0.3)'
+            }}
+          >
+            <UploadCloud size={14} /> {docUploading ? 'Uploading...' : 'Attach Supporting Document'}
+            <input
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.xlsx"
+              disabled={docUploading}
+              onChange={handleSupportingDocUpload}
+              style={{ display: 'none' }}
+              data-testid="vo-supporting-doc-input"
+            />
+          </label>
+        </div>
+        {!vo.documents || vo.documents.length === 0 ? (
+          <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', padding: '12px 0' }}>
+            No supporting source document attached yet. Attach a signed instruction or supporting PDF/XLSX to satisfy T11 Variation Order Register compliance.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {vo.documents.map((doc: any) => (
+              <div key={doc.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)' }}>
+                <div>
+                  <div style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-primary)' }}>{doc.fileName}</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    {doc.documentCategory || 'SUPPORTING_DOC'} &bull; {doc.fileType} &bull; {new Date(doc.createdAt).toLocaleString()}
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.7rem', fontWeight: 'bold', padding: '3px 8px', borderRadius: '10px', background: 'rgba(76,175,80,0.15)', color: '#4caf50' }}>
+                  ATTACHED
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* AI VALIDATION */}

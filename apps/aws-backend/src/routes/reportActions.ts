@@ -59,7 +59,7 @@ router.post('/getFinancialReport', async (req, res) => {
         expenses: { where: { status: 'APPROVED' }, select: { amount: true, netAmount: true, category: true } },
         projectCostLedgers: {
           where: { approvalStatus: 'APPROVED' },
-          select: { netAmount: true },
+          select: { netAmount: true, costCategory: true },
         },
       },
     });
@@ -87,13 +87,28 @@ router.post('/getFinancialReport', async (req, res) => {
     );
 
     const report = projects.map((p) => {
-      const ledgerTotal = (p.projectCostLedgers || []).reduce((sum, l) => sum + Number(l.netAmount || 0), 0);
-      const nonMaterialExpenseTotal = (p.expenses || [])
-        .filter((exp) => String(exp.category || '').toUpperCase() !== 'MATERIALS')
+      const ledgerRows = p.projectCostLedgers || [];
+      const ledgerTotal = ledgerRows.reduce((sum, l) => sum + Number(l.netAmount || 0), 0);
+      const ledgerCategories = new Set(ledgerRows.map((l) => String(l.costCategory || '').toUpperCase()));
+      const isMirroredByLedger = (expCategory: string): boolean => {
+        const cat = String(expCategory || '').toUpperCase();
+        if (cat === 'MATERIALS' && ledgerCategories.has('MATERIALS')) return true;
+        if ((cat === 'SUBCONTRACT_PAYMENT' || cat === 'SUBCONTRACT') && ledgerCategories.has('SUBCONTRACT')) return true;
+        if ((cat === 'LABOR_PAYROLL' || cat === 'PAYROLL') && ledgerCategories.has('LABOR_PAYROLL')) return true;
+        if (
+          (cat === 'EQUIPMENT' || cat === 'EQUIPMENT_MAINTENANCE') &&
+          (ledgerCategories.has('EQUIPMENT') || ledgerCategories.has('EQUIPMENT_MAINTENANCE'))
+        ) {
+          return true;
+        }
+        return false;
+      };
+      const nonMirroredExpenseTotal = (p.expenses || [])
+        .filter((exp) => !isMirroredByLedger(exp.category))
         .reduce((sum, exp) => sum + Number(exp.netAmount || exp.amount || 0), 0);
       const allExpenseTotal = (p.expenses || []).reduce((sum, exp) => sum + Number(exp.amount || 0), 0);
-      // Avoid double counting PO materials (in ProjectCostLedger) while retaining direct/petty-cash/payroll expenses
-      const totalActualCost = ledgerTotal > 0 ? ledgerTotal + nonMaterialExpenseTotal : allExpenseTotal;
+      // Avoid double counting PO materials, subcontract payments, payroll, and equipment already in ProjectCostLedger
+      const totalActualCost = ledgerTotal > 0 ? ledgerTotal + nonMirroredExpenseTotal : allExpenseTotal;
       return {
         projectId: p.id,
         projectName: p.name,

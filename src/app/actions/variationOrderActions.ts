@@ -239,3 +239,24 @@ export async function updateVariationOrderDetails(id: string, data: any): Promis
     throw new Error('Failed to update Variation Order: ' + error.message);
   }
 }
+
+export async function uploadVariationOrderDocument(input: {
+  voId: string;
+  projectId: string;
+  fileName: string;
+  mimeType: string;
+  contentBase64: string;
+  documentCategory?: string;
+  remarks?: string;
+}): Promise<VariationOrderDocument> {
+  try {
+    const result = await fetchWithAuth('/api/variationOrderActions/uploadVariationOrderDocument', {
+      method: 'POST',
+      body: JSON.stringify(input)
+    });
+    revalidatePath(`/variation-orders/${input.voId}`);
+    return result.data;
+  } catch (error: any) {
+    throw new Error('Failed to upload Variation Order supporting document: ' + error.message);
+  }
+}

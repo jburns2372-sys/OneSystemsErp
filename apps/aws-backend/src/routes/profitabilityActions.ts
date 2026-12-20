@@ -41,19 +41,32 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
     });
     const targetExecutionCost = project.procurementBenchmarkItems.length ? project.procurementBenchmarkItems.reduce((sum,b)=>sum+Number(b.totalCost),0) : benchmarkItems.reduce((acc, item) => acc + Number(item.revisedTotalCost || item.totalCost || 0), 0);
 
-    // 3. Actual Cost from ProjectCostLedger (approved entries) + approved non-material direct expenses
+    // 3. Actual Cost from ProjectCostLedger (approved entries) + approved direct expenses NOT already mirrored in ProjectCostLedger
     const costLedger = await prisma.projectCostLedger.findMany({
       where: { projectId, approvalStatus: 'APPROVED' },
     });
-    const directNonMaterialExpenses = await prisma.expense.findMany({
-      where: { projectId, status: 'APPROVED', category: { not: 'MATERIALS' } },
-      select: { netAmount: true, amount: true },
+    const ledgerCategories = new Set(costLedger.map((entry) => String(entry.costCategory || '').toUpperCase()));
+    const approvedExpenses = await prisma.expense.findMany({
+      where: { projectId, status: 'APPROVED' },
+      select: { netAmount: true, amount: true, category: true },
     });
+    const isMirroredByLedger = (expCategory: string): boolean => {
+      const cat = String(expCategory || '').toUpperCase();
+      if (cat === 'MATERIALS' && ledgerCategories.has('MATERIALS')) return true;
+      if ((cat === 'SUBCONTRACT_PAYMENT' || cat === 'SUBCONTRACT') && ledgerCategories.has('SUBCONTRACT')) return true;
+      if ((cat === 'LABOR_PAYROLL' || cat === 'PAYROLL') && ledgerCategories.has('LABOR_PAYROLL')) return true;
+      if (
+        (cat === 'EQUIPMENT' || cat === 'EQUIPMENT_MAINTENANCE') &&
+        (ledgerCategories.has('EQUIPMENT') || ledgerCategories.has('EQUIPMENT_MAINTENANCE'))
+      ) {
+        return true;
+      }
+      return false;
+    };
     const ledgerActualCost = costLedger.reduce((acc, entry) => acc + Number(entry.netAmount || 0), 0);
-    const directExpenseCost = directNonMaterialExpenses.reduce(
-      (acc, e) => acc + Number(e.netAmount || e.amount || 0),
-      0
-    );
+    const directExpenseCost = approvedExpenses
+      .filter((e) => !isMirroredByLedger(e.category))
+      .reduce((acc, e) => acc + Number(e.netAmount || e.amount || 0), 0);
     const actualCostIncurred = ledgerActualCost + directExpenseCost;
 
     // 4. Open Committed Cost from CommitmentLedger NET of already-delivered approved ledger entries (zero double-counting!)

@@ -133,6 +133,23 @@ router.post('/payment/issue', async (req, res) => {
         }
       });
 
+      // Keep the linked Delivery ProjectCostLedger entry payment status synchronized with AccountsPayable
+      const drRefNo = payable.delivery.receiptNumber || payable.delivery.id;
+      const pclPaymentStatus = newStatus === 'PAID' ? 'PAID' : newStatus === 'PARTIALLY_PAID' ? 'PARTIALLY_PAID' : 'UNPAID';
+      const pclUnpaidBalance = Math.max(0, Number((payable.amount - newPaidAmount).toFixed(2)));
+      await tx.projectCostLedger.updateMany({
+        where: {
+          projectId: resolvedProjectId,
+          referenceDocumentType: 'DELIVERY_RECEIPT',
+          referenceDocumentNo: drRefNo,
+        },
+        data: {
+          paidAmount: newPaidAmount,
+          unpaidBalance: pclUnpaidBalance,
+          paymentStatus: pclPaymentStatus,
+        },
+      });
+
       if (newStatus === 'PAID' || newStatus === 'ACCRUED') {
         await tx.expense.create({
           data: {

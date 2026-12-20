@@ -270,6 +270,8 @@ import {
 
 import { assertBackendProjectAccess } from '../lib/uboq/backendResourceGuard';
 import { normalizeBackendUom } from '../lib/uboq/backendResourceGuard';
+import { uploadFileToS3 } from '../services/s3.service';
+import path from 'node:path';
 
 const router = Router();
 
@@ -1237,6 +1239,84 @@ router.post('/updateVariationOrderDetails', async (req, res) => {
       data: safeUpdate
     });
     res.json({ success: true, data: updated });
+  } catch (error: any) {
+    res.status(voErrorStatus(error)).json({ success: false, error: error.message });
+  }
+});
+
+const ALLOWED_VO_DOC_MIME = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+
+function hasValidVoDocMagicBytes(buf: Buffer, mimeType: string): boolean {
+  if (buf.length < 4) return false;
+  if (mimeType === 'application/pdf') return buf.subarray(0, 5).toString('ascii') === '%PDF-';
+  if (mimeType === 'image/png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  if (mimeType === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (mimeType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    return buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+  }
+  return false;
+}
+
+router.post('/uploadVariationOrderDocument', async (req, res) => {
+  try {
+    const actor = requireVerifiedVoActor(req, { requireWrite: true });
+    if (!VO_MUTATION_ROLES.has(actor.role)) {
+      return res.status(403).json({ success: false, error: 'VO_DOCUMENT_UPLOAD_FORBIDDEN' });
+    }
+    const { voId, projectId, fileName, mimeType, contentBase64, documentCategory, remarks } = req.body ?? {};
+    const vo = await assertVoProjectAccessForActor(actor, voId);
+    if (projectId && projectId !== vo.projectId) {
+      return res.status(403).json({ success: false, error: 'VO_DOCUMENT_PROJECT_MISMATCH' });
+    }
+    const cleanMime = String(mimeType || '').trim().toLowerCase();
+    if (!ALLOWED_VO_DOC_MIME.has(cleanMime)) {
+      return res.status(400).json({ success: false, error: 'VO_DOCUMENT_UNSUPPORTED_TYPE: Only PDF, PNG, JPEG, or XLSX supporting documents are permitted.' });
+    }
+    if (typeof contentBase64 !== 'string' || !contentBase64.trim()) {
+      return res.status(400).json({ success: false, error: 'VO_DOCUMENT_CONTENT_REQUIRED' });
+    }
+    const rawBase64 = contentBase64.includes(',') ? contentBase64.split(',').pop()! : contentBase64;
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+      return res.status(400).json({ success: false, error: 'VO_DOCUMENT_INVALID_SIZE: File must be between 1 byte and 5 MB.' });
+    }
+    if (!hasValidVoDocMagicBytes(buffer, cleanMime)) {
+      return res.status(422).json({ success: false, error: 'VO_DOCUMENT_MAGIC_BYTE_MISMATCH: File contents do not match declared MIME type.' });
+    }
+    const rawBaseName = path.basename(String(fileName || 'supporting-document.pdf')).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const safeName = rawBaseName.slice(0, 120) || 'supporting-document.pdf';
+    const storageKey = `vo-documents/${vo.projectId}/${vo.id}/${Date.now()}-${safeName}`;
+    await uploadFileToS3(buffer, storageKey, cleanMime);
+
+    const doc = await prisma.variationOrderDocument.create({
+      data: {
+        variationOrderId: vo.id,
+        fileName: safeName,
+        fileType: cleanMime,
+        fileUrl: storageKey,
+        documentCategory: typeof documentCategory === 'string' && documentCategory.trim() ? documentCategory.trim().slice(0, 80) : 'SIGNED_VO_INSTRUCTION',
+        remarks: typeof remarks === 'string' && remarks.trim() ? remarks.trim().slice(0, 500) : null,
+        uploadedById: actor.userId,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: actor.userId,
+        userRole: actor.role,
+        moduleName: 'VARIATION_ORDERS',
+        transactionId: vo.id,
+        actionType: 'VO_DOCUMENT_UPLOADED',
+        newValue: JSON.stringify({ documentId: doc.id, fileName: doc.fileName, fileType: doc.fileType, category: doc.documentCategory }),
+      },
+    }).catch(() => {});
+
+    res.json({ success: true, data: doc });
   } catch (error: any) {
     res.status(voErrorStatus(error)).json({ success: false, error: error.message });
   }
