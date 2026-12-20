@@ -94,7 +94,13 @@ export default async function ViewSubcontractPackagePage({ params }: { params: P
         </div>
       </div>
 
-      <PackageWorkflowControls packageId={id} currentStatus={pkg.status} isLocked={(pkg as any).isLocked} canDelete={canDelete} />
+      <PackageWorkflowControls
+        packageId={id}
+        currentStatus={pkg.status}
+        isLocked={(pkg as any).isLocked}
+        canDelete={canDelete}
+        currentUser={__session ? { role: __session.role } : undefined}
+      />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
         <div style={{ backgroundColor: '#fff', padding: '24px', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
