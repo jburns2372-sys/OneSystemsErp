@@ -7,6 +7,7 @@ import { logout } from '@/app/actions/auth';
 
 export default function Sidebar({ permissions = {}, user }: { permissions?: Record<string, any>, user?: { name?: string | null, email?: string | null } | null }) {
   const pathname = usePathname();
+  const isCollectionsRoute = pathname === '/collections' || pathname?.startsWith('/collections/');
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -152,7 +153,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
 
       <nav style={{ flex: 1, padding: '10px', display: 'flex', flexDirection: 'column', gap: '4px', overflowY: 'auto', overflowX: 'hidden' }}>
         {visibleLinks.map((link) => {
-          const isActive = pathname === link.href || (link.href !== '/' && (pathname || '').startsWith(link.href) && (!link.subItems || link.subItems.every(sub => !(pathname || '').startsWith(sub.href))));
+          const isActive = (link.href === '/finance' && isCollectionsRoute) || pathname === link.href || (link.href !== '/' && (pathname || '').startsWith(link.href) && (!link.subItems || link.subItems.every(sub => !(pathname || '').startsWith(sub.href))));
           const hasActiveSub = link.subItems?.some(sub => (pathname || '').startsWith(sub.href));
 
           return (
@@ -176,6 +177,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
                   justifyContent: isCollapsed ? 'center' : 'flex-start'
                 }} 
                 className={`sidebar-link ${isActive ? 'active' : ''}`}
+                aria-current={isActive ? (pathname === link.href ? 'page' : 'location') : undefined}
                 title={isCollapsed ? link.name : ''}
               >
                 <span style={{ fontSize: '1.1rem' }}>{link.icon}</span>

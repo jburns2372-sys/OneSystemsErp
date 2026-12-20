@@ -1,35 +1,34 @@
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { runAIOrchestrator } from '@/lib/scheduling/aiOrchestrator';
+import { generateAndPersistIntelligentMasterSchedule } from '@/lib/scheduling/intelligent-schedule-generator';
 import { getSessionActor, checkSchedulingAccess } from '@/lib/scheduling/authUtils';
 import { prisma } from '@/lib/prisma';
 import * as crypto from 'crypto';
 import { verifyApiSession } from '@/lib/dal/auth';
 import { checkUserAccess } from '@/lib/accessControl';
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await verifyApiSession();
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const _authParams = await params;
-  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'EDIT');
+async function _rls_POST(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> },
+  session: { id: string; sessionVersion: number }
+) {
+  const { id: projectId } = await params;
+  const access = await checkUserAccess(session.id, projectId, 'Scheduling', 'EDIT');
   if (!access.allowed) {
     return NextResponse.json({ error: access.denialReason || 'Access Denied' }, { status: 403 });
   }
 
   try {
-    const { id: projectId } = await params;
-    
-    // 1. Session & PBAC
     let actor;
     try {
       actor = await getSessionActor();
-    } catch (e) {
+    } catch {
       if (process.env.SCHEDULING_GENERATION_MODE === 'RECONSTRUCTION_GATE_8C') {
-          actor = await prisma.user.findFirst({ where: { role: 'PROJECT_MANAGER' } });
-          if (!actor) return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+        actor = await prisma.user.findFirst({ where: { role: 'PROJECT_MANAGER' } });
+        if (!actor) return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
       } else {
-          return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+        return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
       }
     }
 
@@ -39,80 +38,103 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const body = await req.json().catch(() => ({}));
-    const idempotencyKey = body.idempotencyKey;
-    const lockedBOQVersionId = body.lockedBOQVersionId;
-    
-    // 2. Enforce explicit Idempotency for Gate 8C
+    const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined;
+
+    // Preserve explicit Gate 8C reconstruction mode without affecting general projects
     if (process.env.SCHEDULING_GENERATION_MODE === 'RECONSTRUCTION_GATE_8C') {
-        const expectedKey = `GATE8C:GENERATE:${projectId}:514c4bd4a7b188391c5ec7f04f198c2963035021a94b295a7b15d408ba831e17`;
-        if (idempotencyKey !== expectedKey) {
-            return NextResponse.json({ error: 'INVALID_IDEMPOTENCY_KEY' }, { status: 400 });
-        }
+      const expectedKey = `GATE8C:GENERATE:${projectId}:514c4bd4a7b188391c5ec7f04f198c2963035021a94b295a7b15d408ba831e17`;
+      if (idempotencyKey !== expectedKey) {
+        return NextResponse.json({ error: 'INVALID_IDEMPOTENCY_KEY' }, { status: 400 });
+      }
+      const activeVersion = await prisma.projectBOQVersion.findFirst({
+        where: { projectId, status: 'LOCKED' },
+      });
+      const result = await runAIOrchestrator({
+        projectId,
+        generationRequestId: idempotencyKey,
+        userId: actor.id,
+        consolidateBoq: body.consolidateBoq ?? true,
+        lockedBOQVersionId: activeVersion?.id,
+      });
+      if (!result.success) return NextResponse.json(result, { status: 400 });
+      return NextResponse.json({ success: true, scheduleId: (result as any).scheduleId });
     }
 
-    // Idempotency check in DB
+    // Idempotent replay check
     if (idempotencyKey) {
       const existing = await prisma.scheduleGenerationAudit.findFirst({
-         where: { generationRequestId: idempotencyKey, resultStatus: 'SUCCESS' }
+        where: { projectId, generationRequestId: idempotencyKey, resultStatus: 'SUCCESS' },
       });
-      if (existing) {
-         return NextResponse.json({ 
-           success: true, 
-           message: 'Idempotent replay: Schedule already generated successfully.',
-           scheduleId: existing.newScheduleId
-         });
+      if (existing?.newScheduleId) {
+        return NextResponse.json({
+          success: true,
+          message: 'Idempotent replay: Master Schedule already generated.',
+          scheduleId: existing.newScheduleId,
+        });
       }
     }
 
-    // 3. Locked BOQ Validation
-    const activeVersion = await prisma.projectBOQVersion.findFirst({
-        where: { projectId, status: 'LOCKED' }
-    });
-    
-    let resolvedBoqVersionId = activeVersion?.id;
-
-    if (!activeVersion) {
-        // Fallback: Check if the project itself has boqLocked = true (legacy/direct import)
-        const project = await prisma.project.findUnique({
-            where: { id: projectId },
-            select: { boqLocked: true }
-        });
-        
-        if (!project?.boqLocked) {
-            return NextResponse.json({ error: 'MISSING_LOCKED_BOQ_VERSION' }, { status: 400 });
-        }
-    }
-
-    if (lockedBOQVersionId && activeVersion && activeVersion.id !== lockedBOQVersionId) {
-        return NextResponse.json({ error: 'BOQ_VERSION_MISMATCH' }, { status: 400 });
-    }
-
     const generationRequestId = idempotencyKey || crypto.randomUUID();
+    const workDaysConfig = Array.isArray(body.workDays) ? body.workDays : undefined;
+    const scheduleName = typeof body.name === 'string' ? body.name : undefined;
 
-    const result = await runAIOrchestrator({
+    // Use the deterministic Industry Execution Method & Universal Document Intelligence generator
+    // (works reliably with ZERO hard OpenAI dependency, preserves ACTIVE_BASELINE, never mutates locked BOQ)
+    const generated = await generateAndPersistIntelligentMasterSchedule({
       projectId,
+      actorUserId: session.id,
+      actorSessionVersion: session.sessionVersion,
       generationRequestId,
-      userId: actor.id,
-      consolidateBoq: body.consolidateBoq ?? true,
-      lockedBOQVersionId: resolvedBoqVersionId
+      scheduleName,
+      workDaysConfig,
     });
 
-    if (!result.success) {
-      return NextResponse.json(result, { status: 400 });
+    if (!generated.success || !generated.scheduleId || !generated.plan) {
+      return NextResponse.json(
+        { error: generated.error || 'Failed to generate Master Schedule' },
+        { status: 400 }
+      );
     }
 
-    return NextResponse.json({ 
-      success: true, 
-      message: (result as any).message || 'Schedule successfully generated and balanced using Universal AI Orchestrator.',
-      warningCode: (result as any).warningCode,
-      scheduleId: (result as any).scheduleId,
-      reconciliation: { diff: (result as any).difference },
-      validationMetrics: (result as any).validationMetrics,
-      feasibilityFlags: (result as any).feasibilityFlags
+    return NextResponse.json({
+      success: true,
+      message: generated.plan.isPreliminaryPlanning
+        ? 'Preliminary Master Schedule generated (contractual timeline still pending).'
+        : 'Initial Project Master Schedule generated from project documents, Working BOQ and industry execution methods.',
+      warningCode: generated.warningCode,
+      scheduleId: generated.scheduleId,
+      classification: generated.plan.study.classification,
+      reconciliation: {
+        awardedContractAmount: generated.plan.awardedContractAmount,
+        scheduledAllocatedAmount: generated.plan.scheduledAllocatedAmount,
+        diff: generated.plan.reconciliationDifference,
+      },
+      summary: {
+        totalActivities: generated.plan.activities.length,
+        criticalPathCount: generated.plan.criticalPathCodes.length,
+        cpmWorkingDays: generated.plan.cpmProjectDurationWorkingDays,
+        exceedsContractualDeadline: generated.plan.exceedsContractualDeadline,
+        contractualVarianceDays: generated.plan.contractualVarianceDays,
+        isPreliminaryPlanning: generated.plan.isPreliminaryPlanning,
+      },
     });
-    
   } catch (error: any) {
-    console.error('Error in AI simulation route:', error);
+    console.error('Error generating Master Schedule:', error);
     return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 });
   }
+}
+
+export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
+  const __rlsSession = await verifyApiSession();
+  if (!__rlsSession) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const __rlsParams = await context.params;
+  if (!__rlsParams?.id) {
+    return NextResponse.json({ error: 'Missing project ID' }, { status: 400 });
+  }
+  return withUboqRlsContext(
+    { userId: __rlsSession.id, sessionVersion: __rlsSession.sessionVersion, projectId: __rlsParams.id },
+    () => _rls_POST(req, context, __rlsSession)
+  );
 }

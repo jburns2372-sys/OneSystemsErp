@@ -1,52 +1,26 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { loadSocWorkspace, requireSocSession, sanitizeSocError } from '@/lib/soc/socService';
 
-// GET: Fetch simulation stats (pass/fail/readiness score)
+export const dynamic = 'force-dynamic';
+
+function mapSocStatus(msg: string): number {
+  if (msg.startsWith('UNAUTHORIZED:')) return 401;
+  if (msg.startsWith('FORBIDDEN:')) return 403;
+  if (msg.startsWith('DBA_CUSTODY_PENDING:')) return 503;
+  return 500;
+}
+
 export async function GET() {
   try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const runsToday = await prisma.securitySimulationRun.count({
-      where: { startedAt: { gte: today } },
-    });
-
-    const passedRuns = await prisma.securitySimulationRun.count({
-      where: { startedAt: { gte: today }, overallResult: 'Passed' },
-    });
-
-    const failedRuns = await prisma.securitySimulationRun.count({
-      where: { startedAt: { gte: today }, overallResult: 'Failed' },
-    });
-
-    const allRuns = await prisma.securitySimulationRun.findMany({
-      where: { status: 'COMPLETED' },
-      select: { finalScore: true, detectionScore: true, responseScore: true, evidenceScore: true },
-    });
-
-    let avgFinalScore = 0;
-    let avgDetectionScore = 0;
-    let avgResponseScore = 0;
-    let avgEvidenceScore = 0;
-
-    if (allRuns.length > 0) {
-      avgFinalScore = allRuns.reduce((sum, run) => sum + (run.finalScore || 0), 0) / allRuns.length;
-      avgDetectionScore = allRuns.reduce((sum, run) => sum + (run.detectionScore || 0), 0) / allRuns.length;
-      avgResponseScore = allRuns.reduce((sum, run) => sum + (run.responseScore || 0), 0) / allRuns.length;
-      avgEvidenceScore = allRuns.reduce((sum, run) => sum + (run.evidenceScore || 0), 0) / allRuns.length;
-    }
-
+    const actor = await requireSocSession('VIEW');
+    const ws = await loadSocWorkspace(actor, { includeSimulated: true, feedLimit: 1 });
     return NextResponse.json({
-      runsToday,
-      passedRuns,
-      failedRuns,
-      readinessScore: avgFinalScore,
-      detectionScore: avgDetectionScore,
-      responseScore: avgResponseScore,
-      evidenceScore: avgEvidenceScore,
+      ...ws.simulationStats,
+      monitoringHealth: ws.monitoringHealth,
+      generatedAt: ws.generatedAt,
     });
-  } catch (error: any) {
-    console.error('Error fetching simulation stats:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (err) {
+    const msg = sanitizeSocError(err, 'Simulation statistics');
+    return NextResponse.json({ error: msg }, { status: mapSocStatus(msg) });
   }
 }

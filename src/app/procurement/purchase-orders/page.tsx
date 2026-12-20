@@ -1,4 +1,6 @@
-import { verifySession } from '@/lib/dal/auth';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 import styles from '../../projects/page.module.css';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
@@ -9,57 +11,36 @@ import { getUserPermissions } from '@/lib/permissions';
 export const dynamic = 'force-dynamic';
 
 export default async function ProcurementPage() {
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const sessionId = __session?.id || '';
-  let currentUser = null;
-  let permissions: Record<string, any> = {};
-
-  if (sessionId) {
-    currentUser = await prisma.user.findUnique({ where: { id: sessionId } });
-    if (currentUser) {
-      permissions = await getUserPermissions(currentUser.id);
-    }
-  }
-
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
-
-  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'SYSTEM_ADMIN';
-
-  const baseProjectFilter: any = {};
-  if (!isSuperAdmin) {
-    baseProjectFilter.userAssignments = {
-      some: { userId: sessionId, assignmentStatus: 'active' }
-    };
-  }
-
-  const mrFilter: any = { 
-    status: 'APPROVED',
-    purchaseOrders: { none: {} } 
+  const actor = await verifyOperationalSession();
+  if (!actor) return <Link href="/login">Sign in</Link>;
+  const {userId,role,sessionVersion} = actor;
+  const permissions = await getUserPermissions(userId);
+  if (!permissions.IS_ADMIN && !permissions.PURCHASE_ORDER?.canView) return <p role="alert">Purchase order access restricted.</p>;
+  const active = (await cookies()).get('activeProjectId')?.value;
+  const canCreate = permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canCreate || permissions.PURCHASE_ORDER?.canSubmit;
+  const load = async () => {
+    const dir = active && active !== 'ALL' ? {projects:[{id:active}],status:'OK'} :
+      await listAuthorizedProjectsBasic(prisma,{userId,sessionVersion},{previewRecent:true});
+    const rows = await Promise.all(dir.projects.map(({id:projectId}) =>
+      withUboqRlsContext({userId,sessionVersion,projectId},async()=>{
+        await assertProjectGraphOwnership(prisma,{userId,userRole:role,projectId});
+        const orders = await prisma.purchaseOrder.findMany({
+          where:{mr:{projectId},OR:[{canvassFormId:null},{canvassForm:{projectId}}]},
+          include:{supplier:{select:{name:true}},mr:{select:{project:{select:{name:true}}}}}
+        });
+        const requests = canCreate ? await prisma.materialRequest.findMany({
+          where:{projectId,status:'APPROVED',purchaseOrders:{none:{}},canvassForms:{none:{}}},
+          include:{project:true}
+        }) : [];
+        return {orders,requests};
+      })
+    ));
+    return {rows,limited:dir.status !== 'OK'};
   };
-  if (!isSuperAdmin) mrFilter.project = baseProjectFilter;
-  if (activeProjectId) mrFilter.projectId = activeProjectId;
-
-  const poFilter: any = {};
-  if (!isSuperAdmin || activeProjectId) {
-    poFilter.mr = { ...(!isSuperAdmin ? { project: baseProjectFilter } : {}) };
-    if (activeProjectId) poFilter.mr.projectId = activeProjectId;
-  }
-
-  // Ensure only users with canCreate or canSubmit on PURCHASE_ORDER see the pending MRFs
-  const canCreatePO = permissions['PURCHASE_ORDER']?.canCreate || permissions['PURCHASE_ORDER']?.canSubmit;
-
-  const pendingMRFs = canCreatePO ? await prisma.materialRequest.findMany({
-    where: mrFilter,
-    include: { project: true }
-  }) : [];
-
-  const pos = await prisma.purchaseOrder.findMany({
-    where: poFilter,
-    orderBy: { createdAt: 'desc' },
-    include: { supplier: true, mr: { include: { project: true } } }
-  });
-
+  const result = await load().catch(()=>null);
+  if (!result) return <p role="alert">Purchase orders unavailable. Check project access and retry.</p>;
+  const pos = result.rows.flatMap(row=>row.orders).sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime());
+  const pendingMRFs = result.rows.flatMap(row=>row.requests);
   return (
     <div className={styles.container}>
       <header className={styles.header}>
@@ -68,6 +49,7 @@ export default async function ProcurementPage() {
           <p>Manage all purchase orders and supplier transactions.</p>
         </div>
       </header>
+      {result.limited && <p role="status">Project directory limited. Select a project to check its orders.</p>}
 
       <PermissionGuard permissions={permissions} moduleName="PURCHASE_ORDER" action="canCreate">
         {pendingMRFs.length > 0 && (
@@ -129,7 +111,7 @@ export default async function ProcurementPage() {
                   </span>
                 </td>
                 <td>
-                  <Link href={`/procurement/${po.id}`} className={styles.actionLink}>View Details</Link>
+                  <Link href={`/procurement/purchase-orders/${po.id}`} className={styles.actionLink}>View Details</Link>
                 </td>
               </tr>
             ))}

@@ -4,6 +4,7 @@ import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -49,6 +50,16 @@ export async function processIssuanceSlip(issuanceId: string, warehousemanId: st
 
   if (result.success) {
     revalidatePath('/material-issuance');
+    revalidatePath('/inventory/stocks');
+    const committedProjectId = result.projectId || result.issuance?.projectId;
+    if (committedProjectId) {
+      await notifyProjectScheduleImpact({
+        projectId: committedProjectId,
+        eventType: 'MATERIAL_ISSUED',
+        sourceId: issuanceId,
+        idempotencyKey: `MATERIAL_ISSUED:${issuanceId}`,
+      });
+    }
   }
 
   return result;
@@ -62,6 +73,16 @@ export async function approveIssuanceSlip(issuanceId: string, accountantId: stri
 
   if (result.success) {
     revalidatePath('/material-issuance');
+    revalidatePath('/inventory/stocks');
+    const committedProjectId = result.projectId || result.issuance?.projectId;
+    if (committedProjectId) {
+      await notifyProjectScheduleImpact({
+        projectId: committedProjectId,
+        eventType: 'MATERIAL_ISSUED',
+        sourceId: issuanceId,
+        idempotencyKey: `MATERIAL_ISSUED_APPROVED:${issuanceId}`,
+      });
+    }
   }
 
   return result;
@@ -75,6 +96,7 @@ export async function rejectIssuanceSlip(issuanceId: string, userId: string) {
 
   if (result.success) {
     revalidatePath('/material-issuance');
+    revalidatePath('/inventory/stocks');
   }
 
   return result;

@@ -88,6 +88,13 @@ function rowStatusBadge(row: ClassifiedAwardedBoqRow): {
         color: '#fde68a',
         border: '1px solid rgba(245, 158, 11, 0.35)',
       };
+    case 'NEGOTIATED_CONTRACT':
+      return {
+        label: 'Negotiated Contract Ref',
+        bg: 'rgba(245, 158, 11, 0.2)',
+        color: '#fde68a',
+        border: '1px solid rgba(245, 158, 11, 0.55)',
+      };
     default:
       return {
         label: 'Note',
@@ -114,15 +121,32 @@ export default function ReadOnlyAwardedBoqTable({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<RowFilterMode>('ALL');
   const [selectedSheet, setSelectedSheet] = useState<string>('ALL');
+  const [boqLayer, setBoqLayer] = useState<'CONSOLIDATED' | 'DETAILED'>('CONSOLIDATED');
   const [page, setPage] = useState<number>(1);
+
+  const hasDetailedLayer = Boolean(
+    verification.detailedClassifiedRows && verification.detailedClassifiedRows.length > 0
+  );
+  const activeSourceRows =
+    boqLayer === 'DETAILED' && hasDetailedLayer
+      ? verification.detailedClassifiedRows!
+      : verification.classifiedRows;
 
   // Exclude HEADER_META legends (e.g. "(1)", "(2)", "(3)") from the user-facing BOQ rows.
   const visibleBaseRows = useMemo(
-    () => verification.classifiedRows.filter((r) => r.classification !== 'HEADER_META'),
-    [verification.classifiedRows]
+    () => activeSourceRows.filter((r) => r.classification !== 'HEADER_META'),
+    [activeSourceRows]
   );
 
-  const headerMetaExcludedCount = verification.classifiedRows.length - visibleBaseRows.length;
+  const headerMetaExcludedCount = activeSourceRows.length - visibleBaseRows.length;
+  const activePayItemCount = useMemo(
+    () => visibleBaseRows.filter((r) => r.classification === 'PAY_ITEM').length,
+    [visibleBaseRows]
+  );
+  const detailedPayItemCount = useMemo(
+    () => (verification.detailedClassifiedRows ?? []).filter((r) => r.classification === 'PAY_ITEM').length,
+    [verification.detailedClassifiedRows]
+  );
 
   const worksheetNames = useMemo(() => {
     const names = new Set<string>();
@@ -234,6 +258,77 @@ export default function ReadOnlyAwardedBoqTable({
         </div>
       )}
 
+      {/* Consolidated vs Detailed Layer Switcher (Zero Double-Counting) */}
+      {hasDetailedLayer && (
+        <div
+          data-testid="boq-layer-switcher"
+          style={{
+            marginBottom: '14px',
+            padding: '10px 14px',
+            borderRadius: '9px',
+            background: 'rgba(2, 6, 23, 0.55)',
+            border: '1px solid rgba(56, 189, 248, 0.25)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="boq-layer-consolidated-btn"
+              onClick={() => {
+                setBoqLayer('CONSOLIDATED');
+                setSelectedSheet('ALL');
+                setPage(1);
+              }}
+              style={{
+                padding: '6px 13px',
+                borderRadius: '7px',
+                border: boqLayer === 'CONSOLIDATED' ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.3)',
+                background: boqLayer === 'CONSOLIDATED' ? 'rgba(56,189,248,0.2)' : 'rgba(15,23,42,0.85)',
+                color: boqLayer === 'CONSOLIDATED' ? '#f8fafc' : '#cbd5e1',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Consolidated BOQ ({verification.counts.payItems} items)
+            </button>
+            <button
+              type="button"
+              data-testid="boq-layer-detailed-btn"
+              onClick={() => {
+                setBoqLayer('DETAILED');
+                setSelectedSheet('ALL');
+                setPage(1);
+              }}
+              style={{
+                padding: '6px 13px',
+                borderRadius: '7px',
+                border: boqLayer === 'DETAILED' ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.3)',
+                background: boqLayer === 'DETAILED' ? 'rgba(56,189,248,0.2)' : 'rgba(15,23,42,0.85)',
+                color: boqLayer === 'DETAILED' ? '#f8fafc' : '#cbd5e1',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Detailed Estimates ({detailedPayItemCount} items)
+            </button>
+          </div>
+          <span style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+            Both views summarize the same{' '}
+            <strong style={{ color: '#7dd3fc' }}>
+              {fmtPhp(verification.financialSummary?.estimatedDirectCost ?? verification.recalculatedTotal)}
+            </strong>{' '}
+            direct cost — totals are never double-counted.
+          </span>
+        </div>
+      )}
+
       {/* Search, Sheet & Row-Type Filter Controls (Purely Read-Only Filtering) */}
       <div
         style={{
@@ -297,7 +392,7 @@ export default function ReadOnlyAwardedBoqTable({
           {(
             [
               ['ALL', `All Rows (${visibleBaseRows.length})`],
-              ['PAY_ITEMS', `Pay Items (${verification.counts.payItems})`],
+              ['PAY_ITEMS', `Pay Items (${activePayItemCount})`],
               ['DISCREPANCIES', `Discrepancies (${discrepancyRowCount})`],
             ] as const
           ).map(([mode, label]) => {
@@ -436,8 +531,8 @@ export default function ReadOnlyAwardedBoqTable({
               <td style={{ padding: '10px', textAlign: 'right', borderTop: '1px solid rgba(148,163,184,0.3)', color: '#6ee7b7', whiteSpace: 'nowrap' }}>
                 {fmtPhp(verification.recalculatedTotal)}
               </td>
-              <td style={{ padding: '10px', borderTop: '1px solid rgba(148,163,184,0.3)', fontSize: '0.75rem', color: '#cbd5e1' }}>
-                {verification.calculationCheck}
+              <td style={{ padding: '10px', borderTop: '1px solid rgba(148,163,184,0.3)', fontSize: '0.75rem', color: verification.calculationCheck === 'NOT_EVALUATED' ? '#fde68a' : '#cbd5e1' }}>
+                {verification.calculationCheck === 'NOT_EVALUATED' ? 'Not Evaluated' : verification.calculationCheck}
               </td>
             </tr>
           </tfoot>

@@ -1,6 +1,8 @@
 import { verifySession } from '@/lib/dal/auth';
 // @ts-nocheck
-import styles from './page.module.css';
+import { getPreviewCoverage } from './actions/executiveActions';
+import ProjectSummaryTab from './projects/[id]/ProjectSummaryTab';
+import {withUboqRlsContext} from '@/lib/uboq/project-ownership';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 
@@ -53,7 +55,14 @@ export default async function Home() {
     redirect('/executive/home');
   }
 
+  const coverage = isSystemAdmin && stats.statsUnavailable && !simulatedRole
+    ? await getPreviewCoverage('ALL').catch(()=>null) : null;
+  const active = coverage?.projects.find(p=>p.id === cookieStore.get('activeProjectId')?.value);
+  const summary = active ? await withUboqRlsContext(
+    {projectId:active.id,userId:sessionId,sessionVersion:__session.sessionVersion ?? 0},
+    ()=>ProjectSummaryTab({projectId:active.id})
+  ).catch(()=>null) : null;
   return (
-    <RoleDashboardClient stats={stats} isSystemAdmin={isSystemAdmin} initialRole={primaryRole} />
+    <RoleDashboardClient scopedSummary={summary && <section><h2>{active?.name} · Project figures</h2>{summary}</section>} coverage={coverage} stats={stats} isSystemAdmin={isSystemAdmin} initialRole={primaryRole} />
   );
 }

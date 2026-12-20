@@ -1,61 +1,50 @@
-import { verifySession } from '@/lib/dal/auth';
+import { verifyOperationalSession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import DeleteCanvassButton from './DeleteCanvassButton';
 
+import { getUserPermissions } from '@/lib/permissions';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { redirect } from 'next/navigation';
+
 export default async function CanvassingDashboard() {
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const sessionId = __session?.id || '';
-  const simulatedRole = cookieStore.get('simulatedRole')?.value;
-  
-  let isSuperAdmin = false;
-  if (sessionId) {
-    const user = await prisma.user.findUnique({ where: { id: sessionId } });
-    if (user) {
-      const role = simulatedRole || user.role;
-      isSuperAdmin = role === 'SUPER_ADMIN';
-    }
-  }
-  let activeProjectId = cookieStore.get('activeProjectId')?.value || null;
-  if (activeProjectId) {
-    const projExists = await prisma.project.findUnique({ where: { id: activeProjectId } });
-    if (!projExists) {
-      activeProjectId = null;
-    }
-  }
-
-  const baseProjectFilter: any = {};
-  if (!isSuperAdmin) {
-    baseProjectFilter.userAssignments = {
-      some: { userId: sessionId, assignmentStatus: 'active' }
-    };
-  }
-
-  const mrFilter: any = { status: 'APPROVED' };
-  if (!isSuperAdmin) mrFilter.project = baseProjectFilter;
-  if (activeProjectId) mrFilter.projectId = activeProjectId;
-
-  const canvassFilter: any = {};
-  if (!isSuperAdmin || activeProjectId) {
-    canvassFilter.mr = { ...(!isSuperAdmin ? { project: baseProjectFilter } : {}) };
-    if (activeProjectId) canvassFilter.mr.projectId = activeProjectId;
-  }
-
-  const mrfForCanvass = await prisma.materialRequest.findMany({
-    where: mrFilter,
-    include: { project: true, items: true, canvassForms: true }
-  });
-
-  const activeCanvassForms = await prisma.canvassForm.findMany({
-    where: canvassFilter,
-    orderBy: { createdAt: 'desc' },
-    include: {
-      mr: true,
-      quotations: true
-    }
-  });
+  const actor = await verifyOperationalSession();
+  if (!actor) redirect('/login');
+  const {userId,sessionVersion,role} = actor;
+  const permissions = await getUserPermissions(userId);
+  const unavailable = <section role="alert"><h2>Canvassing unavailable</h2>
+    <p>Check project access and retry. Your requests are unchanged.</p>
+    <Link href="/material-requests">Open Material Requests</Link></section>;
+  if (!permissions.IS_ADMIN && !(permissions.PROCUREMENT as {canView?:boolean}|undefined)?.canView) return unavailable;
+  const jar = await cookies();
+  const selected = jar.get('activeProjectId')?.value;
+  const isSuperAdmin = role === 'SUPER_ADMIN' && (jar.get('simulatedRole')?.value || role) === role;
+  const load = async () => {
+    const directory = selected && selected !== 'ALL' ? {projects:[{id:selected}],status:'OK'} :
+      await listAuthorizedProjectsBasic(prisma,{userId,sessionVersion},{previewRecent:true});
+    if (!directory.projects.length) return null;
+    const rows = await Promise.all(directory.projects.map(({id:projectId}) =>
+      withUboqRlsContext({userId,sessionVersion,projectId},async()=>{
+        await assertProjectGraphOwnership(prisma,{userId,userRole:role,projectId});
+        const requests = await prisma.materialRequest.findMany({
+          where:{projectId,status:'APPROVED',canvassForms:{none:{}}},
+          select:{id:true,mrNumber:true,dateNeeded:true,priority:true,project:{select:{name:true}},_count:{select:{items:true}}},
+          orderBy:{dateNeeded:'asc'}
+        });
+        const forms = await prisma.canvassForm.findMany({
+          where:{projectId,mr:{projectId}},orderBy:{createdAt:'desc'},
+          select:{id:true,canvassNumber:true,status:true,mr:{select:{mrNumber:true}},_count:{select:{quotations:true}}}
+        });
+        return {requests,forms};
+      })));
+    return {rows,partial:directory.status!=='OK'};
+  };
+  const data = await load().catch(()=>null);
+  if (!data) return unavailable;
+  const mrfForCanvass = data.rows.flatMap(r=>r.requests);
+  const activeCanvassForms = data.rows.flatMap(r=>r.forms);
 
   return (
     <div>
@@ -65,10 +54,11 @@ export default async function CanvassingDashboard() {
         </h1>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+      {data.partial && <p>Showing recent authorized projects only.</p>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,520px),1fr))', gap: '20px' }}>
         
         {/* MRFs Awaiting Canvass */}
-        <div className="glass-card">
+        <div className="glass-card" style={{overflowX:"auto"}}>
           <h3 style={{ color: 'var(--text-primary)', borderBottom: '1px solid var(--glass-border)', paddingBottom: '10px' }}>
             📋 Approved MRFs Ready for Canvass
           </h3>
@@ -85,23 +75,13 @@ export default async function CanvassingDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {mrfForCanvass.map((mr: any) => (
+                {mrfForCanvass.map((mr) => (
                   <tr key={mr.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                    <td style={{ padding: '12px 8px', color: '#fff' }}>{mr.mrNumber}</td>
+                    <td style={{ padding: '12px 8px', color: '#fff' }}><Link href={'/material-requests/'+mr.id}>{mr.mrNumber}</Link><br/><small>{mr.priority} · Needed {mr.dateNeeded?.toLocaleDateString('en-PH',{timeZone:'Asia/Manila',year:'numeric',month:'short',day:'numeric'}) || 'TBA'}</small></td>
                     <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{mr.project.name}</td>
-                    <td style={{ padding: '12px 8px' }}>{mr.items.length}</td>
+                    <td style={{ padding: '12px 8px' }}>{mr._count.items}</td>
                     <td style={{ padding: '12px 8px' }}>
-                      {mr.canvassForms && mr.canvassForms.length > 0 ? (
-                        <button disabled style={{
-                          background: 'transparent',
-                          border: '1px solid var(--glass-border)',
-                          color: 'var(--text-secondary)',
-                          padding: '6px 12px',
-                          borderRadius: '4px',
-                          cursor: 'not-allowed'
-                        }}>Canvass Created</button>
-                      ) : (
-                        <Link href={`/procurement/canvassing/new?mrId=${mr.id}`}>
+                      <Link href={`/procurement/canvassing/new?mrId=${mr.id}`}>
                           <button style={{
                             background: 'rgba(0, 240, 255, 0.1)',
                             border: '1px solid var(--accent-color)',
@@ -111,7 +91,6 @@ export default async function CanvassingDashboard() {
                             cursor: 'pointer'
                           }}>Start Canvass</button>
                         </Link>
-                      )}
                     </td>
                   </tr>
                 ))}
@@ -121,7 +100,7 @@ export default async function CanvassingDashboard() {
         </div>
 
         {/* Active Canvass Forms */}
-        <div className="glass-card">
+        <div className="glass-card" style={{overflowX:"auto"}}>
           <h3 style={{ color: 'var(--text-primary)', borderBottom: '1px solid var(--glass-border)', paddingBottom: '10px' }}>
             🔍 Active Canvass Forms
           </h3>
@@ -143,7 +122,7 @@ export default async function CanvassingDashboard() {
                   <tr key={cf.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                     <td style={{ padding: '12px 8px', color: '#fff', fontWeight: 'bold' }}>{cf.canvassNumber}</td>
                     <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{cf.mr?.mrNumber}</td>
-                    <td style={{ padding: '12px 8px' }}>{cf.quotations.length}</td>
+                    <td style={{ padding: '12px 8px' }}>{cf._count.quotations}</td>
                     <td style={{ padding: '12px 8px' }}>
                       <span style={{
                         padding: '4px 8px',
@@ -181,3 +160,4 @@ export default async function CanvassingDashboard() {
     </div>
   );
 }
+

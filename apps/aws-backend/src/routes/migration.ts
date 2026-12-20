@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 
-const prisma = new PrismaClient(); // Initialize Prisma client for AWS backend
+import { backendPrisma as prisma } from '../lib/prismaRls';
 
 const router = Router();
 

@@ -4,6 +4,7 @@ import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -45,6 +46,15 @@ export async function approvePurchaseOrder(poId: string) {
 
   if (result.success) {
     revalidatePath('/procurement/purchase-orders');
+    const committedProjectId = result.projectId || result.po?.mr?.projectId;
+    if (committedProjectId) {
+      await notifyProjectScheduleImpact({
+        projectId: committedProjectId,
+        eventType: 'PURCHASE_ORDER_COMMITTED',
+        sourceId: poId,
+        idempotencyKey: `PURCHASE_ORDER_COMMITTED:${poId}`,
+      });
+    }
   }
 
   return result;

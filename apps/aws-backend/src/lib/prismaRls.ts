@@ -143,6 +143,11 @@ export async function resolveBackendRequestProjectContext(
   addCandidate(req.headers['x-active-project-id']);
   addCandidate(req.body?.projectId);
   addCandidate(req.body?.activeProjectId);
+  addCandidate(req.body?.data?.projectId);
+  addCandidate(req.body?.expenseData?.projectId);
+  addCandidate(req.body?.voData?.projectId);
+  addCandidate(req.body?.returnData?.projectId);
+  addCandidate(req.body?.packageData?.projectId);
   addCandidate(req.query?.projectId);
 
   const relPath = (req.path || '').replace(/^\/+/, '');
@@ -154,6 +159,8 @@ export async function resolveBackendRequestProjectContext(
   } else if ((m = relPath.match(/^issuance\/consolidated-items\/([^/?#]+)/i))) {
     addCandidate(decodeURIComponent(m[1]));
   } else if ((m = relPath.match(/^finance\/consolidated-items\/([^/?#]+)/i))) {
+    addCandidate(decodeURIComponent(m[1]));
+  } else if ((m = relPath.match(/^scheduling\/([^/?#]+)/i))) {
     addCandidate(decodeURIComponent(m[1]));
   } else if ((m = relPath.match(/^consolidation\/([^/?#]+)/i)) && m[1].toLowerCase() !== 'items') {
     addCandidate(decodeURIComponent(m[1]));
@@ -171,7 +178,7 @@ export async function resolveBackendRequestProjectContext(
   } else if ((m = relPath.match(/^procurement\/po\/([^/?#]+)\/(approve|submit)/i))) {
     const poId = decodeURIComponent(m[1]);
     addCandidate(await querySingleProjectResolver(Prisma.sql`SELECT uboq_resolve_po_id_project(${poId}::text) AS proj`));
-  } else if (relPath.startsWith('procurement/po/from-mrf') && typeof req.body?.mrId === 'string') {
+  } else if ((relPath.startsWith('procurement/po/from-mrf') || (req.method === 'POST' && /^canvass[/]?$/.test(relPath))) && typeof req.body?.mrId === 'string') {
     addCandidate(
       await querySingleProjectResolver(Prisma.sql`SELECT uboq_resolve_mr_project(${req.body.mrId}::text) AS proj`)
     );
@@ -266,3 +273,4 @@ export async function resolveBackendRequestProjectContext(
   const primaryProjectId = allCandidateProjectIds[0] ?? null;
   return { allCandidateProjectIds, primaryProjectId };
 }
+

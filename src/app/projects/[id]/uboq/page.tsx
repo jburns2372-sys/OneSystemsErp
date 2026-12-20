@@ -12,10 +12,10 @@ import ReadOnlyAwardedBoqTable from './ReadOnlyAwardedBoqTable';
 import AwardedBoqReconciliationPanel from '../AwardedBoqReconciliationPanel';
 import ContractReconciliationBanner from '../ContractReconciliationBanner';
 import {
-  reconcileProjectContractDocuments,
-  type ExtractedContractDocument,
-} from '@/lib/uboq/contract-document-extractor';
-import type { DocumentRelevanceAssessment } from '@/lib/uboq/project-relevance';
+  buildProjectContractExtractionSummary,
+  loadProjectDocumentProcessingOverlays,
+  mergeDocumentMetadataWithOverlay,
+} from '@/lib/uboq/document-processing-overlay';
 import {
   reconcileImportedAwardedBoqCandidates,
   type AwardedBoqVerificationReport,
@@ -57,10 +57,14 @@ function extractSnapshotTotals(stagedConsolidationJson: unknown): {
 
 export default async function ProjectUboqWorkbenchPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ mapping?: string }>;
 }) {
   const { id: projectId } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const openMappingRecovery = resolvedSearchParams.mapping === '1' || resolvedSearchParams.mapping === 'true';
 
   const actor = await verifyOperationalSession();
   if (!actor) {
@@ -87,7 +91,7 @@ export default async function ProjectUboqWorkbenchPage({
           userRole: actor!.role,
           projectId,
         });
-        return Promise.all([
+        const baseResults = await Promise.all([
           prisma.project.findUnique({
             where: { id: projectId },
             select: {
@@ -171,6 +175,12 @@ export default async function ProjectUboqWorkbenchPage({
             select: { id: true, name: true, workflowStatus: true },
           }),
         ]);
+        const reprocessOverlays = await loadProjectDocumentProcessingOverlays(
+          prisma,
+          projectId,
+          baseResults[7].map((d) => d.id)
+        );
+        return [...baseResults, reprocessOverlays] as const;
       }
     );
   }
@@ -204,6 +214,7 @@ export default async function ProjectUboqWorkbenchPage({
     canApprove,
     canSyncSchedule,
     eligibleSchedule,
+    reprocessOverlays,
   ] = dashboardData;
 
   if (!project) {
@@ -332,19 +343,34 @@ export default async function ProjectUboqWorkbenchPage({
       ? `Draft (${latestDraft.versionLabel})`
       : 'No BOQ Saved Yet';
 
-  const latestBoqDocRaw = sourceDocumentsRaw.find((d) => d.documentRole === 'CONTRACT_BOQ') ?? sourceDocumentsRaw[0] ?? null;
+  const latestBoqDocRaw =
+    sourceDocumentsRaw.find((d) => {
+      const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+      return d.documentRole === 'CONTRACT_BOQ' || m.effectiveDocumentRole === 'CONTRACT_BOQ';
+    }) ??
+    sourceDocumentsRaw.find((d) => {
+      const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+      return Boolean(m.awardedBoqVerification);
+    }) ??
+    sourceDocumentsRaw[0] ??
+    null;
+
+  const latestBoqMergedMeta = latestBoqDocRaw
+    ? mergeDocumentMetadataWithOverlay(latestBoqDocRaw.metadataJson, reprocessOverlays[latestBoqDocRaw.id])
+    : {};
+  const effectiveLatestBoqRole =
+    typeof latestBoqMergedMeta.effectiveDocumentRole === 'string'
+      ? latestBoqMergedMeta.effectiveDocumentRole
+      : (latestBoqDocRaw?.documentRole ?? '');
+
   // Separate review workflows (VisualMappingReviewClient + SnapshotApprovalPanel) are preserved
   // strictly for non-awarded draft estimates or proposed variations — NEVER for final Awarded BOQs.
   const isDraftEstimateOrVariationReview = Boolean(
-    latestBoqDocRaw && ['AGENCY_ESTIMATE', 'DUPA', 'VARIATION_ORDER'].includes(latestBoqDocRaw.documentRole)
+    latestBoqDocRaw && ['AGENCY_ESTIMATE', 'DUPA', 'VARIATION_ORDER'].includes(effectiveLatestBoqRole)
   );
   const boqVerification: AwardedBoqVerificationReport | null = latestBoqDocRaw
     ? (() => {
-        const meta =
-          latestBoqDocRaw.metadataJson && typeof latestBoqDocRaw.metadataJson === 'object'
-            ? (latestBoqDocRaw.metadataJson as Record<string, unknown>)
-            : {};
-        const persistedSummary = (meta.awardedBoqVerification ?? null) as Partial<AwardedBoqVerificationReport> | null;
+        const persistedSummary = (latestBoqMergedMeta.awardedBoqVerification ?? null) as Partial<AwardedBoqVerificationReport> | null;
         return reconcileImportedAwardedBoqCandidates(
           latestBoqDocRaw.candidates.map((c) => {
             const pJson =
@@ -374,26 +400,12 @@ export default async function ProjectUboqWorkbenchPage({
       })()
     : null;
 
-  const extractedContractDocs: ExtractedContractDocument[] = [];
-  const needsConfirmationDocs: Array<{ id: string; fileName: string; relevance: DocumentRelevanceAssessment }> = [];
-  for (const doc of sourceDocumentsRaw) {
-    const meta = doc.metadataJson && typeof doc.metadataJson === 'object' ? (doc.metadataJson as Record<string, unknown>) : null;
-    if (meta?.contractExtraction && typeof meta.contractExtraction === 'object') {
-      extractedContractDocs.push(meta.contractExtraction as ExtractedContractDocument);
-    }
-    if (meta?.projectRelevance && typeof meta.projectRelevance === 'object') {
-      const rel = meta.projectRelevance as DocumentRelevanceAssessment;
-      if (rel.status === 'NEEDS_CONFIRMATION') {
-        needsConfirmationDocs.push({ id: doc.id, fileName: doc.fileName, relevance: rel });
-      }
-    }
-  }
-  const contractReconciliation =
-    extractedContractDocs.length > 0
-      ? reconcileProjectContractDocuments(extractedContractDocs, {
-          boqRecalculatedTotal: boqVerification?.recalculatedTotal ?? null,
-        })
-      : null;
+  const { reconciliation: contractReconciliation, needsConfirmationDocs } =
+    buildProjectContractExtractionSummary(
+      sourceDocumentsRaw,
+      reprocessOverlays,
+      boqVerification?.recalculatedTotal ?? null
+    );
 
   return (
     <main style={{ padding: '20px clamp(14px, 3vw, 28px)', maxWidth: '1360px', margin: '0 auto', color: 'var(--text-primary, #f8fafc)' }}>
@@ -505,6 +517,7 @@ export default async function ProjectUboqWorkbenchPage({
         hasWorkspaceBoq={(project._count?.awardedBoqItems ?? 0) > 0}
         isBoqLocked={Boolean(project.boqLocked)}
         canPopulateWorkspaceBoq={canApprove}
+        canReprocess={canSyncSchedule && !accessContext.isSimulating}
         isSimulatingRole={accessContext.isSimulating}
         showWorkspaceCta
       />
@@ -517,6 +530,47 @@ export default async function ProjectUboqWorkbenchPage({
           verification={boqVerification}
         />
       )}
+
+      {/* Exception-Only Column Mapping Recovery for Unfamiliar or Incomplete Awarded BOQ Layouts */}
+      {!isDraftEstimateOrVariationReview &&
+        canReview &&
+        !accessContext.isSimulating &&
+        visualSourceDocuments.length > 0 &&
+        (openMappingRecovery ||
+          boqVerification?.outcomeCategory === 'UNABLE_TO_VERIFY' ||
+          boqVerification?.outcomeCategory === 'CALCULATION_FORMULA_DISCREPANCY') && (
+          <details
+            open={
+              openMappingRecovery ||
+              boqVerification?.outcomeCategory === 'UNABLE_TO_VERIFY' ||
+              boqVerification?.outcomeCategory === 'CALCULATION_FORMULA_DISCREPANCY'
+            }
+            data-testid="awarded-boq-exception-mapping-recovery"
+            style={{
+              marginTop: '18px',
+              marginBottom: '22px',
+              padding: '16px 18px',
+              borderRadius: '12px',
+              background: 'rgba(15, 23, 42, 0.78)',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
+            }}
+          >
+            <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.95rem', color: '#fde68a' }}>
+              Exception-Only Column Mapping &amp; Extraction Recovery (Original Source File Preserved Immutable)
+            </summary>
+            <p style={{ margin: '8px 0 14px', fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+              Shown strictly because this workbook requires column-mapping recovery or discrepancy resolution. Ordinary verified Awarded BOQs never require per-item approval.
+            </p>
+            <VisualMappingReviewClient
+              projectId={project.id}
+              sectorType={(contract?.sectorType as 'GOVERNMENT' | 'CORPORATE' | 'PRIVATE' | undefined) ?? null}
+              taxProfileCode={contract?.taxProfile?.profileCode ?? null}
+              sourceDocuments={visualSourceDocuments}
+              exceptions={visualExceptions}
+              canReview={canReview}
+            />
+          </details>
+        )}
 
       {/* Separate Review Workflow Preserved Strictly for Draft Estimates & Proposed Variations */}
       {isDraftEstimateOrVariationReview && (

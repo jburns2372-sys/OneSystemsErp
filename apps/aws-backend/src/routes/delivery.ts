@@ -6,7 +6,7 @@ import { backendPrisma } from '../lib/prismaRls';
 import { requirePermission } from '../lib/permissions';
 import { submitTransaction, approveTransaction } from '../lib/workflow';
 import { validateTransactionWithAI, verifyDeliveryDocumentWithAI } from '../lib/aiValidation';
-import { uploadFileToS3 } from '../services/s3.service';
+import { generateDownloadUrl, uploadFileToS3 } from '../services/s3.service';
 import {
   assertBackendProjectAccess,
   postBackendResourceLedgerDelta,
@@ -111,15 +111,33 @@ router.post('/encode', async (req, res) => {
       }
     }
 
+    if (!projectId || !['APPROVED','ISSUED','PARTIAL_DELIVERY'].includes(poForGov.status))
+      return res.status(409).json({error:'Select an approved PO with open quantities.'});
+    if (!Array.isArray(items) || !items.length || typeof receiptNumber!=='string' || !receiptNumber.trim() ||
+        (!(fileBase64 && mimeType && fileName) && !noFileReason?.trim()))
+      return res.status(400).json({error:'Receipt number, lines and proof or a reason for delayed proof are required.'});
+    const seen=new Set();
+    for (const item of items) {
+      const matches=poForGov.items.filter(p=>p.consolidatedBoqItemId===item.consolidatedBoqItemId && (!item.poItemId || p.id===item.poItemId));
+      const line=matches[0];
+      if(matches.length!==1 || seen.has(line.id) || !Number.isFinite(item.quantity) || item.quantity<=0 ||
+         !Number.isFinite(item.drQuantity??item.quantity) || (item.drQuantity??item.quantity)<=0 ||
+         (item.drQuantity!==undefined && item.drQuantity!==item.quantity && !item.remarks?.trim()) ||
+         item.quantity>line.quantity-line.deliveredApprovedQty-line.pendingDeliveryQty+0.00001)
+        return res.status(409).json({error:'Invalid, duplicate or excessive PO line. Check actual quantities and discrepancy remarks.'});
+      seen.add(line.id);
+      item.__resolvedPoItem=line;
+    }
+
     let drDocumentText = noFileReason ? `No document uploaded. Reason provided by user: ${noFileReason}` : 'No document uploaded.';
     let proofFileUrl: string | undefined;
-    let hasProof = true;
+    let hasProof = false;
 
     if (fileBase64 && mimeType && fileName) {
       const buffer = Buffer.from(fileBase64, 'base64');
       
-      const s3Key = `deliveries/${Date.now()}-${fileName}`;
-      proofFileUrl = await uploadFileToS3(buffer, s3Key, mimeType);
+      const s3Key = `deliveries/${crypto.randomUUID()}`;
+
 
       const itemIds = items.map((i: any) => i.consolidatedBoqItemId);
       const boqItems = await prisma.consolidatedBOQItem.findMany({
@@ -149,6 +167,9 @@ router.post('/encode', async (req, res) => {
         });
       }
 
+      proofFileUrl = await uploadFileToS3(buffer, s3Key, mimeType);
+      if (!proofFileUrl) throw new Error('Proof storage unavailable');
+      hasProof=true;
       drDocumentText = `[AI EXTRACTED OCR & VISION MATCH PASSED]: ${visionResult.findings}`;
     } else if (noFileReason) {
       hasProof = false;
@@ -197,16 +218,19 @@ router.post('/encode', async (req, res) => {
     }
 
     const delivery = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id=${poId} FOR UPDATE`;
+      if (await tx.delivery.findFirst({where:{poId,receiptNumber:{equals:receiptNumber.trim(),mode:'insensitive'}}}))
+        throw new Error('UBOQ_DUPLICATE_RECEIPT: Check delivery register.');
       const created = await tx.delivery.create({
         data: {
           poId,
-          receiptNumber,
+          receiptNumber:receiptNumber.trim(),
           status: 'FOR_ACCOUNTANT_APPROVAL',
           receivedById: user.id,
           proofFileUrl,
           hasProof,
           isMismatch,
-          mismatchNotes,
+          mismatchNotes:hasProof ? mismatchNotes : [mismatchNotes,'Delayed proof: '+noFileReason].filter(Boolean).join(' | '),
           items: {
             create: items.map((item: any) => {
               const poItem = item.__resolvedPoItem;
@@ -225,15 +249,13 @@ router.post('/encode', async (req, res) => {
         }
       });
 
-      if (isPoGoverned) {
-        for (const item of items) {
-          if (item.__resolvedPoItem) {
-            await tx.purchaseOrderItem.update({
-              where: { id: item.__resolvedPoItem.id },
-              data: { pendingDeliveryQty: { increment: item.quantity } },
-            });
-          }
-        }
+      for (const item of items) {
+        const p=item.__resolvedPoItem;
+        await tx.purchaseOrderItem.update({
+          where:{id:p.id,quantity:p.quantity,deliveredApprovedQty:p.deliveredApprovedQty,pendingDeliveryQty:p.pendingDeliveryQty,
+            po:{status:{in:['APPROVED','ISSUED','PARTIAL_DELIVERY']}}},
+          data:{pendingDeliveryQty:{increment:item.quantity}}
+        });
       }
       return created;
     });
@@ -243,7 +265,7 @@ router.post('/encode', async (req, res) => {
     res.json({ success: true, deliveryId: delivery.id });
   } catch (error: any) {
     console.error('Error encoding delivery:', error);
-    const status = error.message?.includes('UBOQ_PBAC') ? 403 : 500;
+    const status = error.message?.includes('UBOQ_PBAC') ? 403 : error.message?.startsWith('UBOQ_') ? 409 : 500;
     res.status(status).json({ error: error.message || 'Failed to encode delivery' });
   }
 });
@@ -417,19 +439,26 @@ router.post('/:id/approve', async (req, res) => {
       });
 
       await approveTransaction(user.id, user.role || 'PROJECT_ACCOUNTANT', 'DELIVERY_RECEIVING', id, 'Approved Delivery', simulatedRole);
-      return res.json({ success: true });
+      return res.json({ success: true, projectId: projectId ?? null });
     }
 
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id=${delivery.poId} FOR UPDATE`;
       await tx.delivery.update({
-        where: { id },
+        where: { id,status:'FOR_ACCOUNTANT_APPROVAL' },
         data: { status: 'APPROVED', approverId: user.id }
       });
 
       for (const item of delivery.items) {
-        const poItem = delivery.po.items.find(i => i.consolidatedBoqItemId === item.consolidatedBoqItemId);
+        const poItem = delivery.po.items.find(i => item.poItemId ? i.id===item.poItemId : i.consolidatedBoqItemId === item.consolidatedBoqItemId);
         const unitCost = poItem ? poItem.unitCost : item.consolidatedBoqItem.unitCost;
-        const actualLineCost = item.quantity * unitCost;
+        if (!poItem) throw new Error('UBOQ_MISSING_ORDER_LINE');
+        await tx.purchaseOrderItem.update({
+          where:{id:poItem.id,deliveredApprovedQty:{lte:poItem.quantity-item.quantity+0.00001},
+            ...(item.poItemId ? {pendingDeliveryQty:{gte:item.quantity}} : {})},
+          data:{deliveredApprovedQty:{increment:item.quantity},...(item.poItemId?{pendingDeliveryQty:{decrement:item.quantity}}:{})}
+        });
+        const actualLineCost = Number((item.quantity * unitCost).toFixed(2));
 
         await tx.consolidatedBOQItem.update({
           where: { id: item.consolidatedBoqItemId },
@@ -458,11 +487,14 @@ router.post('/:id/approve', async (req, res) => {
         }
       }
 
-      const totalAmount = delivery.items.reduce((sum, item) => {
-        const poItem = delivery.po.items.find(i => i.consolidatedBoqItemId === item.consolidatedBoqItemId);
+      const lines=await tx.purchaseOrderItem.findMany({where:{poId:delivery.poId}});
+      await tx.purchaseOrder.update({where:{id:delivery.poId,status:{in:['APPROVED','ISSUED','PARTIAL_DELIVERY']}},
+        data:{status:lines.every(line=>line.deliveredApprovedQty>=line.quantity-0.00001)?'COMPLETED':'PARTIAL_DELIVERY'}});
+      const totalAmount = Number(delivery.items.reduce((sum, item) => {
+        const poItem = delivery.po.items.find(i => item.poItemId ? i.id===item.poItemId : i.consolidatedBoqItemId === item.consolidatedBoqItemId);
         const unitCost = poItem ? poItem.unitCost : item.consolidatedBoqItem.unitCost;
         return sum + (item.quantity * unitCost);
-      }, 0);
+      }, 0).toFixed(2));
 
       let termDays = 0;
       if (delivery.po.supplier.paymentTerms) {
@@ -478,8 +510,8 @@ router.post('/:id/approve', async (req, res) => {
       let calculatedNetAmount = totalAmount;
       let calculatedVatAmount = 0;
       if (delivery.po.supplier.isVatable) {
-        calculatedNetAmount = totalAmount / 1.12;
-        calculatedVatAmount = totalAmount - calculatedNetAmount;
+        calculatedNetAmount = Number((totalAmount / 1.12).toFixed(2));
+        calculatedVatAmount = Number((totalAmount - calculatedNetAmount).toFixed(2));
       }
 
       const count = await tx.accountsPayable.count();
@@ -502,7 +534,7 @@ router.post('/:id/approve', async (req, res) => {
 
     await approveTransaction(user.id, user.role || 'PROJECT_ACCOUNTANT', 'DELIVERY_RECEIVING', id, 'Approved Delivery', simulatedRole);
 
-    res.json({ success: true });
+    res.json({ success: true, projectId: projectId ?? null });
   } catch (error: any) {
     console.error('Error approving delivery:', error);
     const msg = error.message || 'Failed to approve delivery';
@@ -540,14 +572,50 @@ router.post('/:id/reverse', async (req, res) => {
       await assertBackendProjectAccess(prisma, user.id, userRole || user.role, projectId);
     }
 
+    if(delivery.payable?.paidAmount>0) return res.status(409).json({error:'Payment exists. Reconcile before reversal.'});
     const reopenPoCommitment = req.body?.reopenPoCommitment !== false;
     const govResourceIds = delivery.items
       .map((i) => i.canonicalResourceId)
       .filter((x): x is string => Boolean(x));
 
     await withBackendLockedAccountsTx(prisma, govResourceIds, async ({ tx, txId, lockedAccounts }) => {
+      // Lock delivery header FOR UPDATE and re-verify status inside transaction to prevent concurrent double-reversal
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM public."Delivery" WHERE id = ${delivery.id} FOR UPDATE`;
+      }
+      const lockedDelivery = await tx.delivery.findUnique({
+        where: { id: delivery.id },
+        include: { payable: true },
+      });
+      if (!lockedDelivery || lockedDelivery.status !== 'APPROVED') {
+        throw new Error('UBOQ_DELIVERY_ALREADY_REVERSED_OR_NOT_APPROVED');
+      }
+      if (lockedDelivery.payable && Number(lockedDelivery.payable.paidAmount || 0) > 0) {
+        throw new Error('UBOQ_DELIVERY_PAYMENT_EXISTS');
+      }
+
       for (const item of delivery.items) {
-        if (!item.canonicalResourceId) continue;
+        if (!item.canonicalResourceId) {
+          // Non-governed material line reversal: decrement deliveredApprovedQty & ConsolidatedBOQItem deliveredQty/actualCost
+          const unitCost = Number(item.poItem?.unitCost ?? item.consolidatedBoqItem?.unitCost ?? 0);
+          const actualLineCost = Number((item.quantity * unitCost).toFixed(2));
+          if (item.poItemId) {
+            await tx.purchaseOrderItem.update({
+              where: { id: item.poItemId },
+              data: { deliveredApprovedQty: { decrement: item.quantity } },
+            });
+          }
+          if (item.consolidatedBoqItemId) {
+            await tx.consolidatedBOQItem.update({
+              where: { id: item.consolidatedBoqItemId },
+              data: {
+                deliveredQty: { decrement: item.quantity },
+                actualCost: { decrement: actualLineCost },
+              },
+            });
+          }
+          continue;
+        }
         const acct = lockedAccounts.get(item.canonicalResourceId);
         if (!acct) throw new Error('UBOQ_ACCOUNT_NOT_FOUND');
 
@@ -582,7 +650,7 @@ router.post('/:id/reverse', async (req, res) => {
       }
 
       await tx.delivery.update({
-        where: { id: delivery.id },
+        where: { id: delivery.id, status: 'APPROVED' },
         data: { status: 'REVERSED' },
       });
 
@@ -602,6 +670,43 @@ router.post('/:id/reverse', async (req, res) => {
           where: { id: delivery.payable.id },
           data: { status: 'CREDITED_REVERSED' },
         });
+      }
+
+      // Offset ProjectCostLedger entries linked to this reversed delivery using exact schema fields
+      const existingLedgerRows = await tx.projectCostLedger.findMany({
+        where: {
+          referenceDocumentType: 'DELIVERY_RECEIPT',
+          referenceDocumentNo: delivery.receiptNumber,
+          ...(delivery.po?.mr?.projectId ? { projectId: delivery.po.mr.projectId } : {}),
+        },
+      });
+      for (const lrow of existingLedgerRows) {
+        if (Number(lrow.netAmount || 0) > 0) {
+          await tx.projectCostLedger.create({
+            data: {
+              projectId: lrow.projectId,
+              consolidatedBoqItemId: lrow.consolidatedBoqItemId,
+              awardedBoqItemId: lrow.awardedBoqItemId,
+              poItemId: lrow.poItemId,
+              canonicalResourceId: lrow.canonicalResourceId,
+              resourceUnit: lrow.resourceUnit,
+              costDate: new Date(),
+              costCategory: lrow.costCategory,
+              costType: lrow.costType,
+              directIndirect: lrow.directIndirect,
+              supplierName: lrow.supplierName,
+              referenceDocumentType: 'DELIVERY_REVERSAL',
+              referenceDocumentNo: delivery.receiptNumber,
+              quantity: -Math.abs(Number(lrow.quantity || 0)),
+              unitCost: lrow.unitCost,
+              grossAmount: -Math.abs(Number(lrow.grossAmount || 0)),
+              netAmount: -Math.abs(Number(lrow.netAmount || 0)),
+              paymentStatus: 'REVERSED',
+              approvalStatus: 'APPROVED',
+              approvedById: user.id,
+            },
+          });
+        }
       }
     });
 
@@ -624,16 +729,21 @@ router.post('/:id/upload-proof', async (req, res) => {
     const delivery = await prisma.delivery.findUnique({
       where: { id },
       include: {
-        po: { include: { supplier: true } },
+        po: { include: { supplier: true,mr:true } },
         items: { include: { consolidatedBoqItem: true } }
       }
     });
 
     if (!delivery) return res.status(404).json({ error: 'Delivery not found' });
 
+    const {userId,userRole,simulatedRole}=getPbacContext(req);
+    if(!userId || !delivery.po.mr?.projectId) return res.status(403).json({error:'Access denied'});
+    await requirePermission(userId,'DELIVERY_RECEIVING','canCreate',simulatedRole);
+    await assertBackendProjectAccess(prisma,userId,userRole,delivery.po.mr.projectId);
+    if(delivery.hasProof || delivery.status==='REVERSED') return res.status(409).json({error:'Check existing proof and status'});
     const buffer = Buffer.from(fileBase64, 'base64');
-    const s3Key = `deliveries/${Date.now()}-delayed-${fileName}`;
-    const proofFileUrl = await uploadFileToS3(buffer, s3Key, mimeType);
+    const s3Key = `deliveries/${crypto.randomUUID()}`;
+
 
     const poDetails = {
       poNumber: delivery.po.poNumber,
@@ -654,8 +764,10 @@ router.post('/:id/upload-proof', async (req, res) => {
       });
     }
 
+    const proofFileUrl=await uploadFileToS3(buffer,s3Key,mimeType);
+    if (!proofFileUrl) throw new Error('Proof storage unavailable');
     await prisma.delivery.update({
-      where: { id },
+      where: { id,hasProof:false,status:{not:'REVERSED'} },
       data: { proofFileUrl, hasProof: true }
     });
 
@@ -664,6 +776,18 @@ router.post('/:id/upload-proof', async (req, res) => {
     console.error('Error uploading delayed delivery proof:', error);
     res.status(500).json({ error: error.message || 'Failed to process delayed file upload.' });
   }
+});
+
+router.get('/:id/proof',async(req,res)=>{
+  try {
+    const {userId,userRole,simulatedRole}=getPbacContext(req);
+    if (!userId) return res.sendStatus(401);
+    await requirePermission(userId,'DELIVERY_RECEIVING','canView',simulatedRole);
+    const record=await prisma.delivery.findUnique({where:{id:req.params.id},include:{po:{include:{mr:true}}}});
+    if (!record?.hasProof || !record.po.mr?.projectId || !record.proofFileUrl?.startsWith('deliveries/')) return res.sendStatus(404);
+    await assertBackendProjectAccess(prisma,userId,userRole,record.po.mr.projectId);
+    res.set('Cache-Control','private, no-store').json({url:await generateDownloadUrl(record.proofFileUrl)});
+  } catch {res.sendStatus(403);}
 });
 
 export default router;

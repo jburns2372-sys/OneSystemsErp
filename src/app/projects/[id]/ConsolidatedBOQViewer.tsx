@@ -29,6 +29,7 @@ export default function ConsolidatedBOQViewer({
   canLock = true,
   isSuperAdmin = false
 }: ConsolidatedBOQViewerProps) {
+  const mixedCount = consolidatedItems.filter(item=>item.parts?.length>1).length;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -49,6 +50,19 @@ export default function ConsolidatedBOQViewer({
   const handleDownloadTemplate = async () => {
     try {
       setIsDownloading(true);
+      if (mixedCount > 0) {
+        const XLSX=await import('xlsx');
+        const workbook=XLSX.utils.book_new();
+        const rows=consolidatedItems.flatMap(item=>(item.parts?.length ? item.parts : [{
+          heading:item.category,spec:item.description,quantity:item.quantity,unit:item.unit,amount:item.totalCost
+        }]).map((part:any)=>[item.itemCode,part.heading,part.spec,part.quantity,part.unit,part.amount,
+          item.parts?.length>1 ? 'Mixed group · review before use' : 'Review']));
+        const sheet=XLSX.utils.aoa_to_sheet([['Stored code','Material heading','Specification','Stored quantity','Unit','Stored amount (PHP)','Review only'],...rows]);
+        sheet['!cols']=[14,42,60,18,12,24,36].map(wch=>({wch}));
+        XLSX.utils.book_append_sheet(workbook,sheet,'Stored source review');
+        XLSX.writeFile(workbook,'Master_Materials_Review.xlsx');
+        return;
+      }
       const base64Data = await downloadMasterMaterialsTemplate(projectId);
       const binaryString = window.atob(base64Data);
       const bytes = new Uint8Array(binaryString.length);
@@ -139,6 +153,7 @@ export default function ConsolidatedBOQViewer({
     <div ref={containerRef} className={isFullscreen ? "fullscreen-wrapper" : "normal-wrapper"}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
         <div>
+          {mixedCount>0 && <p role="alert" style={{color:'#fbbf24'}}>Review required for {mixedCount} mixed groups. Quantities below come from the stored benchmark. Check the workbook comparison before ordering. Locking and material requests are paused here.</p>}
           <h2 style={{ color: isFullscreen ? '#fff' : 'var(--text-primary)', margin: 0 }}>
             {showRevised && hasAnyVOImpact ? 'Revised Master Materials List' : 'Master Materials List Overview'}
           </h2>
@@ -146,8 +161,8 @@ export default function ConsolidatedBOQViewer({
             {totalItems} grouped items &bull; 
             {showRevised && hasAnyVOImpact ? (
               <>
-                {' '}Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                {' '}&bull; Revised: <strong style={{ color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong>
+                {' '}Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {' '}&bull; Revised: <strong style={{ color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </>
             ) : (
               <> Total Value: ₱ {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>
@@ -188,7 +203,7 @@ export default function ConsolidatedBOQViewer({
           {!isLocked && (
             <button 
               onClick={handleRegenerate}
-              disabled={isRegenerating}
+              disabled={isRegenerating || mixedCount>0}
               className="btn-secondary"
               style={{
                 backgroundColor: 'transparent',
@@ -220,10 +235,10 @@ export default function ConsolidatedBOQViewer({
               ➕ Add Material Manually
             </button>
           )}
-          {isSuperAdmin && (
+          {isSuperAdmin && !isLocked && (
             <button
               onClick={handleDelete}
-              disabled={isRegenerating}
+              disabled={isRegenerating || mixedCount>0}
               className="btn-secondary"
               style={{
                 backgroundColor: 'rgba(239, 68, 68, 0.1)',
@@ -255,7 +270,7 @@ export default function ConsolidatedBOQViewer({
               cursor: isDownloading ? 'not-allowed' : 'pointer'
             }}
           >
-            {isDownloading ? 'Downloading...' : '📥 Export Excel'}
+            {isDownloading ? 'Downloading...' : mixedCount ? 'Export review Excel' : '📥 Export Excel'}
           </button>
           <button 
             onClick={toggleFullscreen}
@@ -303,20 +318,20 @@ export default function ConsolidatedBOQViewer({
           flexWrap: 'wrap'
         }}>
           <div style={{ flex: 1, minWidth: '140px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Original Contract</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Original Materials Budget</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px' }}>
             <div style={{ fontSize: '0.75rem', color: '#00c853', textTransform: 'uppercase', letterSpacing: '0.5px' }}>+ VO Additive</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#00c853' }}>₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#00c853' }}>₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px' }}>
             <div style={{ fontSize: '0.75rem', color: '#ff5252', textTransform: 'uppercase', letterSpacing: '0.5px' }}>- VO Deductive</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ff5252' }}>₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ff5252' }}>₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px', borderLeft: '2px solid rgba(255,255,255,0.15)', paddingLeft: '20px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Revised Contract</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Revised Materials Budget</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
           </div>
         </div>
       )}
@@ -402,7 +417,7 @@ export default function ConsolidatedBOQViewer({
                 </th>
               )}
               <th>Item Code</th>
-              <th>Description</th>
+              <th>Material / specification</th>
               <th style={{ textAlign: 'center' }}>Source</th>
               <th style={{ textAlign: 'right' }}>Orig Qty</th>
               {showRevised && hasAnyVOImpact && (
@@ -444,7 +459,13 @@ export default function ConsolidatedBOQViewer({
                       </span>
                     )}
                   </td>
-                  <td>{item.description}</td>
+                  <td style={{minWidth:240}}>
+                    {item.parts?.length ? item.parts.map((part:any,index:number)=>
+                      <div key={index} style={{padding:'5px 0'}}>
+                        <strong>{part.heading || 'Heading missing · verify source'}</strong>
+                        <div>{part.spec}{item.parts.length>1 && ' · '+part.quantity.toLocaleString('en-PH',{maximumFractionDigits:4})+' '+part.unit}</div>
+                      </div>) : <>{item.category && item.category!==item.description && <strong>{item.category}<br/></strong>}{item.description}</>}
+                  </td>
                   <td style={{ textAlign: 'center' }}>
                     {item.isVariationItem || hasVOImpact ? (
                       <span style={{
@@ -473,12 +494,12 @@ export default function ConsolidatedBOQViewer({
                         fontSize: '0.75rem',
                         fontWeight: 'bold'
                       }}>
-                        ✓ AI Mapped
+                        {item.parts?.length>1 ? 'Mixed · review' : item.parts?.length ? 'Benchmark' : 'Other source'}
                       </span>
                     )}
                   </td>
                   <td style={{ textAlign: 'right', fontWeight: 'bold' }}>
-                    {item.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    {item.parts?.length>1 ? 'See split' : item.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                   </td>
                   {showRevised && hasAnyVOImpact && (
                     <>
@@ -493,9 +514,9 @@ export default function ConsolidatedBOQViewer({
                       </td>
                     </>
                   )}
-                  <td>{item.unit}</td>
+                  <td>{item.parts?.length>1 ? '—' : item.unit}</td>
                   <td style={{ textAlign: 'right' }}>
-                    ₱ {item.unitCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {item.parts?.length>1 ? '—' : '₱ '+item.unitCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     ₱ {item.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -514,9 +535,9 @@ export default function ConsolidatedBOQViewer({
               <th colSpan={showRevised && hasAnyVOImpact ? (isLocked ? 11 : 10) : (isLocked ? 8 : 7)} style={{ textAlign: 'right', fontWeight: 'bold', fontSize: '1.05rem', padding: '15px 10px', backgroundColor: '#e0e0e0', position: 'sticky', bottom: 0, zIndex: 10, borderTop: '2px solid #ccc' }}>
                 {showRevised && hasAnyVOImpact ? (
                   <span>
-                    Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    <span style={{ color: '#2e7d32', margin: '0 12px' }}>+ ₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                    <span style={{ color: '#c62828' }}>- ₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <span style={{ color: '#2e7d32', margin: '0 12px' }}>+ ₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span style={{ color: '#c62828' }}>- ₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     <span style={{ margin: '0 12px' }}>=</span>
                     REVISED TOTAL:
                   </span>

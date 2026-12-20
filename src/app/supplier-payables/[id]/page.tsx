@@ -1,40 +1,24 @@
-import { verifySession } from '@/lib/dal/auth';
+import {receivingScope} from '@/lib/receivingScope';
+
 import { prisma } from '@/lib/prisma';
 import { notFound } from 'next/navigation';
-import { cookies } from 'next/headers';
+
 import Link from 'next/link';
 import IssuePaymentForm from './IssuePaymentForm';
 import styles from '../../projects/page.module.css';
-import { getUserPermissions } from '@/lib/permissions';
 
-export default async function PayableDetailsPage({ params, searchParams }: { params: { id: string }, searchParams: { origin?: string } }) {
+export default async function PayableDetailsPage({ params, searchParams }: { params: Promise<{ id: string }>, searchParams: Promise<{ origin?: string }> }) {
   const { origin } = await searchParams;
-  const cookieStore = await cookies();
-  const __session = await verifySession();
-  const sessionId = __session?.id || '';
-  let userRole = 'GUEST';
-  
-  if (sessionId) {
-    const user = await prisma.user.findUnique({ where: { id: sessionId } });
-    if (user) userRole = user.role;
-  }
+  const {id}=await params;
+  const scope=await receivingScope('payable',id);
+  if (!scope) return <p role="alert">Select an authorized project and check your access to continue.</p>;
+  const {permissions,role:userRole,projectId}=scope;
 
-  const permissions = await getUserPermissions(sessionId || '');
-  const canIssue = permissions?.PAYMENT_ISSUANCE?.canCreate || false;
-
-  const { id } = await params;
-
-  const payable = await prisma.accountsPayable.findUnique({
-    where: { id },
-    include: {
-      po: { include: { supplier: true } },
-      delivery: true
-    }
-  });
-
+  const payable=await scope.run(()=>prisma.accountsPayable.findFirst({
+    where:{id,po:{mr:{projectId}}},include:{po:{include:{supplier:true}},delivery:true}
+  }));
   if (!payable) return notFound();
-
-
+  const canIssue=!!(permissions.IS_ADMIN || permissions.PAYMENT_ISSUANCE?.[payable.status==='ACCRUED'?'canEdit':'canCreate']);
 
   return (
     <div className={styles.container} style={{ maxWidth: '1000px', margin: '0 auto' }}>
@@ -132,7 +116,9 @@ export default async function PayableDetailsPage({ params, searchParams }: { par
 
         {/* Right Side: Form */}
         <div>
-          <IssuePaymentForm payable={payable} userRole={userRole} canIssue={canIssue} />
+          {payable.delivery.hasProof && payable.delivery.proofFileUrl ?
+            <IssuePaymentForm key={payable.paidAmount} payable={payable} userRole={userRole} canIssue={canIssue} /> :
+            <Link href={`/deliveries/${payable.deliveryId}`}>Upload delivery proof before recording payment</Link>}
         </div>
       </div>
     </div>

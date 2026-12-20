@@ -2,14 +2,35 @@ import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import styles from '../../projects/page.module.css';
 import Link from 'next/link';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 
 export default async function ExpenseDetailsPage({ params }: { params: { id: string } }) {
   const { id } = await params;
+  const scope = await getActiveProjectScope();
 
-  const expense = await prisma.expense.findUnique({
-    where: { id },
-    include: { breakdownItems: true, project: true, loggedBy: true }
-  });
+  const { expense, payable } = scope
+    ? await scope.run(async () => {
+        const exp = await prisma.expense.findUnique({
+          where: { id },
+          include: { breakdownItems: true, project: true, loggedBy: true },
+        });
+        let pay: { id: string } | null = null;
+        if (exp && exp.category === 'MATERIALS' && exp.description.includes('Payment to')) {
+          const poMatch = exp.description.match(/PO:\s*(.*?)\s*\|/);
+          const drMatch = exp.description.match(/DR:\s*(.*)$/);
+          if (poMatch && drMatch) {
+            pay = await prisma.accountsPayable.findFirst({
+              where: {
+                po: { poNumber: poMatch[1].trim() },
+                delivery: { receiptNumber: drMatch[1].trim() },
+              },
+              select: { id: true },
+            });
+          }
+        }
+        return { expense: exp, payable: pay };
+      })
+    : { expense: null, payable: null };
 
   if (!expense) {
     return (
@@ -19,26 +40,8 @@ export default async function ExpenseDetailsPage({ params }: { params: { id: str
     );
   }
 
-  // Check if this expense was generated from an Accounts Payable
-  if (expense.category === 'MATERIALS' && expense.description.includes('Payment to')) {
-    const poMatch = expense.description.match(/PO:\s*(.*?)\s*\|/);
-    const drMatch = expense.description.match(/DR:\s*(.*)$/);
-    
-    if (poMatch && drMatch) {
-      const poNumber = poMatch[1].trim();
-      const drNumber = drMatch[1].trim();
-      
-      const payable = await prisma.accountsPayable.findFirst({
-        where: {
-          po: { poNumber: poNumber },
-          delivery: { receiptNumber: drNumber }
-        }
-      });
-
-      if (payable) {
-        redirect(`/supplier-payables/${payable.id}?origin=expenses`);
-      }
-    }
+  if (payable) {
+    redirect(`/supplier-payables/${payable.id}?origin=expenses`);
   }
 
   const getStatusColor = (status: string) => {

@@ -1,45 +1,44 @@
 'use server';
-import { fetchAuthenticatedBackend } from '@/lib/backendAuth';
-import { cookies } from 'next/headers';
-// This is a placeholder for `fetchWithAuth`. In a real application, this would typically
-// handle authentication (e.g., attaching an auth token from a session or cookie),
-// set default headers like 'Content-Type', and define the base URL for your backend.
-async function fetchWithAuth(url: string, options?: RequestInit): Promise<Response> {
-  const response = await fetchAuthenticatedBackend(url, options);
 
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ error: 'Unknown backend error' }));
-    throw new Error(errorData.error || response.statusText);
+import {
+  clearAuthorizedSyntheticSimulations,
+  requireSocSession,
+  sanitizeSocError,
+} from '@/lib/soc/socService';
+
+export async function clearCurrentSimulationRun(
+  runId: string,
+  archiveBeforeClear: boolean = true,
+  confirmationPhrase: string = ''
+) {
+  const actor = await requireSocSession('MAINTENANCE');
+  try {
+    const res = await clearAuthorizedSyntheticSimulations(actor, {
+      scope: 'RUN',
+      runId,
+      archiveBeforeClear,
+      confirmationPhrase,
+    });
+    return { success: true, ...res };
+  } catch (err) {
+    throw new Error(sanitizeSocError(err, 'Simulation run cleanup'));
   }
-  return response;
 }
 
-const API_ROUTE_PREFIX = '/api/simulationClearActions';
-
-export async function clearCurrentSimulationRun(runId: string, archiveBeforeClear: boolean) {
-  const response = await fetchWithAuth(`${API_ROUTE_PREFIX}/clearCurrentSimulationRun`, {
-    method: 'POST',
-    body: JSON.stringify({ runId, archiveBeforeClear }),
-  });
-  const data = await response.json();
-
-  if (!data.success) {
-    throw new Error(data.error || 'Failed to clear current simulation run.');
+export async function clearAllSimulationData(
+  archiveBeforeClear: boolean = true,
+  confirmationPhrase: string = ''
+) {
+  const actor = await requireSocSession('MAINTENANCE');
+  try {
+    const res = await clearAuthorizedSyntheticSimulations(actor, {
+      scope: 'ALL',
+      runId: null,
+      archiveBeforeClear,
+      confirmationPhrase,
+    });
+    return { success: true, ...res };
+  } catch (err) {
+    throw new Error(sanitizeSocError(err, 'All simulation data cleanup'));
   }
-  // The original file did not include revalidatePath/revalidateTag, so they are omitted here.
-  return data;
-}
-
-export async function clearAllSimulationData(archiveBeforeClear: boolean) {
-  const response = await fetchWithAuth(`${API_ROUTE_PREFIX}/clearAllSimulationData`, {
-    method: 'POST',
-    body: JSON.stringify({ archiveBeforeClear }),
-  });
-  const data = await response.json();
-
-  if (!data.success) {
-    throw new Error(data.error || 'Failed to clear all simulation data.');
-  }
-  // The original file did not include revalidatePath/revalidateTag, so they are omitted here.
-  return data;
 }

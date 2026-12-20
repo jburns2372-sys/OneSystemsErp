@@ -1,3 +1,4 @@
+import { previewProjects } from '../PreviewProjects';
 import React from 'react';
 import { getProjectPortfolio } from '@/app/actions/executiveActions';
 import Link from 'next/link';
@@ -14,6 +15,8 @@ const ALLOWED_PUBLIC_EXECUTIVE_ERRORS = new Set([
 ]);
 
 export default async function ExecutivePortfolioPage() {
+  const preview = await previewProjects('portfolio');
+  if (preview) return preview;
   let projects: Awaited<ReturnType<typeof getProjectPortfolio>> = [];
   let error: string | null = null;
 
@@ -135,3 +138,4 @@ export default async function ExecutivePortfolioPage() {
     </div>
   );
 }
+

@@ -10,7 +10,7 @@ import { logAudit } from '../lib/workflow';
 
 const router = Router();
 router.use('/company', companyPayrollRouter);
-const prisma = new PrismaClient();
+const prisma = backendPrisma;
 
 function getPbacContext(req: any) {
   return {
