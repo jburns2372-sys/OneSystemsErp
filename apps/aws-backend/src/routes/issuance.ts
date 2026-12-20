@@ -325,7 +325,7 @@ router.post('/:id/process', async (req, res) => {
       }
     });
 
-    res.json({ success: true });
+    res.json({ success: true, projectId: slip.projectId });
   } catch (error: any) {
     console.error('Error processing issuance:', error);
     const msg = error?.message || 'Failed to process issuance';
@@ -425,7 +425,7 @@ router.post('/:id/approve', async (req, res) => {
         }
       });
 
-      return res.json({ success: true });
+      return res.json({ success: true, projectId: preSlip.projectId });
     }
 
     await prisma.$transaction(async (tx) => {
@@ -467,7 +467,7 @@ router.post('/:id/approve', async (req, res) => {
       }
     });
 
-    res.json({ success: true });
+    res.json({ success: true, projectId: preSlip.projectId });
   } catch (error: any) {
     console.error('Error approving issuance:', error);
     const msg = error?.message || 'Failed to approve issuance';
