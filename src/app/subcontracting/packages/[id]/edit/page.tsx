@@ -5,25 +5,32 @@ import { prisma } from '@/lib/prisma';
 import UnifiedSubcontractWizard from '../../../create/UnifiedSubcontractWizard';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
+import { getActiveProjectScope } from '@/lib/uboq/module-scope';
+
+export const dynamic = 'force-dynamic';
 
 export default async function EditSubcontractPackagePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  
-  // Fetch required reference data for the wizard
-  const [projects, subcontractors, initialData] = await Promise.all([
-    prisma.project.findMany({
-      where: { status: 'ACTIVE' },
-      select: { id: true, name: true, contractNumber: true }
-    }),
-    prisma.subcontractor.findMany({
-      select: { id: true, name: true, /* tradeCategory removed */ }
-    }),
-    getSubcontractPackageById(id)
-  ]);
+  const initialData = await getSubcontractPackageById(id);
 
   if (!initialData) {
     notFound();
   }
+
+  const scope = await getActiveProjectScope(initialData.projectId ?? null);
+  const [projects, subcontractors] = scope
+    ? await scope.run(() =>
+        Promise.all([
+          prisma.project.findMany({
+            where: { status: { notIn: ['CANCELLED', 'ARCHIVED'] } },
+            select: { id: true, name: true, contractNumber: true }
+          }),
+          prisma.subcontractor.findMany({
+            select: { id: true, name: true }
+          }),
+        ])
+      )
+    : [[], []];
 
   if (initialData.isLocked) {
     return (

@@ -30,8 +30,9 @@ export default function IssuanceDetailsModal({ issuance, users, onClose }: { iss
     // Validate
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      const available = typeof item.canonicalResource?.availablePhysicalStockQty === 'number'
-        ? item.canonicalResource.availablePhysicalStockQty
+      const canonAvail = item.canonicalResource?.availablePhysicalStockQty;
+      const available = canonAvail !== undefined && canonAvail !== null && Number.isFinite(Number(canonAvail))
+        ? Number(canonAvail)
         : (item.consolidatedBoqItem.deliveredQty - item.consolidatedBoqItem.consumedQty);
       if (item.releasedQty > available) {
         setError(`Cannot process: ${item.consolidatedBoqItem.description} has only ${available} available.`);
@@ -194,8 +195,9 @@ export default function IssuanceDetailsModal({ issuance, users, onClose }: { iss
                 <tbody>
                   {items.map((item: any, index: number) => {
                     const boq = item.consolidatedBoqItem;
-                    const available = typeof item.canonicalResource?.availablePhysicalStockQty === 'number'
-                      ? item.canonicalResource.availablePhysicalStockQty
+                    const canonAvail = item.canonicalResource?.availablePhysicalStockQty;
+                    const available = canonAvail !== undefined && canonAvail !== null && Number.isFinite(Number(canonAvail))
+                      ? Number(canonAvail)
                       : (boq.deliveredQty - boq.consumedQty);
                     return (
                       <tr key={item.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', transition: 'background 0.2s' }} onMouseOver={e => e.currentTarget.style.background = 'rgba(255,255,255,0.03)'} onMouseOut={e => e.currentTarget.style.background = 'transparent'}>
