@@ -111,10 +111,8 @@ export async function buildAuthenticatedBackendRequest(
   }
 
   const cookieStore = await cookies();
-  // Bind project-scoped directory mutations (DELETE / assign-manager / dates) to the target project ID
+  // Bind project-scoped directory mutations (assign-manager / dates / consolidation) to the target project ID
   // so an unrelated Topbar activeProjectId cookie never causes a spurious cross-project 403 conflict.
-  const deleteTarget = init.method === 'DELETE' && ['SUPER_ADMIN','SYSTEM_ADMIN'].includes(actor.role)
-    ? /^\/api\/projects\/([a-zA-Z0-9_-]+)$/.exec(rawTarget)?.[1] : undefined;
   const projectActionTarget =
     init.method === 'POST'
       ? /^\/api\/(?:projects\/([a-zA-Z0-9_-]+)\/(?:assign-manager|dates)|consolidation\/([a-zA-Z0-9_-]+)\/(?:upload|auto-consolidate|download-template))$/.exec(
@@ -172,7 +170,7 @@ export async function buildAuthenticatedBackendRequest(
     rawCookiePid && !['ALL', 'ALL_COMPANY', 'ALL_ASSIGNED'].includes(rawCookiePid.toUpperCase())
       ? rawCookiePid
       : undefined;
-  const activeProjectId = formProject || deleteTarget || boundProjectActionTarget || normalizedCookiePid;
+  const activeProjectId = formProject || boundProjectActionTarget || normalizedCookiePid;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || undefined;
   const allowedSimulatedRole =
     rawSimulatedRole && PRIVILEGED_SIMULATION_ROLES.has(actor.role)

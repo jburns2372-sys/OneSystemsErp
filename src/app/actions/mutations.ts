@@ -608,7 +608,6 @@ export async function generateMRFFromConsolidated(data: {
   await assertProjectMutationContext({
     submittedProjectId: projectId,
     expectedActiveProjectId: expectedActiveProjectId || projectId,
-    allowSwitchFromConsolidated: true,
   });
 
   if (!items || items.length === 0) {

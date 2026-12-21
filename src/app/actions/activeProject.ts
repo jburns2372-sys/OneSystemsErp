@@ -26,6 +26,15 @@ export async function setActiveProjectCookie(
   const normalized = normalizeScopeToken(projectIdOrScope, isGlobalAdmin);
   const cookieStore = await cookies();
 
+  const isProd = process.env.NODE_ENV === 'production';
+  const cookieOpts = {
+    maxAge: COOKIE_MAX_AGE_SECONDS,
+    path: '/',
+    httpOnly: true,
+    secure: isProd,
+    sameSite: 'lax' as const,
+  };
+
   if (isConsolidatedScopeValue(normalized)) {
     const safeScope =
       normalized === CONSOLIDATED_COMPANY_SCOPE && isGlobalAdmin
@@ -33,17 +42,9 @@ export async function setActiveProjectCookie(
         : CONSOLIDATED_ASSIGNED_SCOPE;
     // Delete concrete activeProjectId so legacy modules never query projectId = 'ALL_COMPANY'
     cookieStore.delete('activeProjectId');
-    cookieStore.set('projectScopeMode', safeScope, {
-      maxAge: COOKIE_MAX_AGE_SECONDS,
-      path: '/',
-      sameSite: 'lax',
-    });
+    cookieStore.set('projectScopeMode', safeScope, cookieOpts);
     // Reconcile legacy executive_projectId cookie cleanly
-    cookieStore.set('executive_projectId', 'ALL', {
-      maxAge: COOKIE_MAX_AGE_SECONDS,
-      path: '/',
-      sameSite: 'lax',
-    });
+    cookieStore.set('executive_projectId', 'ALL', cookieOpts);
     revalidatePath('/', 'layout');
     revalidatePath('/executive', 'layout');
     return { ok: true, scopeValue: safeScope };
@@ -61,23 +62,32 @@ export async function setActiveProjectCookie(
       error: 'UNAUTHORIZED_PROJECT_SCOPE',
     };
   }
+  if (!disc.usedDiscoveryRpc) {
+    const allowedNonRls = await prisma.project.findFirst({
+      where: isGlobalAdmin
+        ? { id: normalized }
+        : {
+            id: normalized,
+            OR: [
+              { managerId: actor.userId },
+              { userAssignments: { some: { userId: actor.userId, assignmentStatus: { in: ['active', 'ACTIVE'] } } } },
+            ],
+          },
+      select: { id: true },
+    });
+    if (!allowedNonRls) {
+      return {
+        ok: false,
+        scopeValue: isGlobalAdmin ? CONSOLIDATED_COMPANY_SCOPE : CONSOLIDATED_ASSIGNED_SCOPE,
+        error: 'UNAUTHORIZED_PROJECT_SCOPE',
+      };
+    }
+  }
 
-  // Persist synchronized cookies for both Main ERP and Executive Command Center
-  cookieStore.set('activeProjectId', normalized, {
-    maxAge: COOKIE_MAX_AGE_SECONDS,
-    path: '/',
-    sameSite: 'lax',
-  });
-  cookieStore.set('projectScopeMode', 'PROJECT', {
-    maxAge: COOKIE_MAX_AGE_SECONDS,
-    path: '/',
-    sameSite: 'lax',
-  });
-  cookieStore.set('executive_projectId', normalized, {
-    maxAge: COOKIE_MAX_AGE_SECONDS,
-    path: '/',
-    sameSite: 'lax',
-  });
+  // Persist synchronized httpOnly cookies for both Main ERP and Executive Command Center
+  cookieStore.set('activeProjectId', normalized, cookieOpts);
+  cookieStore.set('projectScopeMode', 'PROJECT', cookieOpts);
+  cookieStore.set('executive_projectId', normalized, cookieOpts);
 
   revalidatePath('/', 'layout');
   revalidatePath('/executive', 'layout');

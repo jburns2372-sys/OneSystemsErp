@@ -380,34 +380,66 @@ router.get('/dashboard-stats', async (req, res) => {
         let singleProjectName: string | null = null;
         const supplierIdSet = new Set<string>();
 
-        const canProj = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PROJECT_MANAGEMENT').allowed;
-        const canFin = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'FINANCE').allowed;
-        const canProc = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'MATERIALS_REQUEST', 'PROCUREMENT').allowed;
-        const canExp = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'EXPENSES', 'FINANCE').allowed;
-        const canAp = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PAYMENT_ISSUANCE', 'FINANCE').allowed;
-        const canSub = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'SUBCONTRACTING', 'FINANCE').allowed;
-        const canBoq = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'BOQ', 'ACCOMPLISHMENTS').allowed;
-        const canPc = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PETTY_CASH', 'FINANCE').allowed;
-        const canPay = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PAYROLL').allowed;
-        const canPo = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PURCHASE_ORDER', 'PROCUREMENT').allowed;
-        const canDel = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'DELIVERY_RECEIVING').allowed;
-        const canWrk = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'WORKER_DATABASE').allowed;
-        const canAcc = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'ACCOMPLISHMENTS').allowed;
-        const canIss = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'MATERIAL_ISSUANCE').allowed;
-        const canDoc = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'DOCUMENTS').allowed;
-        const canJo = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'SUBCONTRACTING', 'JOB_ORDERS').allowed;
-        const canVo = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'VARIATION_ORDERS').allowed;
+        const dashScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'DASHBOARD');
+        const projScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PROJECT_MANAGEMENT');
+        const finScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'FINANCE');
+        const procScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'MATERIALS_REQUEST', 'PROCUREMENT');
+        const expScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'EXPENSES', 'FINANCE');
+        const apScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PAYMENT_ISSUANCE', 'FINANCE');
+        const subScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'SUBCONTRACTING', 'FINANCE');
+        const boqScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'BOQ', 'ACCOMPLISHMENTS');
+        const pcScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PETTY_CASH', 'FINANCE');
+        const payScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PAYROLL');
+        const poScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PURCHASE_ORDER', 'PROCUREMENT');
+        const delScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'DELIVERY_RECEIVING');
+        const wrkScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'WORKER_DATABASE');
+        const accScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'ACCOMPLISHMENTS');
+        const issScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'MATERIAL_ISSUANCE');
+        const docScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'DOCUMENTS');
+        const joScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'SUBCONTRACTING', 'JOB_ORDERS');
+        const voScope = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'VARIATION_ORDERS');
 
-        if (!canFin) restrictedMetrics.push('totalBudget', 'totalPayables', 'totalBilled', 'totalCollected');
-        if (!canProc) restrictedMetrics.push('pendingMRs', 'openCanvassing');
-        if (!canPay) restrictedMetrics.push('activePayrollPeriods', 'totalLaborCost');
+        // [S59-H02] Strictly enforce per-project module RBAC when consolidating across heterogeneous assignments
+        function canModuleForProject(sc: { allowed: boolean; projectIdFilter: any }, pid: string): boolean {
+          if (!sc.allowed) return false;
+          if (!sc.projectIdFilter) return true;
+          if (typeof sc.projectIdFilter === 'string') return sc.projectIdFilter === pid;
+          if (Array.isArray(sc.projectIdFilter?.in)) return sc.projectIdFilter.in.includes(pid);
+          return false;
+        }
+
+        const effectiveTargetIds = isEffAdmin
+          ? targetProjectIds
+          : targetProjectIds.filter((pid) => canModuleForProject(dashScope, pid));
+
+        if (!finScope.allowed) restrictedMetrics.push('totalBudget', 'totalPayables', 'totalBilled', 'totalCollected');
+        if (!procScope.allowed) restrictedMetrics.push('pendingMRs', 'openCanvassing');
+        if (!payScope.allowed) restrictedMetrics.push('activePayrollPeriods', 'totalLaborCost');
 
         let cursor = 0;
         const concurrency = 6;
         const workerFn = async () => {
-          while (cursor < targetProjectIds.length) {
-            const pid = targetProjectIds[cursor++];
+          while (cursor < effectiveTargetIds.length) {
+            const pid = effectiveTargetIds[cursor++];
             try {
+              const pidCanProj = canModuleForProject(projScope, pid);
+              const pidCanFin = canModuleForProject(finScope, pid);
+              const pidCanProc = canModuleForProject(procScope, pid);
+              const pidCanExp = canModuleForProject(expScope, pid);
+              const pidCanAp = canModuleForProject(apScope, pid);
+              const pidCanSub = canModuleForProject(subScope, pid);
+              const pidCanBoq = canModuleForProject(boqScope, pid);
+              const pidCanPc = canModuleForProject(pcScope, pid);
+              const pidCanPay = canModuleForProject(payScope, pid);
+              const pidCanPo = canModuleForProject(poScope, pid);
+              const pidCanDel = canModuleForProject(delScope, pid);
+              const pidCanWrk = canModuleForProject(wrkScope, pid);
+              const pidCanAcc = canModuleForProject(accScope, pid);
+              const pidCanIss = canModuleForProject(issScope, pid);
+              const pidCanDoc = canModuleForProject(docScope, pid);
+              const pidCanJo = canModuleForProject(joScope, pid);
+              const pidCanVo = canModuleForProject(voScope, pid);
+
               await runInProjectRls(pid, async () => {
                 const proj = await prisma.project.findUnique({
                   where: { id: pid },
@@ -422,10 +454,10 @@ router.get('/dashboard-stats', async (req, res) => {
                   return;
                 }
 
-                if (canProj && ACTIVE_PORTFOLIO_STATUSES.has(st)) {
+                if (pidCanProj && ACTIVE_PORTFOLIO_STATUSES.has(st)) {
                   totalProjects += 1;
                 }
-                if (canFin) {
+                if (pidCanFin) {
                   totalBudget += Number(proj.contractAmount || 0);
                 }
 
@@ -451,33 +483,33 @@ router.get('/dashboard-stats', async (req, res) => {
                   voCnt,
                   schedDelayCnt,
                 ] = await Promise.all([
-                  canFin || canVo
+                  pidCanFin || pidCanVo
                     ? prisma.variationOrder.aggregate({ where: { projectId: pid, currentStatus: 'APPROVED' }, _sum: { netVariationAmount: true } })
                     : null,
-                  canProc ? prisma.materialRequest.count({ where: { projectId: pid, status: { in: ['PENDING', 'SUBMITTED', 'FOR_REVIEW'] } } }) : 0,
-                  canProc ? prisma.canvassForm.count({ where: { projectId: pid, status: { in: ['DRAFT', 'PENDING', 'OPEN', 'FOR_REVIEW'] } } }) : 0,
-                  canPo ? prisma.purchaseOrder.count({ where: { mr: { projectId: pid }, status: { in: ['PENDING', 'APPROVED', 'PARTIAL_DELIVERY'] } } }) : 0,
-                  canDel ? prisma.purchaseOrder.count({ where: { mr: { projectId: pid }, status: { in: ['APPROVED', 'PARTIAL_DELIVERY'] } } }) : 0,
-                  canExp ? prisma.expense.aggregate({ where: { projectId: pid, status: { in: ['APPROVED', 'PAID'] } }, _sum: { amount: true } }) : null,
-                  canAp
+                  pidCanProc ? prisma.materialRequest.count({ where: { projectId: pid, status: { in: ['PENDING', 'SUBMITTED', 'FOR_REVIEW'] } } }) : 0,
+                  pidCanProc ? prisma.canvassForm.count({ where: { projectId: pid, status: { in: ['DRAFT', 'PENDING', 'OPEN', 'FOR_REVIEW'] } } }) : 0,
+                  pidCanPo ? prisma.purchaseOrder.count({ where: { mr: { projectId: pid }, status: { in: ['PENDING', 'APPROVED', 'PARTIAL_DELIVERY'] } } }) : 0,
+                  pidCanDel ? prisma.purchaseOrder.count({ where: { mr: { projectId: pid }, status: { in: ['APPROVED', 'PARTIAL_DELIVERY'] } } }) : 0,
+                  pidCanExp ? prisma.expense.aggregate({ where: { projectId: pid, status: { in: ['APPROVED', 'PAID'] } }, _sum: { amount: true } }) : null,
+                  pidCanAp
                     ? prisma.accountsPayable.findMany({
                         where: { po: { mr: { projectId: pid } }, status: { not: 'PAID' } },
                         select: { amount: true, paidAmount: true, status: true, supplierId: true },
                       })
                     : [],
-                  canSub
+                  pidCanSub
                     ? prisma.subcontractBilling.aggregate({
                         where: { projectId: pid, paymentStatus: { not: 'PAID' } },
                         _sum: { remainingBalance: true },
                       })
                     : null,
-                  canBoq
+                  pidCanBoq
                     ? prisma.awardedBOQItem.aggregate({
                         where: { projectId: pid },
                         _sum: { amountAccomplished: true, totalCost: true },
                       })
                     : null,
-                  canFin
+                  pidCanFin
                     ? prisma.billing.findMany({
                         where: { projectId: pid, status: { in: ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'] } },
                         select: {
@@ -488,16 +520,16 @@ router.get('/dashboard-stats', async (req, res) => {
                         },
                       })
                     : [],
-                  canPay ? prisma.payroll.aggregate({ where: { projectId: pid, paymentStatus: 'PAID' }, _sum: { netPay: true } }) : null,
-                  canPay ? prisma.payrollPeriod.count({ where: { projectId: pid, status: { in: ['DRAFT', 'PROCESSING', 'PENDING_APPROVAL'] } } }) : 0,
-                  canAcc ? prisma.accomplishment.count({ where: { projectId: pid } }) : 0,
-                  canIss ? prisma.materialIssuance.count({ where: { projectId: pid } }) : 0,
-                  canPay ? prisma.dailyTimeRecord.count({ where: { projectId: pid } }) : 0,
-                  canDoc ? prisma.document.count({ where: { projectId: pid } }) : 0,
-                  canDoc ? prisma.uboqSourceDocument.count({ where: { projectId: pid } }) : 0,
-                  canJo ? prisma.jobOrder.count({ where: { projectId: pid } }) : 0,
-                  canVo ? prisma.variationOrder.count({ where: { projectId: pid } }) : 0,
-                  canProj ? prisma.scheduleDelayRecord.count({ where: { schedule: { projectId: pid } } }) : 0,
+                  pidCanPay ? prisma.payroll.aggregate({ where: { projectId: pid, paymentStatus: 'PAID' }, _sum: { netPay: true } }) : null,
+                  pidCanPay ? prisma.payrollPeriod.count({ where: { projectId: pid, status: { in: ['DRAFT', 'PROCESSING', 'PENDING_APPROVAL'] } } }) : 0,
+                  pidCanAcc ? prisma.accomplishment.count({ where: { projectId: pid } }) : 0,
+                  pidCanIss ? prisma.materialIssuance.count({ where: { projectId: pid } }) : 0,
+                  pidCanPay ? prisma.dailyTimeRecord.count({ where: { projectId: pid } }) : 0,
+                  pidCanDoc ? prisma.document.count({ where: { projectId: pid } }) : 0,
+                  pidCanDoc ? prisma.uboqSourceDocument.count({ where: { projectId: pid } }) : 0,
+                  pidCanJo ? prisma.jobOrder.count({ where: { projectId: pid } }) : 0,
+                  pidCanVo ? prisma.variationOrder.count({ where: { projectId: pid } }) : 0,
+                  pidCanProj ? prisma.scheduleDelayRecord.count({ where: { schedule: { projectId: pid } } }) : 0,
                 ]);
 
                 if (voSum?._sum?.netVariationAmount) totalApprovedVOs += Number(voSum._sum.netVariationAmount || 0);
@@ -550,7 +582,7 @@ router.get('/dashboard-stats', async (req, res) => {
                 totalVariationOrders += Number(voCnt || 0);
                 delayedSchedules += Number(schedDelayCnt || 0);
 
-                if (canPc && pendingPettyCash !== null) {
+                if (pidCanPc && pendingPettyCash !== null) {
                   try {
                     pendingPettyCash += await prisma.pettyCashAccount.count({
                       where: { projectId: pid, currentBalance: { lt: 5000 } },
@@ -563,7 +595,7 @@ router.get('/dashboard-stats', async (req, res) => {
                   }
                 }
 
-                if (canWrk && totalWorkers !== null) {
+                if (pidCanWrk && totalWorkers !== null) {
                   try {
                     totalWorkers += await prisma.worker.count({ where: { projectId: pid } });
                   } catch (err) {
@@ -580,7 +612,7 @@ router.get('/dashboard-stats', async (req, res) => {
           }
         };
 
-        await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, targetProjectIds.length)) }, () => workerFn()));
+        await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, effectiveTargetIds.length)) }, () => workerFn()));
 
         const totalUsers =
           isEffAdmin && precomputedModAuth.canViewModule('USERS')
@@ -607,12 +639,12 @@ router.get('/dashboard-stats', async (req, res) => {
           }
         }
         const totalSuppliers =
-          isEffAdmin && canProc && !activeProjectId
+          isEffAdmin && procScope.allowed && !activeProjectId
             ? await prisma.supplier.count()
             : supplierIdSet.size;
 
         let accomplishmentPercentage: number | null = 0;
-        if (canBoq) {
+        if (boqScope.allowed) {
           if (weightedAccompDenominator > 0) {
             accomplishmentPercentage = Number(((weightedAccompNumerator / weightedAccompDenominator) * 100).toFixed(2));
           } else {
@@ -631,7 +663,7 @@ router.get('/dashboard-stats', async (req, res) => {
 
         return res.json({
           totalProjects,
-          scopedProjectCount: targetProjectIds.length,
+          scopedProjectCount: effectiveTargetIds.length,
           scopeMode,
           scopeLabel,
           pendingMRs,
