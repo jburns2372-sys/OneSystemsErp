@@ -27,12 +27,14 @@ export default async function ExecutiveHomePage() {
   let error: string | null = null;
   
   try {
-    const coverage = await getPreviewCoverage(currentProjectId);
-    if (coverage && coverage.partial) {
-      return <div style={{color:'#111827'}}><h1 style={{color:'#111827',textShadow:'none'}}>Executive Home</h1>
-        <ProjectCoverage {...coverage}/>
-        <PrintOverview /> · <Link href="/collections">Project Collections</Link> · <Link href="/executive/reports">AI Reports Library</Link> · <Link href="/executive/validation">Review AI validations</Link>
-      </div>;
+    if (scope.discoveryStatus !== 'OK') {
+      const coverage = await getPreviewCoverage(currentProjectId);
+      if (coverage && coverage.partial) {
+        return <div style={{color:'#111827'}}><h1 style={{color:'#111827',textShadow:'none'}}>Executive Home</h1>
+          <ProjectCoverage {...coverage}/>
+          <PrintOverview /> · <Link href="/collections">Project Collections</Link> · <Link href="/executive/reports">AI Reports Library</Link> · <Link href="/executive/validation">Review AI validations</Link>
+        </div>;
+      }
     }
     data = await getCompanyOverview(currentProjectId);
   } catch (err: any) {

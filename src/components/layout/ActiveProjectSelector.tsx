@@ -210,6 +210,7 @@ export default function ActiveProjectSelector({
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
         <select
           id="active-project-selector"
+          aria-label="Project Scope Selector"
           data-testid="active-project-selector"
           value={displayScopeValue}
           onChange={handleScopeChange}

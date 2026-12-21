@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
@@ -49,7 +50,7 @@ export interface AuthoritativeProjectScope {
  * - Never treats `ALL` / `ALL_COMPANY` / `ALL_ASSIGNED` as a database project ID.
  * - Immediately rejects stale, revoked, unauthorized, or conflicting project selections.
  */
-export async function resolveAuthoritativeProjectScope(options?: {
+async function _resolveAuthoritativeProjectScopeImpl(options?: {
   urlProjectId?: string | null;
   submittedProjectId?: string | null;
   originatingProjectId?: string | null;
@@ -257,6 +258,26 @@ export async function resolveAuthoritativeProjectScope(options?: {
     unauthorizedRequestedProjectId: null,
     conflictError: null,
   };
+}
+
+const _resolveDefaultScopeCached = cache(() => _resolveAuthoritativeProjectScopeImpl());
+
+export async function resolveAuthoritativeProjectScope(options?: {
+  urlProjectId?: string | null;
+  submittedProjectId?: string | null;
+  originatingProjectId?: string | null;
+  includeArchived?: boolean;
+}): Promise<AuthoritativeProjectScope> {
+  if (
+    !options ||
+    (!options.urlProjectId &&
+      !options.submittedProjectId &&
+      !options.originatingProjectId &&
+      !options.includeArchived)
+  ) {
+    return _resolveDefaultScopeCached();
+  }
+  return _resolveAuthoritativeProjectScopeImpl(options);
 }
 
 /**
