@@ -37,8 +37,6 @@ WHERE rp."roleId" = r.id
 -- 4. Drop PaymentIssuanceRequest table
 DROP TABLE IF EXISTS public."PaymentIssuanceRequest";
 
--- 5. Remove Prisma migration record if present
-DELETE FROM public._prisma_migrations
-WHERE migration_name = '20261222010000_section62_approved_permission_policy';
-
+-- Note: public._prisma_migrations is append-only under frozen R2 trigger trg_uboq_guard_prisma_migration_ledger
+-- (Migrations #37/#38); do NOT DELETE from _prisma_migrations in-place.
 COMMIT;

@@ -74,7 +74,9 @@ router.post('/updateSupplier', async (req, res) => {
     return res.json({ success: true, supplier: updatedSupplier });
   } catch (error: any) {
     console.error('Error updating supplier:', error);
-    return res.status(500).json({ success: false, error: error.message || 'Failed to update supplier' });
+    const msg = error?.message || 'Failed to update supplier';
+    const status = /Access Denied|Unauthorized Action|FORBIDDEN/i.test(msg) ? 403 : 500;
+    return res.status(status).json({ success: false, error: msg });
   }
 });
 

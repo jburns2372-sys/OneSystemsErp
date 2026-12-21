@@ -234,6 +234,14 @@ export async function resolveBackendRequestProjectContext(
     addCandidate(
       await querySingleProjectResolver(Prisma.sql`SELECT uboq_resolve_payable_project(${payableId}::text) AS proj`)
     );
+  } else if (relPath.startsWith('finance/payment-requests')) {
+    const mGet = req.method === 'GET' ? relPath.match(/^finance\/payment-requests\/([^/?#]+)$/i) : null;
+    const payableId = mGet ? decodeURIComponent(mGet[1]) : (typeof req.body?.payableId === 'string' ? req.body.payableId : null);
+    if (payableId) {
+      addCandidate(
+        await querySingleProjectResolver(Prisma.sql`SELECT uboq_resolve_payable_project(${payableId}::text) AS proj`)
+      );
+    }
   }
 
   // H02: derive the real project for payroll deletion; never invent a global scope.

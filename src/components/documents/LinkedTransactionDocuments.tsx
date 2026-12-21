@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { applyProjectRlsSessionVars, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
 import { evaluateDocumentAccessPolicy } from '@/lib/uboq/security/document-access-policy';
 
 interface LinkedTransactionDocumentsProps {
@@ -29,6 +30,23 @@ export default async function LinkedTransactionDocuments({
 }: LinkedTransactionDocumentsProps) {
   const actor = await verifyOperationalSession();
   if (!actor || !projectId) return null;
+
+  // Enforce DB DOCUMENTS.canView & DOCUMENTS.canDownloadAttachment RolePermissions (S62-M03)
+  let canViewVaultPerm = false;
+  let canDownloadVaultPerm = false;
+  try {
+    await requireProjectDocumentPermission(actor.role, 'canView');
+    canViewVaultPerm = true;
+  } catch {
+    canViewVaultPerm = false;
+  }
+  if (!canViewVaultPerm) return null;
+  try {
+    await requireProjectDocumentPermission(actor.role, 'canDownloadAttachment');
+    canDownloadVaultPerm = true;
+  } catch {
+    canDownloadVaultPerm = false;
+  }
 
   let docs: Array<{
     id: string;
@@ -103,7 +121,7 @@ export default async function LinkedTransactionDocuments({
         documentRef: typeof trace?.documentRef === 'string' ? trace.documentRef : null,
         transactionRef: typeof trace?.transactionRef === 'string' ? trace.transactionRef : null,
         revisionLabel: typeof trace?.revisionLabel === 'string' ? trace.revisionLabel : 'Rev 1.0',
-        canDownload: dlDecision.allowed,
+        canDownload: canDownloadVaultPerm && dlDecision.allowed,
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);

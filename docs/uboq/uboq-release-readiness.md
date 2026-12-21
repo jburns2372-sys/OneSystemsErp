@@ -113,7 +113,7 @@
 
 ### 7.1 Migration #56 (`OBS-PERM-01..04`) Production Rollout Checklist
 1. Capture pre-change Production `RolePermission` snapshot (`PAYMENT_ISSUANCE`, `WORKER_DATABASE`, `PROCUREMENT`, `PURCHASE_ORDER`, `DOCUMENTS`).
-2. Verify `prisma/migrations/20261222010000_section62_approved_permission_policy/migration.sql` LF SHA-256 matches `11c5a7c47d9cdc9aa480771b655097c37e0e76e1de0e1344fe10e6bdb7c7545a`.
+2. Verify `prisma/migrations/20261222010000_section62_approved_permission_policy/migration.sql` LF SHA-256 matches `583c081ba51ba34d40c7a89cbb32b039a53c39a3ad8e6449aaf3b1e719c2e104`.
 3. Apply Migration `#56` inside an explicit DBA transaction: creates `PaymentIssuanceRequest` (`FORCE ROW LEVEL SECURITY`, tenant policy `uboq_check_tenant_rls("projectId")`, active-ref uniqueness index), inserts `MATERIAL_REQUEST` module, sets `PAYMENT_ISSUANCE` (`FINANCE_OFFICER` prepare/edit/submit, `PROJECT_DIRECTOR` approve/release), retains `WORKER_DATABASE.canReleasePayment=false` for non-admins, enables `MATERIAL_REQUEST` for `PROJECT_ENGINEER`, and grants category-gated `DOCUMENTS.canDownloadAttachment=true` for Director/Finance/Purchasing/Warehouseman (`GUEST_USER` unchanged).
 4. Confirm `FORCE RLS` table count increases by `+1` (`182` tables) and zero existing business records are modified.
 5. Retain rollback SQL `prisma/migrations/rollbacks/20261222010000_section62_approved_permission_policy.rollback.sql` alongside the pre-cutover `pg_dump -Fc` backup.

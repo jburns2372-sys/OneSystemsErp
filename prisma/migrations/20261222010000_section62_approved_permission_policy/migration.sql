@@ -26,7 +26,11 @@ CREATE TABLE IF NOT EXISTS public."PaymentIssuanceRequest" (
   "rejectedAt"       TIMESTAMP(3),
   "rejectionReason"  TEXT,
   "createdAt"        TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt"        TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+  "updatedAt"        TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "PaymentIssuanceRequest_no_self_approve_chk"
+    CHECK ("approvedById" IS NULL OR ("approvedById" <> "preparedById" AND ("submittedById" IS NULL OR "approvedById" <> "submittedById"))),
+  CONSTRAINT "PaymentIssuanceRequest_no_self_release_chk"
+    CHECK ("releasedById" IS NULL OR ("releasedById" <> "preparedById" AND ("submittedById" IS NULL OR "releasedById" <> "submittedById")))
 );
 
 CREATE INDEX IF NOT EXISTS "PaymentIssuanceRequest_projectId_status_idx"
@@ -42,11 +46,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS "PaymentIssuanceRequest_active_ref_uq"
 ALTER TABLE public."PaymentIssuanceRequest" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."PaymentIssuanceRequest" FORCE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS rls_permissive_app_access ON public."PaymentIssuanceRequest";
-CREATE POLICY rls_permissive_app_access ON public."PaymentIssuanceRequest"
-  AS PERMISSIVE FOR ALL TO public USING (true) WITH CHECK (true);
+REVOKE ALL ON TABLE public."PaymentIssuanceRequest" FROM PUBLIC;
 
+DROP POLICY IF EXISTS rls_permissive_app_access ON public."PaymentIssuanceRequest";
 DROP POLICY IF EXISTS rls_restrictive_tenant_scope ON public."PaymentIssuanceRequest";
+
 CREATE POLICY rls_restrictive_tenant_scope ON public."PaymentIssuanceRequest"
   AS RESTRICTIVE FOR ALL TO public
   USING (public.uboq_check_tenant_rls("projectId"))
@@ -56,11 +60,24 @@ DO $$
 DECLARE
   r text;
 BEGIN
-  FOREACH r IN ARRAY ARRAY['oserp_preview_runtime_app', 'oserp_preview_direct_app'] LOOP
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'oserp_migrations_owner') THEN
+    ALTER TABLE public."PaymentIssuanceRequest" OWNER TO oserp_migrations_owner;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'oserp_compat_app') THEN
+    CREATE POLICY rls_permissive_app_access ON public."PaymentIssuanceRequest"
+      AS PERMISSIVE FOR ALL TO oserp_compat_app USING (true) WITH CHECK (true);
+  END IF;
+  FOREACH r IN ARRAY ARRAY['oserp_compat_app', 'oserp_preview_runtime_app', 'oserp_preview_direct_app'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public."PaymentIssuanceRequest" TO %I', r);
+      EXECUTE format('REVOKE ALL ON TABLE public."PaymentIssuanceRequest" FROM %I', r);
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE ON public."PaymentIssuanceRequest" TO %I', r);
     END IF;
   END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'oserp_preview_runtime_app')
+     AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'oserp_compat_app') THEN
+    CREATE POLICY rls_permissive_app_access ON public."PaymentIssuanceRequest"
+      AS PERMISSIVE FOR ALL TO oserp_preview_runtime_app USING (true) WITH CHECK (true);
+  END IF;
 END $$;
 
 -- 2. Register granular MATERIAL_REQUEST module (OBS-PERM-03) without granting unrestricted PROCUREMENT.canCreate

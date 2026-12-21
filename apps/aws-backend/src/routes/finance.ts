@@ -562,7 +562,19 @@ router.put('/payment-requests/:reqId', async (req, res) => {
     }
     const nextRef = req.body?.paymentRef !== undefined ? String(req.body.paymentRef).trim() : existing.paymentRef;
     const nextMethod = req.body?.paymentMethod !== undefined ? String(req.body.paymentMethod).trim() : existing.paymentMethod;
+    if (!nextRef) {
+      return res.status(400).json({ error: 'paymentRef must be a non-empty reference.' });
+    }
+    if (!nextMethod) {
+      return res.status(400).json({ error: 'paymentMethod must be a non-empty payment method.' });
+    }
+    if (payable.paymentRef && payable.paymentRef.trim().toLowerCase() === nextRef.toLowerCase()) {
+      return res.status(409).json({ error: 'DUPLICATE_PAYMENT_REF: This payment reference is already settled on the payable.' });
+    }
     const nextDate = req.body?.scheduledPayDate ? new Date(req.body.scheduledPayDate) : existing.scheduledPayDate;
+    if (Number.isNaN(nextDate.getTime())) {
+      return res.status(400).json({ error: 'scheduledPayDate must be a valid date.' });
+    }
     const nextRemarks = req.body?.remarks !== undefined ? String(req.body.remarks).trim().slice(0, 500) : existing.remarks;
 
     const updated = await prisma.paymentIssuanceRequest.update({
