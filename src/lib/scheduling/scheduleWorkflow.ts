@@ -43,10 +43,12 @@ export const VALID_WORKFLOW_TRANSITIONS: Record<string, string[]> = {
   ],
   [ProjectScheduleWorkflowStatus.TECHNICALLY_APPROVED]: [
     ProjectScheduleWorkflowStatus.PENDING_BASELINE_APPROVAL,
+    ProjectScheduleWorkflowStatus.TECHNICAL_REVISIONS_REQUIRED,
     ProjectScheduleWorkflowStatus.REJECTED
   ],
   [ProjectScheduleWorkflowStatus.PENDING_BASELINE_APPROVAL]: [
     ProjectScheduleWorkflowStatus.ACTIVE_BASELINE,
+    ProjectScheduleWorkflowStatus.TECHNICAL_REVISIONS_REQUIRED,
     ProjectScheduleWorkflowStatus.REJECTED
   ]
 };
@@ -395,12 +397,14 @@ export async function returnScheduleForRevision({
   projectId,
   scheduleId,
   actorId,
+  actorRoleSnapshot,
   reason,
   expectedRowVersion
 }: {
   projectId: string;
   scheduleId: string;
   actorId: string;
+  actorRoleSnapshot?: string;
   reason: string;
   expectedRowVersion: number;
 }) {
@@ -414,31 +418,78 @@ export async function returnScheduleForRevision({
     assertValidTransition(schedule.workflowStatus, ProjectScheduleWorkflowStatus.TECHNICAL_REVISIONS_REQUIRED);
 
     const user = await tx.user.findUnique({ where: { id: actorId } });
+    const effectiveRole = actorRoleSnapshot || user?.role || 'Unknown';
+    const isAdmin = ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(user?.role || '');
+
+    // Stage-scoped authority for returning schedules for correction
+    if (!isAdmin) {
+      if (schedule.workflowStatus === ProjectScheduleWorkflowStatus.UNDER_TECHNICAL_REVIEW && effectiveRole !== 'PROJECT_MANAGER') {
+        throw new Error('Unauthorized role to return schedule during technical review');
+      }
+      if (
+        schedule.workflowStatus === ProjectScheduleWorkflowStatus.TECHNICALLY_APPROVED &&
+        !['FINANCE_OFFICER', 'PROJECT_DIRECTOR', 'DIRECTORS'].includes(effectiveRole)
+      ) {
+        throw new Error('Unauthorized role to return schedule after technical approval');
+      }
+      if (
+        schedule.workflowStatus === ProjectScheduleWorkflowStatus.PENDING_BASELINE_APPROVAL &&
+        !['PROJECT_DIRECTOR', 'DIRECTORS'].includes(effectiveRole)
+      ) {
+        throw new Error('Unauthorized role to return schedule during baseline approval');
+      }
+    }
+
+    const approvalStage =
+      schedule.workflowStatus === ProjectScheduleWorkflowStatus.PENDING_BASELINE_APPROVAL
+        ? 'FINAL_ACTIVATION'
+        : effectiveRole === 'FINANCE_OFFICER'
+          ? 'FINANCE'
+          : 'TECHNICAL';
 
     await tx.scheduleApproval.create({
       data: {
-        schedule: { connect: { id: scheduleId } },
-        approvalStage: 'TECHNICAL',
+        schedule: { connect: { id_projectId: { id: scheduleId, projectId } } },
+        approvalStage,
         decision: 'RETURN_FOR_REVISION',
         reviewRound: schedule.reviewRound,
         reviewer: { connect: { id: actorId } },
         reviewerNameSnapshot: user?.name || 'Unknown',
-        reviewerRoleSnapshot: user?.role || 'Unknown',
-        comments: reason,
+        reviewerRoleSnapshot: effectiveRole,
+        comments: reason.trim(),
         validationSnapshot: 'N/A',
         snapshotVersion: '1.0'
       }
     });
 
-    return tx.projectSchedule.update({
+    const updated = await tx.projectSchedule.update({
       where: { id: scheduleId },
       data: {
-        workflowStatus: ProjectScheduleWorkflowStatus.AI_GENERATED_DRAFT,
+        workflowStatus: ProjectScheduleWorkflowStatus.TECHNICAL_REVISIONS_REQUIRED,
         reviewRound: { increment: 1 },
         rowVersion: { increment: 1 },
         activationSnapshotHash: null
       }
     });
+
+    await tx.auditLog.create({
+      data: {
+        actionType: 'SCHEDULE_RETURNED_FOR_CORRECTION',
+        moduleName: 'PROJECT_SCHEDULING',
+        userId: actorId,
+        newValue: JSON.stringify({
+          scheduleId,
+          projectId,
+          fromStatus: schedule.workflowStatus,
+          toStatus: ProjectScheduleWorkflowStatus.TECHNICAL_REVISIONS_REQUIRED,
+          approvalStage,
+          actorRole: effectiveRole,
+          reason: reason.trim(),
+        }),
+      },
+    });
+
+    return updated;
   });
 }
 

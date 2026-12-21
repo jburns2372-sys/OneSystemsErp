@@ -27,7 +27,17 @@ export async function executeAuthorizedGate9dScheduleMutation<T>(
     projectId: string;
     actorUserId: string;
     actorSessionVersion: number;
-    action: 'CREATE' | 'UPDATE' | 'DELETE' | 'APPROVE';
+    action:
+      | 'CREATE'
+      | 'UPDATE'
+      | 'DELETE'
+      | 'APPROVE'
+      | 'REVIEW'
+      | 'RECOMMEND'
+      | 'RETURN_FOR_CORRECTION'
+      | 'REJECT'
+      | 'SUBMIT'
+      | 'REVISE';
   },
   mutationFn: () => Promise<T>
 ): Promise<T> {
@@ -391,8 +401,18 @@ export async function executeTechnicalApprovalMutation({
     }
     if (currentSchedule.rowVersion !== expectedRowVersion) throw new Error('Concurrency error');
     
-    if (actorRoleSnapshot !== 'PROJECT_MANAGER' && actorRoleSnapshot !== 'DIRECTORS' && actorRoleSnapshot !== 'PROJECT_DIRECTOR') {
-      throw new Error('Unauthorized role for technical approval');
+    if (actorRoleSnapshot !== 'PROJECT_MANAGER') {
+      throw new Error('Unauthorized role for technical approval: Project Manager required');
+    }
+
+    // Separation of Duties: Project Manager cannot self-approve a schedule they submitted/authored
+    const latestSubmit = await tx.scheduleWorkflowTransition.findFirst({
+      where: { scheduleId, action: 'SUBMIT_DRAFT_FOR_REVIEW' },
+      orderBy: [{ resultingRowVersion: 'desc' }, { occurredAt: 'desc' }],
+      select: { actorUserId: true },
+    });
+    if (latestSubmit?.actorUserId === actorUserId) {
+      throw new Error('SELF_APPROVAL_DENIED: Submitter cannot perform technical approval');
     }
 
     await tx.scheduleApproval.create({
@@ -469,11 +489,20 @@ export async function executeFinanceApprovalMutation({
       where: { scheduleId, reviewRound: currentSchedule.reviewRound }
     });
     
-    if (!existingApprovals.some(a => a.approvalStage === 'TECHNICAL')) {
+    const technicalApproval = existingApprovals.find(a => a.approvalStage === 'TECHNICAL' && a.decision === 'APPROVE');
+    if (!technicalApproval) {
       throw new Error('Missing prerequisite TECHNICAL approval');
     }
-    if (existingApprovals.some(a => a.approvalStage === 'FINANCE')) {
+    if (existingApprovals.some(a => a.approvalStage === 'FINANCE' && a.decision === 'APPROVE')) {
       throw new Error('FINANCE approval already exists');
+    }
+    const latestSubmit = await tx.scheduleWorkflowTransition.findFirst({
+      where: { scheduleId, action: 'SUBMIT_DRAFT_FOR_REVIEW' },
+      orderBy: [{ resultingRowVersion: 'desc' }, { occurredAt: 'desc' }],
+      select: { actorUserId: true },
+    });
+    if (technicalApproval.reviewerId === actorUserId || latestSubmit?.actorUserId === actorUserId) {
+      throw new Error('SELF_APPROVAL_DENIED: Prior submitter or technical approver cannot perform financial approval');
     }
 
     await tx.scheduleApproval.create({
@@ -549,11 +578,23 @@ export async function executeFinalBaselineRecommendationMutation({
       where: { scheduleId, reviewRound: currentSchedule.reviewRound }
     });
 
-    const hasTechnical = approvals.some(a => a.approvalStage === 'TECHNICAL' && a.decision === 'APPROVE');
-    const hasFinance = approvals.some(a => a.approvalStage === 'FINANCE' && a.decision === 'APPROVE');
+    const technicalApproval = approvals.find(a => a.approvalStage === 'TECHNICAL' && a.decision === 'APPROVE');
+    const financeApproval = approvals.find(a => a.approvalStage === 'FINANCE' && a.decision === 'APPROVE');
 
-    if (!hasTechnical || !hasFinance) {
+    if (!technicalApproval || !financeApproval) {
       throw new Error('Missing prerequisite approvals');
+    }
+    const latestSubmit = await tx.scheduleWorkflowTransition.findFirst({
+      where: { scheduleId, action: 'SUBMIT_DRAFT_FOR_REVIEW' },
+      orderBy: [{ resultingRowVersion: 'desc' }, { occurredAt: 'desc' }],
+      select: { actorUserId: true },
+    });
+    if (
+      latestSubmit?.actorUserId === actorUserId ||
+      technicalApproval.reviewerId === actorUserId ||
+      financeApproval.reviewerId === actorUserId
+    ) {
+      throw new Error('SELF_APPROVAL_DENIED: Final baseline recommender must be distinct from submitter, technical approver, and finance approver');
     }
 
     const updateResult = await tx.projectSchedule.updateMany({
@@ -661,6 +702,18 @@ export async function executeBaselineActivationMutation({
     if (technicalApprovals.length !== 1) throw new Error('Exactly one TECHNICAL approval required');
     if (financeApprovals.length !== 1) throw new Error('Exactly one FINANCE approval required');
     if (rejectedApprovals.length > 0) throw new Error('Rejected approval exists for current round');
+    const latestSubmit = await tx.scheduleWorkflowTransition.findFirst({
+      where: { scheduleId, action: 'SUBMIT_DRAFT_FOR_REVIEW' },
+      orderBy: [{ resultingRowVersion: 'desc' }, { occurredAt: 'desc' }],
+      select: { actorUserId: true },
+    });
+    if (
+      latestSubmit?.actorUserId === actorUserId ||
+      technicalApprovals[0].reviewerId === actorUserId ||
+      financeApprovals[0].reviewerId === actorUserId
+    ) {
+      throw new Error('SELF_APPROVAL_DENIED: Baseline activator must be distinct from submitter, technical approver, and finance approver');
+    }
 
     // 5. Financial Difference (should be zero)
     // For safety, recalculate based on the awarded amount and scheduled amount

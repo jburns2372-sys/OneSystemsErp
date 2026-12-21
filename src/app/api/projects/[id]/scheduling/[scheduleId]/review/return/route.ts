@@ -14,9 +14,9 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
 
   try {
     return await executeAuthorizedGate9dScheduleMutation(
-      { projectId, actorUserId: session.id, actorSessionVersion: session.sessionVersion, action: 'UPDATE' },
+      { projectId, actorUserId: session.id, actorSessionVersion: session.sessionVersion, action: 'RETURN_FOR_CORRECTION' },
       async () => {
-        const access = await checkUserAccess(session.id, projectId, 'Scheduling', 'EDIT');
+        const access = await checkUserAccess(session.id, projectId, 'Scheduling', 'RETURN_FOR_CORRECTION');
         if (!access.allowed) {
           return NextResponse.json({ error: access.denialReason || 'Access Denied' }, { status: 403 });
         }
@@ -34,6 +34,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
           projectId,
           scheduleId,
           actorId: actor.id,
+          actorRoleSnapshot: pbac.projectRole,
           reason,
           expectedRowVersion,
         });
@@ -42,9 +43,16 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       }
     );
   } catch (error: any) {
-    if (error.message === 'SCHEDULE_VERSION_CONFLICT') {
+    const msg = String(error?.message || '');
+    if (msg.includes('Unauthorized') || msg.includes('DENIED') || msg.includes('Access Denied')) {
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
+    if (msg === 'REASON_REQUIRED') {
+      return NextResponse.json({ error: 'A clear reason is required to return the schedule for correction.' }, { status: 400 });
+    }
+    if (msg === 'SCHEDULE_VERSION_CONFLICT') {
       return NextResponse.json({ error: 'SCHEDULE_VERSION_CONFLICT' }, { status: 409 });
     }
-    return NextResponse.json({ error: error.message || 'Failed to return schedule' }, { status: 500 });
+    return NextResponse.json({ error: msg || 'Failed to return schedule' }, { status: 500 });
   }
 }

@@ -49,6 +49,11 @@ async function verifySession(actor: OperationalSession) {
   }
 }
 
+function isReadOnlyLevel(accessLevel?: string | null): boolean {
+  const norm = (accessLevel || '').trim().toLowerCase();
+  return norm === 'view_only' || norm === 'read_only';
+}
+
 export async function submitDraftForReview(
   projectId: string,
   scheduleId: string,
@@ -67,8 +72,8 @@ export async function submitDraftForReview(
     }
   });
 
-  // Example constraint: Engineer must submit
-  if (!assignment || !['SITE_ENGINEER', 'PROJECT_ENGINEER'].includes(assignment.projectRole)) {
+  // Example constraint: Engineer must submit (read-only actors strictly denied)
+  if (!assignment || isReadOnlyLevel(assignment.accessLevel) || !['SITE_ENGINEER', 'PROJECT_ENGINEER'].includes(assignment.projectRole)) {
     throw new AuthorizationError('Actor is not authorized to submit draft for review.');
   }
 
@@ -91,7 +96,7 @@ export async function submitDraftForReview(
     if (existing) {
       if (
         existing.projectId === projectId &&
-        existing.fromStatus === 'AI_GENERATED_DRAFT' &&
+        ['AI_GENERATED_DRAFT', 'TECHNICAL_REVISIONS_REQUIRED'].includes(existing.fromStatus) &&
         existing.toStatus === 'READY_FOR_REVIEW' &&
         existing.actorUserId === actor.userId &&
         existing.expectedRowVersion === expectedRowVersion &&
@@ -111,7 +116,7 @@ export async function submitDraftForReview(
       throw new Error('Schedule not found');
     }
 
-    if (currentSchedule.workflowStatus !== 'AI_GENERATED_DRAFT') {
+    if (!['AI_GENERATED_DRAFT', 'TECHNICAL_REVISIONS_REQUIRED'].includes(currentSchedule.workflowStatus)) {
       throw new Error(`Invalid status transition from ${currentSchedule.workflowStatus}`);
     }
 
@@ -120,7 +125,7 @@ export async function submitDraftForReview(
       where: {
         id: scheduleId,
         projectId,
-        workflowStatus: 'AI_GENERATED_DRAFT',
+        workflowStatus: currentSchedule.workflowStatus,
         rowVersion: expectedRowVersion,
       },
       data: {
@@ -141,7 +146,7 @@ export async function submitDraftForReview(
         projectId,
         scheduleId,
         action,
-        fromStatus: 'AI_GENERATED_DRAFT',
+        fromStatus: currentSchedule.workflowStatus,
         toStatus: 'READY_FOR_REVIEW',
         actorUserId: actor.userId,
         actorSessionVersion: actor.sessionVersion,
@@ -192,7 +197,7 @@ export async function startTechnicalReview(
     }
   });
 
-  if (!assignment || assignment.projectRole !== 'PROJECT_MANAGER') {
+  if (!assignment || isReadOnlyLevel(assignment.accessLevel) || assignment.projectRole !== 'PROJECT_MANAGER') {
     throw new AuthorizationError('Actor is not authorized to start technical review.');
   }
 
@@ -226,7 +231,7 @@ export async function addRequiredReviewComments(
     }
   });
 
-  if (!assignment || assignment.projectRole !== 'PROJECT_MANAGER') {
+  if (!assignment || isReadOnlyLevel(assignment.accessLevel) || assignment.projectRole !== 'PROJECT_MANAGER') {
     throw new AuthorizationError('Actor is not authorized to add manager review comments.');
   }
 
@@ -259,7 +264,7 @@ export async function addFinanceReviewComment(
     }
   });
 
-  if (!assignment || assignment.projectRole !== 'FINANCE_OFFICER') {
+  if (!assignment || isReadOnlyLevel(assignment.accessLevel) || assignment.projectRole !== 'FINANCE_OFFICER') {
     throw new AuthorizationError('Actor is not authorized to add finance review comment.');
   }
 
@@ -294,7 +299,7 @@ export async function activateScheduleBaseline(
     }
   });
 
-  if (!assignment || (assignment.projectRole !== 'DIRECTORS' && assignment.projectRole !== 'PROJECT_DIRECTOR')) {
+  if (!assignment || isReadOnlyLevel(assignment.accessLevel) || (assignment.projectRole !== 'DIRECTORS' && assignment.projectRole !== 'PROJECT_DIRECTOR')) {
     throw new AuthorizationError('Actor is not authorized to activate baseline.');
   }
 

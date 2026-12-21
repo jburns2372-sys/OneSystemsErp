@@ -14,9 +14,9 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
 
   try {
     return await executeAuthorizedGate9dScheduleMutation(
-      { projectId, actorUserId: session.id, actorSessionVersion: session.sessionVersion, action: 'UPDATE' },
+      { projectId, actorUserId: session.id, actorSessionVersion: session.sessionVersion, action: 'REJECT' },
       async () => {
-        const access = await checkUserAccess(session.id, projectId, 'Scheduling', 'EDIT');
+        const access = await checkUserAccess(session.id, projectId, 'Scheduling', 'REJECT');
         if (!access.allowed) {
           return NextResponse.json({ error: access.denialReason || 'Access Denied' }, { status: 403 });
         }

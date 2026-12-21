@@ -1,6 +1,7 @@
 import { verifySession } from '@/lib/dal/auth';
 import React from 'react';
 import { prisma } from '@/lib/prisma';
+import { getUserPermissions } from '@/lib/permissions';
 import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
 import SchedulingDashboardClient from './SchedulingDashboardClient';
 import { cookies } from 'next/headers';
@@ -22,6 +23,10 @@ export default async function SchedulingDashboard() {
   const __session = await verifySession();
   const userId = __session?.id || '';
   const sessionVersion = __session?.sessionVersion ?? 0;
+  const userPerms = userId ? await getUserPermissions(userId).catch(() => ({} as Record<string, any>)) : {};
+  const canCreateSchedule = Boolean(
+    userPerms?.Scheduling?.canCreate === true || userPerms?.PROJECT_SCHEDULING?.canCreate === true
+  );
 
   const schedSelect = {
     id: true,
@@ -88,15 +93,22 @@ export default async function SchedulingDashboard() {
         ? [p.projectSchedule]
         : [];
 
-    const activeSchedule =
-      schedules.find((s: any) => s.workflowStatus === 'ACTIVE_BASELINE') ??
+    const pendingWorkflowSchedule =
       schedules.find((s: any) =>
-        ['PENDING_BASELINE_APPROVAL', 'TECHNICALLY_APPROVED', 'UNDER_TECHNICAL_REVIEW', 'READY_FOR_REVIEW'].includes(
-          s.workflowStatus
-        )
-      ) ??
-      schedules[0] ??
-      null;
+        [
+          'PENDING_BASELINE_APPROVAL',
+          'TECHNICALLY_APPROVED',
+          'UNDER_TECHNICAL_REVIEW',
+          'READY_FOR_REVIEW',
+          'TECHNICAL_REVISIONS_REQUIRED',
+          'AI_GENERATED_DRAFT',
+        ].includes(s.workflowStatus)
+      ) ?? null;
+
+    const baselineSchedule =
+      schedules.find((s: any) => s.workflowStatus === 'ACTIVE_BASELINE') ?? null;
+
+    const activeSchedule = pendingWorkflowSchedule ?? baselineSchedule ?? schedules[0] ?? null;
 
     return {
       id: p.id,
@@ -113,9 +125,9 @@ export default async function SchedulingDashboard() {
       activeScheduleStatus: activeSchedule
         ? activeSchedule.workflowStatus || activeSchedule.status
         : 'NO_SCHEDULE',
-      baselineCode: activeSchedule?.baselineCode ?? null,
-      forecastFinishDate: activeSchedule?.currentFinishDate
-        ? new Date(activeSchedule.currentFinishDate).toISOString().slice(0, 10)
+      baselineCode: baselineSchedule?.baselineCode ?? activeSchedule?.baselineCode ?? null,
+      forecastFinishDate: (baselineSchedule ?? activeSchedule)?.currentFinishDate
+        ? new Date((baselineSchedule ?? activeSchedule).currentFinishDate).toISOString().slice(0, 10)
         : null,
     };
   });
@@ -126,6 +138,7 @@ export default async function SchedulingDashboard() {
       activeProjectId={activeProjectId}
       discoveryStatus={discovered.status}
       discoveryMessage={discovered.message}
+      canCreateSchedule={canCreateSchedule}
     />
   );
 }

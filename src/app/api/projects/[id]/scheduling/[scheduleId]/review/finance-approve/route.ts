@@ -11,7 +11,7 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const _authParams = await params;
-  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'APPROVE');
+  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'RECOMMEND');
   if (!access.allowed) {
     return NextResponse.json({ error: access.denialReason || 'Access Denied' }, { status: 403 });
   }
@@ -22,9 +22,9 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     const { expectedRowVersion } = body;
 
     const actor = await getSessionActor();
-    const access = await checkSchedulingAccess(actor.id, actor.role, projectId, 'canApprove'); // Enforced as per correction 1
+    const pbac = await checkSchedulingAccess(actor.id, actor.role, projectId, 'canRecommend');
 
-    if (!access.allowed) {
+    if (!pbac.allowed) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
@@ -33,18 +33,22 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
       scheduleId,
       expectedRowVersion,
       actorUserId: actor.id,
-      actorRoleSnapshot: access.projectRole || actor.role,
+      actorRoleSnapshot: pbac.projectRole || '',
       actorNameSnapshot: actor.name || 'Unknown'
     });
 
     return NextResponse.json({ success: true, schedule: result });
 
   } catch (error: any) {
-    if (error.message === 'SCHEDULE_VERSION_CONFLICT' || error.message.includes('Concurrency')) {
+    const msg = String(error?.message || '');
+    if (msg.includes('Unauthorized') || msg.includes('SELF_APPROVAL_DENIED')) {
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
+    if (msg === 'SCHEDULE_VERSION_CONFLICT' || msg.includes('Concurrency')) {
       return NextResponse.json({ error: 'SCHEDULE_VERSION_CONFLICT' }, { status: 409 });
     }
     console.error('Error approving finance review:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
 

@@ -1,7 +1,7 @@
 import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { NextResponse } from 'next/server';
 import { activateScheduleBaseline, AuthorizationError } from '@/lib/services/schedule-workflow.service';
-import { getSessionActor } from '@/lib/scheduling/authUtils';
+import { getSessionActor, checkSchedulingAccess } from '@/lib/scheduling/authUtils';
 import { verifyApiSession, verifyOperationalSession } from '@/lib/dal/auth';
 import { checkUserAccess } from '@/lib/accessControl';
 
@@ -11,7 +11,7 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const _authParams = await params;
-  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'EDIT');
+  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'APPROVE');
   if (!access.allowed) {
     return NextResponse.json({ error: access.denialReason || 'Access Denied' }, { status: 403 });
   }
@@ -26,6 +26,10 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     }
 
     const actor = await getSessionActor();
+    const pbac = await checkSchedulingAccess(actor.id, actor.role, projectId, 'canApprove');
+    if (!pbac.allowed) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+    }
 
     const opActor = await verifyOperationalSession();
     if (!opActor) {
@@ -51,8 +55,8 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     return NextResponse.json({ success: true, schedule: result.schedule });
 
   } catch (error: any) {
-    const msg = error.message;
-    if (error.name === 'AuthorizationError' || msg.includes('Unauthorized')) {
+    const msg = String(error?.message || '');
+    if (error.name === 'AuthorizationError' || msg.includes('Unauthorized') || msg.includes('SELF_APPROVAL_DENIED')) {
       return NextResponse.json({ error: msg }, { status: 403 });
     }
     if (msg.includes('SCHEDULE_VERSION_CONFLICT') || msg.includes('Concurrency error')) {

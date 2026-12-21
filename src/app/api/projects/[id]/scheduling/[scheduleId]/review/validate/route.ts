@@ -14,7 +14,7 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const _authParams = await params;
-  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'EDIT');
+  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'SUBMIT');
   if (!access.allowed) {
     return NextResponse.json({ error: access.denialReason || 'Access Denied' }, { status: 403 });
   }
@@ -32,8 +32,8 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     if (!actor) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const access = await checkSchedulingAccess(actor.id, actor.role, projectId, 'canEdit');
-    if (!access.allowed) {
+    const pbac = await checkSchedulingAccess(actor.id, actor.role, projectId, 'canSubmit');
+    if (!pbac.allowed) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
     
@@ -50,7 +50,7 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
       return NextResponse.json({ error: 'Schedule not found' }, { status: 404 });
     }
 
-    if (currentSchedule.workflowStatus !== 'AI_GENERATED_DRAFT') {
+    if (!['AI_GENERATED_DRAFT', 'TECHNICAL_REVISIONS_REQUIRED'].includes(currentSchedule.workflowStatus)) {
       return NextResponse.json({ error: 'WORKFLOW_STATE_CONFLICT' }, { status: 409 });
     }
 

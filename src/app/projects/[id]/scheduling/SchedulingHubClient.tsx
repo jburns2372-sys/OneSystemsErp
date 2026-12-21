@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
@@ -53,6 +53,8 @@ function formatMoney(v: number): string {
 export default function SchedulingHubClient({
   project,
   initialSchedule,
+  initialWorkflowSchedule,
+  initialTab,
   initialStudy,
   initialLiveProjection,
   baselineHistory = [],
@@ -60,20 +62,88 @@ export default function SchedulingHubClient({
 }: {
   project: any;
   initialSchedule: any;
+  initialWorkflowSchedule?: any;
+  initialTab?: string;
   initialStudy: ProjectSchedulingStudy | null;
   initialLiveProjection: LiveScheduleProjectionResult | null;
   baselineHistory?: any[];
   actor: any;
 }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<PrincipalTab>('OVERVIEW');
+  const validInitialTab: PrincipalTab =
+    initialTab === 'REPORTS_APPROVAL' ||
+    initialTab === 'SCHEDULE' ||
+    initialTab === 'PROGRESS_FORECAST' ||
+    initialTab === 'DELAYS_REVISIONS'
+      ? initialTab
+      : 'OVERVIEW';
+  const [activeTab, setActiveTab] = useState<PrincipalTab>(validInitialTab);
   const [scheduleMode, setScheduleMode] = useState<ScheduleViewMode>('LIVE');
   const [scheduleSubView, setScheduleSubView] = useState<ScheduleSubView>('WBS');
   const [selectedActivity, setSelectedActivity] = useState<LiveActivityProjection | null>(null);
 
   const [schedule, setSchedule] = useState<any>(initialSchedule);
+  const [workflowSchedule, setWorkflowSchedule] = useState<any>(initialWorkflowSchedule || initialSchedule);
   const [liveProjection, setLiveProjection] = useState<LiveScheduleProjectionResult | null>(initialLiveProjection);
   const [study, setStudy] = useState<ProjectSchedulingStudy | null>(initialStudy);
+
+  useEffect(() => {
+    setSchedule(initialSchedule);
+    setWorkflowSchedule(initialWorkflowSchedule || initialSchedule);
+  }, [initialSchedule, initialWorkflowSchedule]);
+
+  useEffect(() => {
+    setLiveProjection(initialLiveProjection);
+  }, [initialLiveProjection]);
+
+  useEffect(() => {
+    setStudy(initialStudy);
+  }, [initialStudy]);
+
+  const canAuthorSchedule = Boolean(actor?.permissions?.canCreate || actor?.permissions?.canEditDraft);
+  const actorProjectRole = actor?.projectRole || actor?.role || 'VIEWER';
+  const wfSchedule = workflowSchedule || schedule;
+  const wfStatus = wfSchedule?.workflowStatus || wfSchedule?.status || 'NO_SCHEDULE';
+  const wfApprovals = (wfSchedule?.approvals || []).filter((a: any) => a.reviewRound === wfSchedule?.reviewRound);
+  const wfHasTech = wfApprovals.some((a: any) => a.approvalStage === 'TECHNICAL' && a.decision === 'APPROVE');
+  const wfHasFin = wfApprovals.some((a: any) => a.approvalStage === 'FINANCE' && a.decision === 'APPROVE');
+
+  const pendingActionSummary = useMemo(() => {
+    if (!wfSchedule) return null;
+    if (['AI_GENERATED_DRAFT', 'TECHNICAL_REVISIONS_REQUIRED'].includes(wfStatus)) {
+      const isMine = ['PROJECT_ENGINEER', 'SITE_ENGINEER'].includes(actorProjectRole) && Boolean(actor?.permissions?.canSubmit);
+      return {
+        owner: 'PROJECT_ENGINEER',
+        label: wfStatus === 'TECHNICAL_REVISIONS_REQUIRED' ? 'Returned for Correction — Engineer Resubmission Needed' : 'Draft Ready — Engineer Validation & Submission Needed',
+        isMine,
+      };
+    }
+    if (wfStatus === 'READY_FOR_REVIEW' || wfStatus === 'UNDER_TECHNICAL_REVIEW') {
+      const isMine = actorProjectRole === 'PROJECT_MANAGER' && Boolean(actor?.permissions?.canReview);
+      return {
+        owner: 'PROJECT_MANAGER',
+        label: wfStatus === 'READY_FOR_REVIEW' ? 'Pending Project Manager Technical Review' : 'Under Project Manager Technical Review',
+        isMine,
+      };
+    }
+    if (wfStatus === 'TECHNICALLY_APPROVED' && !wfHasFin) {
+      const isMine = actorProjectRole === 'FINANCE_OFFICER' && Boolean(actor?.permissions?.canRecommend);
+      return {
+        owner: 'FINANCE_OFFICER',
+        label: 'Technically Approved — Pending Finance Officer Financial Approval',
+        isMine,
+      };
+    }
+    if ((wfStatus === 'TECHNICALLY_APPROVED' && wfHasTech && wfHasFin) || wfStatus === 'PENDING_BASELINE_APPROVAL') {
+      const isMine = ['PROJECT_DIRECTOR', 'DIRECTORS'].includes(actorProjectRole) && Boolean(actor?.permissions?.canApprove);
+      return {
+        owner: 'PROJECT_DIRECTOR',
+        label: 'Technical & Financial Approvals Complete — Pending Project Director Baseline Activation',
+        isMine,
+      };
+    }
+    return null;
+  }, [wfSchedule, wfStatus, wfHasTech, wfHasFin, actorProjectRole, actor]);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -259,46 +329,54 @@ export default function SchedulingHubClient({
                 </span>
               </>
             )}
+            <span>·</span>
+            <span data-testid="actor-project-role-badge">
+              Your Role: <strong style={{ color: '#e2e8f0' }}>{actorProjectRole.replace(/_/g, ' ')}</strong>
+            </span>
           </div>
         </div>
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <ProjectTimelineEditor
-            projectId={project.id}
-            initialStartDate={project.startDate || null}
-            initialDuration={project.originalContractDuration || null}
-            initialCompletionDate={project.revisedCompletionDate || project.originalCompletionDate || null}
-            hasApprovedBaseline={hasApprovedBaseline}
-            triggerLabel={hasTimeline ? 'Edit Project Timeline' : 'Complete Project Timeline'}
-          />
+          {canAuthorSchedule && (
+            <ProjectTimelineEditor
+              projectId={project.id}
+              initialStartDate={project.startDate || null}
+              initialDuration={project.originalContractDuration || null}
+              initialCompletionDate={project.revisedCompletionDate || project.originalCompletionDate || null}
+              hasApprovedBaseline={hasApprovedBaseline}
+              triggerLabel={hasTimeline ? 'Edit Project Timeline' : 'Complete Project Timeline'}
+            />
+          )}
 
-          <button
-            type="button"
-            onClick={handleGenerateMasterSchedule}
-            disabled={isGenerating}
-            data-testid="generate-master-schedule-btn"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              padding: '9px 16px',
-              borderRadius: '8px',
-              border: 'none',
-              background: '#22d3ee',
-              color: '#042f2e',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-              cursor: isGenerating ? 'wait' : 'pointer',
-              opacity: isGenerating ? 0.7 : 1,
-            }}
-          >
-            <Sparkles size={15} />
-            {isGenerating
-              ? 'Generating Master Schedule…'
-              : schedule
-                ? 'Regenerate Draft Master Schedule'
-                : 'Generate Project Master Schedule'}
-          </button>
+          {canAuthorSchedule && (
+            <button
+              type="button"
+              onClick={handleGenerateMasterSchedule}
+              disabled={isGenerating}
+              data-testid="generate-master-schedule-btn"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                padding: '9px 16px',
+                borderRadius: '8px',
+                border: 'none',
+                background: '#22d3ee',
+                color: '#042f2e',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                cursor: isGenerating ? 'wait' : 'pointer',
+                opacity: isGenerating ? 0.7 : 1,
+              }}
+            >
+              <Sparkles size={15} />
+              {isGenerating
+                ? 'Generating Master Schedule…'
+                : schedule
+                  ? 'Regenerate Draft Master Schedule'
+                  : 'Generate Project Master Schedule'}
+            </button>
+          )}
 
           {schedule && (
             <button
@@ -356,6 +434,56 @@ export default function SchedulingHubClient({
           }}
         >
           {bannerMessage.text}
+        </div>
+      )}
+
+      {/* Pending Approval Action Callout */}
+      {pendingActionSummary && (
+        <div
+          data-testid="pending-approval-callout"
+          style={{
+            padding: '12px 16px',
+            borderRadius: '10px',
+            background: pendingActionSummary.isMine ? 'rgba(34, 211, 238, 0.14)' : 'rgba(30, 41, 59, 0.75)',
+            border: pendingActionSummary.isMine ? '1px solid rgba(34, 211, 238, 0.55)' : '1px solid #334155',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+            fontSize: '0.85rem',
+          }}
+        >
+          <div>
+            <strong style={{ color: pendingActionSummary.isMine ? '#22d3ee' : '#e2e8f0' }}>
+              {pendingActionSummary.isMine ? 'Action Required From Your Role' : 'Workflow In Progress'}:
+            </strong>{' '}
+            <span style={{ color: '#cbd5e1' }}>{pendingActionSummary.label}</span>
+            {wfSchedule && schedule && wfSchedule.id !== schedule.id && (
+              <span style={{ marginLeft: '8px', fontSize: '0.76rem', color: '#94a3b8' }}>
+                (Pending revision alongside active baseline {schedule.baselineCode || 'BL'})
+              </span>
+            )}
+          </div>
+          {activeTab !== 'REPORTS_APPROVAL' && (
+            <button
+              type="button"
+              data-testid="open-workflow-approval-tab-btn"
+              onClick={() => setActiveTab('REPORTS_APPROVAL')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '6px',
+                border: '1px solid #22d3ee',
+                background: pendingActionSummary.isMine ? '#22d3ee' : 'transparent',
+                color: pendingActionSummary.isMine ? '#042f2e' : '#22d3ee',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+              }}
+            >
+              Open Workflow &amp; Approval &rarr;
+            </button>
+          )}
         </div>
       )}
 
@@ -494,23 +622,25 @@ export default function SchedulingHubClient({
           )}
 
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={handleGenerateMasterSchedule}
-              disabled={isGenerating}
-              style={{
-                padding: '12px 20px',
-                borderRadius: '8px',
-                border: 'none',
-                background: '#22d3ee',
-                color: '#042f2e',
-                fontWeight: 700,
-                fontSize: '0.92rem',
-                cursor: isGenerating ? 'wait' : 'pointer',
-              }}
-            >
-              {isGenerating ? 'Studying Documents & Building Schedule…' : 'Generate Project Master Schedule'}
-            </button>
+            {canAuthorSchedule && (
+              <button
+                type="button"
+                onClick={handleGenerateMasterSchedule}
+                disabled={isGenerating}
+                style={{
+                  padding: '12px 20px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: '#22d3ee',
+                  color: '#042f2e',
+                  fontWeight: 700,
+                  fontSize: '0.92rem',
+                  cursor: isGenerating ? 'wait' : 'pointer',
+                }}
+              >
+                {isGenerating ? 'Studying Documents & Building Schedule…' : 'Generate Project Master Schedule'}
+              </button>
+            )}
             <Link
               href={`/projects/${project.id}/documents`}
               style={{
@@ -1167,7 +1297,7 @@ export default function SchedulingHubClient({
               {/* Authorized Baseline Governance & Approval Controls */}
               <ScheduleReviewPanel
                 projectId={project.id}
-                schedule={schedule}
+                schedule={wfSchedule}
                 actor={actor}
               />
 

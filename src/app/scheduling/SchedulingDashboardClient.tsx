@@ -23,13 +23,17 @@ function formatScheduleBadge(status: string): { label: string; color: string; bg
   switch (status) {
     case 'ACTIVE_BASELINE':
       return { label: 'ACTIVE BASELINE', color: '#34d399', bg: 'rgba(16, 185, 129, 0.16)' };
-    case 'PENDING_BASELINE_APPROVAL':
-    case 'TECHNICALLY_APPROVED':
-    case 'UNDER_TECHNICAL_REVIEW':
     case 'READY_FOR_REVIEW':
-      return { label: status.replace(/_/g, ' '), color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' };
-    case 'AI_GENERATED_DRAFT':
+      return { label: 'READY FOR PM REVIEW', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' };
+    case 'UNDER_TECHNICAL_REVIEW':
+      return { label: 'PM TECHNICAL REVIEW', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' };
+    case 'TECHNICALLY_APPROVED':
+      return { label: 'FINANCE / DIRECTOR APPROVAL', color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.16)' };
+    case 'PENDING_BASELINE_APPROVAL':
+      return { label: 'DIRECTOR ACTIVATION PENDING', color: '#c084fc', bg: 'rgba(192, 132, 252, 0.16)' };
     case 'TECHNICAL_REVISIONS_REQUIRED':
+      return { label: 'REVISIONS REQUIRED', color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.16)' };
+    case 'AI_GENERATED_DRAFT':
     case 'DRAFT':
       return { label: 'DRAFT SCHEDULE', color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.16)' };
     default:
@@ -42,11 +46,13 @@ export default function SchedulingDashboardClient({
   activeProjectId = null,
   discoveryStatus = 'OK',
   discoveryMessage,
+  canCreateSchedule = false,
 }: {
   projects: SchedulingDashboardProjectItem[];
   activeProjectId?: string | null;
   discoveryStatus?: string;
   discoveryMessage?: string;
+  canCreateSchedule?: boolean;
 }) {
   const router = useRouter();
   const [showAddModal, setShowAddModal] = useState(false);
@@ -101,19 +107,21 @@ export default function SchedulingDashboardClient({
               Open Active Project: {activeProject.name} &rarr;
             </Link>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              if (!selectedProjectId && projectsWithoutSchedule[0]) {
-                setSelectedProjectId(projectsWithoutSchedule[0].id);
-              }
-              setShowAddModal(true);
-            }}
-            className="btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-          >
-            + Add Project Schedule
-          </button>
+          {canCreateSchedule && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!selectedProjectId && projectsWithoutSchedule[0]) {
+                  setSelectedProjectId(projectsWithoutSchedule[0].id);
+                }
+                setShowAddModal(true);
+              }}
+              className="btn-primary"
+              style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+            >
+              + Add Project Schedule
+            </button>
+          )}
         </div>
       </div>
 

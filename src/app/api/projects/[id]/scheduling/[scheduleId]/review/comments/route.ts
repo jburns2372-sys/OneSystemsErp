@@ -12,7 +12,7 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const _authParams = await params;
-  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'EDIT');
+  const access = await checkUserAccess(session.id, _authParams.id, 'Scheduling', 'REVIEW');
   if (!access.allowed) {
     return NextResponse.json({ error: access.denialReason || 'Access Denied' }, { status: 403 });
   }
@@ -50,6 +50,9 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     return NextResponse.json({ success: true, result });
 
   } catch (error: any) {
+    if (error.name === 'AuthorizationError' || String(error.message || '').includes('not authorized')) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
     if (error.message === 'Comments already exist') {
       return NextResponse.json({ error: 'Comments already exist' }, { status: 409 });
     }
