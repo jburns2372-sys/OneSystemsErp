@@ -64,13 +64,13 @@ export default async function SchedulingDashboard() {
       previewRecent: true,
       fetchById: async (pid) => {
         const p = await prisma.project.findUnique({ where: { id: pid }, select: schedSelect });
-        if (!p || ['COMPLETED', 'CLOSED'].includes(p.status)) return null;
+        if (!p || ['COMPLETED', 'CLOSED', 'ARCHIVED'].includes(p.status)) return null;
         return p;
       },
       fetchAllNonRls: (isGlobalAdmin) =>
         prisma.project.findMany({
           where: {
-            status: { notIn: ['COMPLETED', 'CLOSED'] },
+            status: { notIn: ['COMPLETED', 'CLOSED', 'ARCHIVED'] },
             ...(isGlobalAdmin
               ? {}
               : {

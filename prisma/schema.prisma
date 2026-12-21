@@ -6061,3 +6061,64 @@ model UboqTreasuryOpeningBalance {
   @@unique([projectId, snapshotId])
   @@index([projectId, verificationStatus])
 }
+
+model ProjectRecoverySnapshot {
+  id                     String    @id
+  projectId              String
+  projectNameSnapshot    String
+  requestId              String?
+  operationType          String
+  environment            String
+  storageUri             String
+  plaintextSha256        String
+  verifiedReadBackSha256 String
+  byteSize               Int
+  manifestSummaryJson    Json      @default("{}")
+  createdById            String
+  createdAt              DateTime  @default(now())
+  verifiedAt             DateTime
+  restoredAt             DateTime?
+  restoredByRequestId    String?
+
+  @@index([projectId, createdAt])
+}
+
+model ProjectLifecycleRequest {
+  id                       String    @id
+  requestRef               String    @unique
+  projectId                String
+  projectNameSnapshot      String
+  environmentSnapshot      String
+  operationType            String
+  status                   String    @default("PENDING_APPROVAL")
+  reasonCategory           String
+  justification            String
+  supportingDocumentIds    Json      @default("[]")
+  requestedById            String
+  requestedByName          String
+  requestedByRole          String
+  requestedAt              DateTime  @default(now())
+  requestVersion           Int       @default(1)
+  impactManifestJson       Json      @default("{}")
+  impactManifestHash       String
+  blockingDependenciesJson Json      @default("[]")
+  eligibleForExecution     Boolean   @default(false)
+  targetRecoverySnapshotId String?
+  reviewedById             String?
+  reviewedByName           String?
+  reviewedAt               DateTime?
+  reviewDecision           String?
+  reviewComment            String?
+  idempotencyKey           String?   @unique
+  backupSnapshotId         String?
+  executionReceiptJson     Json?
+  failureDetails           String?
+  completedAt              DateTime?
+  cancelledAt              DateTime?
+  cancelledById            String?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  @@index([projectId, status, createdAt])
+  @@index([status, createdAt])
+}
