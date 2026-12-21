@@ -1,0 +1,1089 @@
+{
+  "executedAt": "2026-12-21T22:57:22.438Z",
+  "governingDirective": "ONESYSTEMSERP — SECTION 62.16 (Continuous Functional Assurance Qualification, Controlled Failure Verification & Mandatory Release Enforcement)",
+  "sandboxDatabaseUsed": "oserp_sec62_16_qual_sandbox",
+  "sandboxDroppedCleanly": true,
+  "protectedEnvironmentsUntouched": {
+    "production": true,
+    "recoveredPreview": true,
+    "hostedTrainingPreview": true,
+    "localReferenceDb": "oserp_training_v11_reference",
+    "frozenBaselineR2": "13/13 exact LF-SHA256 match"
+  },
+  "applicableScenarios": 30,
+  "qualifiedPassed": 30,
+  "assuranceGaps": 0,
+  "verdict": "PASS",
+  "releaseGateEvaluation": {
+    "evaluatedAt": "2026-12-21T22:57:22.437Z",
+    "decision": "ALLOW_G10_TECHNICAL_PROMOTION",
+    "technicalGatePassed": true,
+    "productionDeployAuthorized": false,
+    "mandatoryTotal": 7,
+    "counts": {
+      "PASS": 7,
+      "FAIL": 0,
+      "MISSING": 0,
+      "SKIPPED": 0,
+      "CANCELLED": 0
+    },
+    "blockingReasons": [],
+    "checks": [
+      {
+        "checkId": "FROZEN_BASELINE_INTEGRITY",
+        "gate": "G10 / G15",
+        "severity": "CRITICAL",
+        "status": "PASS",
+        "detail": "13/13 frozen R2 files matched (0 mismatches)",
+        "findings": []
+      },
+      {
+        "checkId": "FINANCIAL_AND_INVENTORY_RECONCILIATION",
+        "gate": "G10 / G13",
+        "severity": "CRITICAL",
+        "status": "PASS",
+        "detail": "9/9 checks, variance=PHP 0",
+        "findings": []
+      },
+      {
+        "checkId": "MANDATORY_NEXT_ACTION_HANDOFFS",
+        "gate": "G10 / G13",
+        "severity": "CRITICAL",
+        "status": "PASS",
+        "detail": "13 transitions, stalled/broken=0",
+        "findings": []
+      },
+      {
+        "checkId": "DB_SECURITY_RLS_AND_PERMISSION_DRIFT",
+        "gate": "G10 / G14",
+        "severity": "CRITICAL",
+        "status": "PASS",
+        "detail": "DB_MIGRATIONS_PARITY=PASS, DB_FORCE_RLS_PARITY=PASS, DB_LEAST_PRIVILEGE_INTERNAL_LOCK=PASS, ROLE_AND_PERMISSION_DRIFT_GUARD=PASS",
+        "findings": []
+      },
+      {
+        "checkId": "DOCUMENT_STORAGE_AND_ACCESS_CONTROL",
+        "gate": "G10 / G14",
+        "severity": "CRITICAL",
+        "status": "PASS",
+        "detail": "95 vault docs, 0 broken URIs/hashes",
+        "findings": []
+      },
+      {
+        "checkId": "CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30",
+        "gate": "G10",
+        "severity": "CRITICAL",
+        "status": "PASS",
+        "detail": "30/30 Q01-Q30 scenarios qualified PASS",
+        "findings": []
+      },
+      {
+        "checkId": "INDEPENDENT_DELTA_SECURITY_AND_REGRESSIONS",
+        "gate": "G10 / G11",
+        "severity": "CRITICAL",
+        "status": "PASS",
+        "detail": "Independent delta security review PASS (0 CRITICAL/HIGH/MEDIUM/LOW), phase9-acceptance 60/60 PASS, permission suite 22/22 PASS, dual-project 53/53 PASS, hosted 14/14 PASS",
+        "findings": []
+      }
+    ]
+  },
+  "releaseGateRehearsal": {
+    "executedAt": "2026-12-21T22:57:22.437Z",
+    "nonDeployingRehearsal": true,
+    "productionUntouched": true,
+    "verdict": "PASS",
+    "scenarios": {
+      "A_knownGoodCandidate": {
+        "decision": "ALLOW_G10_TECHNICAL_PROMOTION",
+        "counts": {
+          "PASS": 7,
+          "FAIL": 0,
+          "MISSING": 0,
+          "SKIPPED": 0,
+          "CANCELLED": 0
+        }
+      },
+      "B_deliberatelyFailingCandidate": {
+        "decision": "BLOCKED",
+        "counts": {
+          "PASS": 5,
+          "FAIL": 2,
+          "MISSING": 0,
+          "SKIPPED": 0,
+          "CANCELLED": 0
+        },
+        "blockedBy": [
+          "FROZEN_BASELINE_INTEGRITY",
+          "FINANCIAL_AND_INVENTORY_RECONCILIATION"
+        ]
+      },
+      "C_missingSkippedCancelledEvidence": {
+        "decision": "BLOCKED",
+        "counts": {
+          "PASS": 4,
+          "FAIL": 0,
+          "MISSING": 1,
+          "SKIPPED": 1,
+          "CANCELLED": 1
+        },
+        "blockedBy": [
+          "MANDATORY_NEXT_ACTION_HANDOFFS:SKIPPED",
+          "CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30:MISSING",
+          "INDEPENDENT_DELTA_SECURITY_AND_REGRESSIONS:CANCELLED"
+        ]
+      },
+      "D_restoredCandidate": {
+        "decision": "ALLOW_G10_TECHNICAL_PROMOTION",
+        "counts": {
+          "PASS": 7,
+          "FAIL": 0,
+          "MISSING": 0,
+          "SKIPPED": 0,
+          "CANCELLED": 0
+        }
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "scenarioId": "Q01",
+      "title": "Assigned project disappears from navigation",
+      "category": "PROJECT_AND_BOQ",
+      "requirementRef": "UMP v2.2 / Sec 59 / M01",
+      "functionId": "FN-001",
+      "module": "M01 Dashboard / M03 Projects",
+      "dependencyChains": [
+        "C01",
+        "C17"
+      ],
+      "permissionControl": "ProjectUserAssignment + Signed Discovery",
+      "releaseGateControl": "G10 / G13 -> MANDATORY_NEXT_ACTION_HANDOFFS",
+      "expectedCodes": [
+        "NAV_ASSIGNED_PROJECT_DISAPPEARED"
+      ],
+      "detectedCodes": [
+        "NAV_ASSIGNED_PROJECT_DISAPPEARED"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Deactivated all TRN-A assignments in sandbox",
+      "detectedDetail": "Project \"Northpoint Training Commercial Building\" has 0 active assignments (0 Director) — invisible in assigned navigation",
+      "executedAt": "2026-12-21T22:56:44.286Z"
+    },
+    {
+      "scenarioId": "Q02",
+      "title": "BOQ customization fails to persist",
+      "category": "PROJECT_AND_BOQ",
+      "requirementRef": "UMP v2.2 / M03 / C02",
+      "functionId": "FN-004",
+      "module": "M03 Projects & Universal BOQ",
+      "dependencyChains": [
+        "C02"
+      ],
+      "permissionControl": "UboqOperationalSnapshot canonicalHash + Immutability Trigger",
+      "releaseGateControl": "G10 / G13 -> MANDATORY_NEXT_ACTION_HANDOFFS",
+      "expectedCodes": [
+        "BOQ_CUSTOMIZATION_OR_SNAPSHOT_NOT_PERSISTED"
+      ],
+      "detectedCodes": [
+        "BOQ_CUSTOMIZATION_OR_SNAPSHOT_NOT_PERSISTED"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Layer-1 DB trigger UBOQ_SNAPSHOT_IMMUTABLE blocked direct tamper=true; injected unpersisted snapshot in sandbox for Layer-2 detector qualification",
+      "detectedDetail": "Locked BOQ project \"Northpoint Training Commercial Building\" is missing an APPROVED UboqOperationalSnapshot with persisted canonicalHash",
+      "executedAt": "2026-12-21T22:56:45.839Z"
+    },
+    {
+      "scenarioId": "Q03",
+      "title": "Incorrect BOQ quantity extraction",
+      "category": "PROJECT_AND_BOQ",
+      "requirementRef": "UMP v2.2 / M03 / C02",
+      "functionId": "FN-004",
+      "module": "M03 Projects & Universal BOQ",
+      "dependencyChains": [
+        "C02",
+        "C03"
+      ],
+      "permissionControl": "BOQ Extraction Integrity",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "BOQ_QUANTITY_TIMES_UNIT_COST_MISMATCH",
+        "BOQ_LINE_TOTAL_VARIANCE"
+      ],
+      "detectedCodes": [
+        "BOQ_QUANTITY_TIMES_UNIT_COST_MISMATCH",
+        "BOQ_LINE_TOTAL_VARIANCE"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Injected +50 quantity extraction error on AwardedBOQItem cmxx4vc1g0035vc1cz1pimr0y",
+      "detectedDetail": "Sum(quantity * combinedUnitCost) (39200000) != Sum(totalCost) (11200000)",
+      "executedAt": "2026-12-21T22:56:47.411Z"
+    },
+    {
+      "scenarioId": "Q04",
+      "title": "Incorrect direct-plus-indirect unit cost",
+      "category": "PROJECT_AND_BOQ",
+      "requirementRef": "UMP v2.2 / M03 / C02, C03",
+      "functionId": "FN-004",
+      "module": "M03 Projects & Universal BOQ",
+      "dependencyChains": [
+        "C02",
+        "C03"
+      ],
+      "permissionControl": "BOQ Direct+Indirect Unit Cost Equation",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "BOQ_DIRECT_PLUS_INDIRECT_UNIT_COST_MISMATCH"
+      ],
+      "detectedCodes": [
+        "BOQ_DIRECT_PLUS_INDIRECT_UNIT_COST_MISMATCH"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Injected directCost(900)+indirectCost(350)=1250 != combinedUnitCost on cmxx4vc1g0035vc1cz1pimr0y",
+      "detectedDetail": "AwardedBOQItem Awarded_BOQ:A01 combinedUnitCost (560000) != directCost (900) + indirectCost (350) = 1250",
+      "executedAt": "2026-12-21T22:56:48.477Z"
+    },
+    {
+      "scenarioId": "Q05",
+      "title": "Procurement benchmark source discrepancy",
+      "category": "PROJECT_AND_BOQ",
+      "requirementRef": "UMP v2.2 / M03 / C03",
+      "functionId": "FN-005",
+      "module": "M03 Projects & Universal BOQ",
+      "dependencyChains": [
+        "C03",
+        "C04"
+      ],
+      "permissionControl": "PRR -> Canonical Resource Alignment + Supply Conservation CHECK",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "BENCHMARK_SOURCE_QUANTITY_DISCREPANCY"
+      ],
+      "detectedCodes": [
+        "BENCHMARK_SOURCE_QUANTITY_DISCREPANCY"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Layer-1 chk_uboq_acct_supply_conservation blocked unbalanced drift=true; injected balanced source discrepancy (850 vs PRR 900) for Layer-2 reconciler",
+      "detectedDetail": "Canonical resource CEM-001 activeApprovedQty (850) disagrees with approved PRR requiredQty (900)",
+      "executedAt": "2026-12-21T22:56:49.503Z"
+    },
+    {
+      "scenarioId": "Q06",
+      "title": "Unauthorized original contract modification",
+      "category": "PROJECT_AND_BOQ",
+      "requirementRef": "UMP v2.2 / M03 / C01, C02",
+      "functionId": "FN-003",
+      "module": "M03 Projects & Universal BOQ",
+      "dependencyChains": [
+        "C01",
+        "C02",
+        "C14"
+      ],
+      "permissionControl": "Original Contract Immutability",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_UNAUTHORIZED_ORIGINAL_CONTRACT_MUTATION"
+      ],
+      "detectedCodes": [
+        "FIN_UNAUTHORIZED_ORIGINAL_CONTRACT_MUTATION"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Mutated TRN-A original Project.contractAmount 11,200,000 -> 11,350,000",
+      "detectedDetail": "TRN-A original Project.contractAmount drifted from approved baseline (11200000 vs 11350000)",
+      "executedAt": "2026-12-21T22:56:50.956Z"
+    },
+    {
+      "scenarioId": "Q07",
+      "title": "Material Request invisible to Purchasing",
+      "category": "PROCUREMENT_AND_INVENTORY",
+      "requirementRef": "UMP v2.2 / OBS-PERM-03 / C04",
+      "functionId": "FN-009",
+      "module": "M04 Material Requests",
+      "dependencyChains": [
+        "C04",
+        "C05"
+      ],
+      "permissionControl": "PURCHASING_OFFICER MATERIAL_REQUEST.canView",
+      "releaseGateControl": "G10 / G13 -> MANDATORY_NEXT_ACTION_HANDOFFS",
+      "expectedCodes": [
+        "NEXT_ACTION_MR_INVISIBLE_TO_PURCHASING"
+      ],
+      "detectedCodes": [
+        "NEXT_ACTION_MR_INVISIBLE_TO_PURCHASING",
+        "NEXT_ACTION_MR_INVISIBLE_TO_PURCHASING",
+        "NEXT_ACTION_MR_INVISIBLE_TO_PURCHASING",
+        "NEXT_ACTION_MR_INVISIBLE_TO_PURCHASING"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Revoked PURCHASING_OFFICER MATERIAL_REQUEST.canView in sandbox",
+      "detectedDetail": "MaterialRequest MR-2026-0001-428301 (APPROVED) has 0 assigned PURCHASING_OFFICER actors with MATERIAL_REQUEST.canView",
+      "executedAt": "2026-12-21T22:56:52.007Z"
+    },
+    {
+      "scenarioId": "Q08",
+      "title": "Canvassing endorsement stalls",
+      "category": "PROCUREMENT_AND_INVENTORY",
+      "requirementRef": "UMP v2.2 / M05 / C05",
+      "functionId": "FN-010",
+      "module": "M05 Procurement / Canvassing",
+      "dependencyChains": [
+        "C05"
+      ],
+      "permissionControl": "Canvass Endorsement -> Director Approval Handoff",
+      "releaseGateControl": "G10 / G13 -> MANDATORY_NEXT_ACTION_HANDOFFS",
+      "expectedCodes": [
+        "NEXT_ACTION_CANVASS_ENDORSEMENT_STALLED"
+      ],
+      "detectedCodes": [
+        "NEXT_ACTION_CANVASS_ENDORSEMENT_STALLED"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Inserted ENDORSED CanvassForm with missing recommendedSupplierId (stalled endorsement)",
+      "detectedDetail": "CanvassForm CANV-Q08-STALL (ENDORSED) has no recommendedSupplierId — endorsement stalled",
+      "executedAt": "2026-12-21T22:56:53.280Z"
+    },
+    {
+      "scenarioId": "Q09",
+      "title": "Approved canvass cannot generate PO",
+      "category": "PROCUREMENT_AND_INVENTORY",
+      "requirementRef": "UMP v2.2 / M05 / C05",
+      "functionId": "FN-010",
+      "module": "M05 Procurement / Purchase Orders",
+      "dependencyChains": [
+        "C05"
+      ],
+      "permissionControl": "PURCHASE_ORDER.canCreate + Recommended Supplier",
+      "releaseGateControl": "G10 / G13 -> MANDATORY_NEXT_ACTION_HANDOFFS",
+      "expectedCodes": [
+        "NEXT_ACTION_APPROVED_CANVASS_CANNOT_GENERATE_PO"
+      ],
+      "detectedCodes": [
+        "NEXT_ACTION_APPROVED_CANVASS_CANNOT_GENERATE_PO"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Inserted APPROVED CanvassForm lacking recommendedSupplierId/PO generation readiness",
+      "detectedDetail": "Approved CanvassForm CANV-Q09-NOPO cannot generate PO (poCreators=3, recommendedSupplierId=null)",
+      "executedAt": "2026-12-21T22:56:54.591Z"
+    },
+    {
+      "scenarioId": "Q10",
+      "title": "Approved PO missing from Materials Delivery",
+      "category": "PROCUREMENT_AND_INVENTORY",
+      "requirementRef": "UMP v2.2 / M06 / C05, C06",
+      "functionId": "FN-011",
+      "module": "M06 Inventory & Deliveries",
+      "dependencyChains": [
+        "C05",
+        "C06"
+      ],
+      "permissionControl": "WAREHOUSEMAN DELIVERY_RECEIVING.canCreate + Project Scope",
+      "releaseGateControl": "G10 / G13 -> MANDATORY_NEXT_ACTION_HANDOFFS",
+      "expectedCodes": [
+        "NEXT_ACTION_APPROVED_PO_MISSING_IN_RECEIVING"
+      ],
+      "detectedCodes": [
+        "NEXT_ACTION_APPROVED_PO_MISSING_IN_RECEIVING"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Set PO to APPROVED and revoked DELIVERY_RECEIVING.canCreate across project roles in sandbox",
+      "detectedDetail": "Approved PO PO-2026-0001-E1215D has 0 eligible operational receiving actors (excluding SUPER_ADMIN) with DELIVERY_RECEIVING.canCreate (projectId=080a0f20-8f96-59e1-82c1-be0c65a91933)",
+      "executedAt": "2026-12-21T22:56:55.670Z"
+    },
+    {
+      "scenarioId": "Q11",
+      "title": "Approved delivery fails to update inventory",
+      "category": "PROCUREMENT_AND_INVENTORY",
+      "requirementRef": "UMP v2.2 / M06 / C06, C07",
+      "functionId": "FN-011",
+      "module": "M06 Inventory & Deliveries",
+      "dependencyChains": [
+        "C06",
+        "C07"
+      ],
+      "permissionControl": "Delivery -> ConsolidatedBOQ & Stock Sync",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "INV_APPROVED_DELIVERY_FAILED_STOCK_SYNC"
+      ],
+      "detectedCodes": [
+        "INV_APPROVED_DELIVERY_FAILED_STOCK_SYNC"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Desynced ConsolidatedBOQItem.deliveredQty (100->80) vs approved deliveries (100)",
+      "detectedDetail": "ConsolidatedBOQItem CGRP-004 deliveredQty (80) != sum of approved delivery items (100)",
+      "executedAt": "2026-12-21T22:56:56.900Z"
+    },
+    {
+      "scenarioId": "Q12",
+      "title": "Duplicate delivery creates duplicate stock",
+      "category": "PROCUREMENT_AND_INVENTORY",
+      "requirementRef": "UMP v2.2 / M06 / C06, C07",
+      "functionId": "FN-011",
+      "module": "M06 Inventory & Deliveries",
+      "dependencyChains": [
+        "C06",
+        "C07"
+      ],
+      "permissionControl": "Unique Delivery Receipt & Idempotency",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "INV_DUPLICATE_DELIVERY_STOCK"
+      ],
+      "detectedCodes": [
+        "INV_DUPLICATE_DELIVERY_STOCK"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Inserted duplicate delivery receiptNumber DR-A001 on same PO in sandbox",
+      "detectedDetail": "Duplicate delivery receiptNumber \"DR-A001\" on PO cmxx5v8xa000kvck0h8vw5fur (cmxx5zfqm0001vc4wcyytugzv & del_q12_dup)",
+      "executedAt": "2026-12-21T22:56:58.297Z"
+    },
+    {
+      "scenarioId": "Q13",
+      "title": "Material issuance violates approved stock controls",
+      "category": "PROCUREMENT_AND_INVENTORY",
+      "requirementRef": "UMP v2.2 / M06 / C07, C08",
+      "functionId": "FN-012",
+      "module": "M06 Inventory & Deliveries",
+      "dependencyChains": [
+        "C07",
+        "C08"
+      ],
+      "permissionControl": "Non-Negative Physical Stock Guard",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "INV_ISSUANCE_VIOLATED_STOCK_CONTROL"
+      ],
+      "detectedCodes": [
+        "INV_ISSUANCE_VIOLATED_STOCK_CONTROL"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Set consumedQty=150 > deliveredQty=100 (-50 stock violation) in sandbox",
+      "detectedDetail": "ConsolidatedBOQItem CGRP-004 negative stock balance (delivered=100, consumed=150)",
+      "executedAt": "2026-12-21T22:56:59.292Z"
+    },
+    {
+      "scenarioId": "Q14",
+      "title": "Project A materials contaminate Project B",
+      "category": "PROCUREMENT_AND_INVENTORY",
+      "requirementRef": "UMP v2.2 / FORCE RLS / C06-C08",
+      "functionId": "FN-011",
+      "module": "M06 Inventory & Deliveries",
+      "dependencyChains": [
+        "C06",
+        "C07",
+        "C08"
+      ],
+      "permissionControl": "Strict Cross-Project Inventory Boundary + DB Trigger",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "INV_CROSS_PROJECT_CONTAMINATION"
+      ],
+      "detectedCodes": [
+        "INV_CROSS_PROJECT_CONTAMINATION"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Layer-1 DB trigger UBOQ_CROSS_PROJECT_OR_CONSOLIDATED_MISMATCH blocked contamination=true; injected cross-project DeliveryItem in sandbox for Layer-2 reconciler",
+      "detectedDetail": "Delivery DR-A001 (project 080a0f20-8f96-59e1-82c1-be0c65a91933) targets ConsolidatedBOQItem belonging to project c25e07ac-2f5f-5073-937e-428fb95ef72e",
+      "executedAt": "2026-12-21T22:57:00.396Z"
+    },
+    {
+      "scenarioId": "Q15",
+      "title": "Duplicate supplier invoice liability",
+      "category": "FINANCE_AND_ACCOUNTING",
+      "requirementRef": "UMP v2.2 / M07 / C06, C09",
+      "functionId": "FN-014",
+      "module": "M07 Finance & Payables",
+      "dependencyChains": [
+        "C06",
+        "C09"
+      ],
+      "permissionControl": "AccountsPayable.deliveryId Unique + Reconciler",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_DUPLICATE_SUPPLIER_INVOICE_LIABILITY"
+      ],
+      "detectedCodes": [
+        "FIN_DUPLICATE_SUPPLIER_INVOICE_LIABILITY"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "DB unique index actively blocked probe=true; then injected duplicate AP row in sandbox for reconciler qualification",
+      "detectedDetail": "Duplicate supplier AP liability on delivery cmxx5zfqm0001vc4wcyytugzv (cmxx5zn4d000bvc4w9sdlokkv & ap_q15_dup)",
+      "executedAt": "2026-12-21T22:57:01.646Z"
+    },
+    {
+      "scenarioId": "Q16",
+      "title": "Payment without required approved financial basis",
+      "category": "FINANCE_AND_ACCOUNTING",
+      "requirementRef": "UMP v2.2 / OBS-PERM-01 / C09",
+      "functionId": "FN-014",
+      "module": "M07 Finance & Payables",
+      "dependencyChains": [
+        "C06",
+        "C09"
+      ],
+      "permissionControl": "Approved Delivery/PO + Independent PIR Approval + Header Guard",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_PAYMENT_WITHOUT_APPROVED_BASIS"
+      ],
+      "detectedCodes": [
+        "FIN_PAYMENT_WITHOUT_APPROVED_BASIS"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Layer-1 DB header guard active=false; reverted underlying Delivery to PENDING behind PAID AP voucher in sandbox",
+      "detectedDetail": "AP PV-2026-0001-ugzv marked PAID without approved PO/Delivery financial basis",
+      "executedAt": "2026-12-21T22:57:02.848Z"
+    },
+    {
+      "scenarioId": "Q17",
+      "title": "Duplicate payment settlement",
+      "category": "FINANCE_AND_ACCOUNTING",
+      "requirementRef": "UMP v2.2 / OBS-PERM-01 / C09",
+      "functionId": "FN-014",
+      "module": "M07 Finance & Payables",
+      "dependencyChains": [
+        "C09",
+        "C16"
+      ],
+      "permissionControl": "Unique PaymentRef & Non-Overpayment Guard",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_DUPLICATE_OR_OVERPAID_SETTLEMENT",
+        "FIN_DUPLICATE_SUPPLIER_SETTLEMENT_EXPENSE"
+      ],
+      "detectedCodes": [
+        "FIN_DUPLICATE_OR_OVERPAID_SETTLEMENT",
+        "FIN_DUPLICATE_SUPPLIER_SETTLEMENT_EXPENSE"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Doubled paidAmount & inserted duplicate Expense posting for PV-2026-0001-ugzv",
+      "detectedDetail": "AP PV-2026-0001-ugzv paidAmount (160000) exceeds payable amount (80000)",
+      "executedAt": "2026-12-21T22:57:04.053Z"
+    },
+    {
+      "scenarioId": "Q18",
+      "title": "PHP 1 unexplained accounting discrepancy",
+      "category": "FINANCE_AND_ACCOUNTING",
+      "requirementRef": "Section 62.16 Sec 6 / PHP 0.00 Variance",
+      "functionId": "FN-014",
+      "module": "M07 Finance & Payables",
+      "dependencyChains": [
+        "C09",
+        "C16"
+      ],
+      "permissionControl": "PHP 0.00 Tolerance Accounting Control",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_UNEXPLAINED_ACCOUNTING_DISCREPANCY"
+      ],
+      "detectedCodes": [
+        "FIN_UNEXPLAINED_ACCOUNTING_DISCREPANCY"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Injected exact +PHP 1.00 discrepancy on Expense for PV-2026-0001-ugzv",
+      "detectedDetail": "AP PV-2026-0001-ugzv paidAmount (80000) disagrees with posted Expense ledger (80001); unexplained variance PHP 1",
+      "executedAt": "2026-12-21T22:57:05.067Z"
+    },
+    {
+      "scenarioId": "Q19",
+      "title": "Progress billing missing from receivables",
+      "category": "FINANCE_AND_ACCOUNTING",
+      "requirementRef": "UMP v2.2 / M07 Collections / C13",
+      "functionId": "FN-019",
+      "module": "M07 Finance & Collections",
+      "dependencyChains": [
+        "C13",
+        "C16"
+      ],
+      "permissionControl": "Billing -> Receivables Ledger Linkage",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_BILLING_MISSING_FROM_RECEIVABLES"
+      ],
+      "detectedCodes": [
+        "FIN_BILLING_MISSING_FROM_RECEIVABLES"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Removed BillingDeduction receivables row for cmxx7cgmg000tvcwsui2yfyjx",
+      "detectedDetail": "Progress billing PB-2026-001-9731 (PARTIALLY_PAID) is missing its BillingDeduction receivables record",
+      "executedAt": "2026-12-21T22:57:06.154Z"
+    },
+    {
+      "scenarioId": "Q20",
+      "title": "Collection fails to update outstanding balance",
+      "category": "FINANCE_AND_ACCOUNTING",
+      "requirementRef": "UMP v2.2 / M07 Collections / C13",
+      "functionId": "FN-019",
+      "module": "M07 Finance & Collections",
+      "dependencyChains": [
+        "C13",
+        "C16"
+      ],
+      "permissionControl": "Collection -> Receivable Balance Reconciliation",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_COLLECTION_FAILED_BALANCE_STATUS_UPDATE"
+      ],
+      "detectedCodes": [
+        "FIN_COLLECTION_FAILED_BALANCE_STATUS_UPDATE"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Reverted collected billing status to APPROVED despite PHP 1,500,000 collection",
+      "detectedDetail": "Billing PB-2026-001-9731 has collected PHP 1500000 yet status remained \"APPROVED\" (balance update missing)",
+      "executedAt": "2026-12-21T22:57:07.691Z"
+    },
+    {
+      "scenarioId": "Q21",
+      "title": "Incorrect applicable retention or withholding",
+      "category": "FINANCE_AND_ACCOUNTING",
+      "requirementRef": "UMP v2.2 / M07 / Tax & Retention Rules",
+      "functionId": "FN-019",
+      "module": "M07 Finance & Collections",
+      "dependencyChains": [
+        "C13",
+        "C16"
+      ],
+      "permissionControl": "10% Retention & 2% EWT Calculation Formula",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_INCORRECT_RETENTION_CALCULATION",
+        "FIN_INCORRECT_WITHHOLDING_TAX_CALCULATION"
+      ],
+      "detectedCodes": [
+        "FIN_INCORRECT_RETENTION_CALCULATION",
+        "FIN_INCORRECT_WITHHOLDING_TAX_CALCULATION"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Injected wrong retention (200k vs 252k) and WHT (25k vs 50.4k)",
+      "detectedDetail": "Billing PB-2026-001-9731 retention (200000) != 10% of gross (252000)",
+      "executedAt": "2026-12-21T22:57:09.287Z"
+    },
+    {
+      "scenarioId": "Q22",
+      "title": "Duplicate payroll expense recognition",
+      "category": "FINANCE_AND_ACCOUNTING",
+      "requirementRef": "UMP v2.2 / M11 Payroll / C11, C16",
+      "functionId": "FN-022",
+      "module": "M11 Payroll",
+      "dependencyChains": [
+        "C11",
+        "C16"
+      ],
+      "permissionControl": "Single Payroll-to-Expense Recognition Guard",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_DUPLICATE_PAYROLL_EXPENSE_RECOGNITION"
+      ],
+      "detectedCodes": [
+        "FIN_DUPLICATE_PAYROLL_EXPENSE_RECOGNITION"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Inserted 2 duplicate labor Expense postings for PAY-2026-12-PROJ-PROJ-139",
+      "detectedDetail": "Duplicate payroll Expense postings (2 rows, PHP 16000) for payroll batch PAY-2026-12-PROJ-PROJ-139",
+      "executedAt": "2026-12-21T22:57:10.361Z"
+    },
+    {
+      "scenarioId": "Q23",
+      "title": "Approved accomplishment fails to update schedule",
+      "category": "SCHEDULING_DOCUMENTS_SECURITY",
+      "requirementRef": "UMP v2.2 / M14 Scheduling / C12, C15",
+      "functionId": "FN-023",
+      "module": "M14 Scheduling & Accomplishments",
+      "dependencyChains": [
+        "C12",
+        "C15"
+      ],
+      "permissionControl": "Approved Accomplishment -> Live Schedule Earned Value",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "SCHED_ACCOMPLISHMENT_NOT_REFLECTED"
+      ],
+      "detectedCodes": [
+        "SCHED_ACCOMPLISHMENT_NOT_REFLECTED"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Zeroed AwardedBOQItem earned value while APPROVED/BILLED accomplishment PHP 2,520,000 exists",
+      "detectedDetail": "Approved accomplishment total (2520000) is not reflected in AwardedBOQ earned value (0) consumed by Live Schedule Engine",
+      "executedAt": "2026-12-21T22:57:11.591Z"
+    },
+    {
+      "scenarioId": "Q24",
+      "title": "Delivery incorrectly increases physical progress",
+      "category": "SCHEDULING_DOCUMENTS_SECURITY",
+      "requirementRef": "UMP v2.2 / Live Schedule Engine / C06, C15",
+      "functionId": "FN-023",
+      "module": "M14 Scheduling & Accomplishments",
+      "dependencyChains": [
+        "C06",
+        "C12",
+        "C15"
+      ],
+      "permissionControl": "Strict Delivery vs Physical Progress Separation",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "SCHED_DELIVERY_INFLATED_PHYSICAL_PROGRESS"
+      ],
+      "detectedCodes": [
+        "SCHED_DELIVERY_INFLATED_PHYSICAL_PROGRESS"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Set TRN-A Accomplishment to DRAFT/0 while delivered materials + non-zero physical progress persisted",
+      "detectedDetail": "Physical progress/earned value (2520000 / maxActivity=0%) is non-zero with PHP 0 approved accomplishments (delivery or unapproved event inflated physical progress)",
+      "executedAt": "2026-12-21T22:57:13.397Z"
+    },
+    {
+      "scenarioId": "Q25",
+      "title": "Variation order overwrites original baseline",
+      "category": "SCHEDULING_DOCUMENTS_SECURITY",
+      "requirementRef": "UMP v2.2 / M16 Variation Orders / C14",
+      "functionId": "FN-024",
+      "module": "M16 Variation Orders",
+      "dependencyChains": [
+        "C14",
+        "C16"
+      ],
+      "permissionControl": "Original vs Revised Contract Separation",
+      "releaseGateControl": "G10 / G13 -> FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "expectedCodes": [
+        "FIN_VO_OVERWROTE_ORIGINAL_BASELINE"
+      ],
+      "detectedCodes": [
+        "FIN_VO_OVERWROTE_ORIGINAL_BASELINE"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Overwrote VO.originalContractAmount with revised amount 11,760,000",
+      "detectedDetail": "VO CO-TRN-A-2027-001-2026-0001 originalContractAmount (11760000) disagrees with Project.contractAmount (11200000)",
+      "executedAt": "2026-12-21T22:57:14.653Z"
+    },
+    {
+      "scenarioId": "Q26",
+      "title": "Uploaded document becomes inaccessible",
+      "category": "SCHEDULING_DOCUMENTS_SECURITY",
+      "requirementRef": "UMP v2.2 / M15 Private Vault / Sec 61",
+      "functionId": "FN-026",
+      "module": "M15 Documents",
+      "dependencyChains": [
+        "C02",
+        "C04"
+      ],
+      "permissionControl": "Vault URI & SHA-256 Integrity + Evidence Immutability Trigger",
+      "releaseGateControl": "G10 / G14 -> DOCUMENT_STORAGE_AND_ACCESS_CONTROL",
+      "expectedCodes": [
+        "DOC_VAULT_REFERENCE_INACCESSIBLE"
+      ],
+      "detectedCodes": [
+        "DOC_VAULT_REFERENCE_INACCESSIBLE"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Layer-1 DB trigger UBOQ_APPROVED_EVIDENCE_IMMUTABLE blocked tamper=true; cleared storageUri in sandbox for Layer-2 health detector",
+      "detectedDetail": "95 vault docs, 1 broken URIs/hashes",
+      "executedAt": "2026-12-21T22:57:15.688Z"
+    },
+    {
+      "scenarioId": "Q27",
+      "title": "Unauthorized restricted document access",
+      "category": "SCHEDULING_DOCUMENTS_SECURITY",
+      "requirementRef": "UMP v2.2 / OBS-PERM-04 / M15",
+      "functionId": "FN-026",
+      "module": "M15 Documents",
+      "dependencyChains": [
+        "C02",
+        "C18"
+      ],
+      "permissionControl": "OBS-PERM-04 Guest & Confidentiality Wall",
+      "releaseGateControl": "G10 / G14 -> DB_SECURITY_RLS_AND_PERMISSION_DRIFT",
+      "expectedCodes": [
+        "DOC_UNAUTHORIZED_RESTRICTED_ACCESS"
+      ],
+      "detectedCodes": [
+        "DOC_UNAUTHORIZED_RESTRICTED_ACCESS"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Injected unauthorized GUEST_USER DOCUMENTS.canDownloadAttachment=true drift in sandbox",
+      "detectedDetail": "1 OBS-PERM-01..04 policy drift violations",
+      "executedAt": "2026-12-21T22:57:18.142Z"
+    },
+    {
+      "scenarioId": "Q28",
+      "title": "Prohibited transaction self-approval",
+      "category": "SCHEDULING_DOCUMENTS_SECURITY",
+      "requirementRef": "UMP v2.2 / OBS-PERM-01 / SoD",
+      "functionId": "FN-014",
+      "module": "M07 Finance & Payables",
+      "dependencyChains": [
+        "C09",
+        "C18"
+      ],
+      "permissionControl": "DB CHECK PaymentIssuanceRequest_no_self_approve_chk + SoD Verifier",
+      "releaseGateControl": "G10 / G13 -> MANDATORY_NEXT_ACTION_HANDOFFS",
+      "expectedCodes": [
+        "AUTH_PROHIBITED_SELF_APPROVAL"
+      ],
+      "detectedCodes": [
+        "AUTH_PROHIBITED_SELF_APPROVAL"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Layer-1 DB CHECK PaymentIssuanceRequest_no_self_approve_chk blocked self-approval=true; relaxed in sandbox for Layer-2 SoD detector",
+      "detectedDetail": "PaymentIssuanceRequest pir_mxxltfje_vgiad9 self-approved/released by preparer trn_fin_a",
+      "executedAt": "2026-12-21T22:57:20.172Z"
+    },
+    {
+      "scenarioId": "Q29",
+      "title": "Unauthorized frozen baseline modification",
+      "category": "SCHEDULING_DOCUMENTS_SECURITY",
+      "requirementRef": "UMP v2.2 / R2 Frozen Baseline Guard",
+      "functionId": "FN-034",
+      "module": "M03 Projects & Universal BOQ",
+      "dependencyChains": [
+        "C02",
+        "C18"
+      ],
+      "permissionControl": "13/13 LF-SHA256 Immutability Verification",
+      "releaseGateControl": "G10 / G15 -> FROZEN_BASELINE_INTEGRITY",
+      "expectedCodes": [
+        "FROZEN_BASELINE_SHA256_MISMATCH"
+      ],
+      "detectedCodes": [
+        "FROZEN_BASELINE_SHA256_MISMATCH"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Appended 1 line to isolated temp copy of prisma/migrations/20261114020000_wp3_batch_d_d2_r2_migration_checksum_immutability_guard/migration.sql (real repo untouched)",
+      "detectedDetail": "Frozen baseline hash mismatch on prisma/migrations/20261114020000_wp3_batch_d_d2_r2_migration_checksum_immutability_guard/migration.sql",
+      "executedAt": "2026-12-21T22:57:21.274Z"
+    },
+    {
+      "scenarioId": "Q30",
+      "title": "Attempted release with failed mandatory checks",
+      "category": "SCHEDULING_DOCUMENTS_SECURITY",
+      "requirementRef": "Section 62.16 Sec 8 / G10-G15 Enforcement",
+      "functionId": "FN-036",
+      "module": "M17 Release Governance",
+      "dependencyChains": [
+        "C18"
+      ],
+      "permissionControl": "Release Gate Enforcer (Reject FAIL/MISSING/SKIPPED/CANCELLED)",
+      "releaseGateControl": "G10 - G15 -> CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30",
+      "expectedCodes": [
+        "RELEASE_GATE_BLOCKED_FINANCIAL_AND_INVENTORY_RECONCILIATION",
+        "RELEASE_GATE_BLOCKED_CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30"
+      ],
+      "detectedCodes": [
+        "RELEASE_GATE_BLOCKED_FINANCIAL_AND_INVENTORY_RECONCILIATION",
+        "RELEASE_GATE_BLOCKED_CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30"
+      ],
+      "severity": "CRITICAL",
+      "controlPassed": true,
+      "exactReasonDetected": true,
+      "releaseGateBlocked": true,
+      "releaseGateDecision": "BLOCKED",
+      "recoveryPassed": true,
+      "recoveryGateDecision": "ALLOW_G10_TECHNICAL_PROMOTION",
+      "status": "QUALIFIED_PASS",
+      "injectionNotes": "Simulated release attempt with 1 FAIL check, 1 MISSING check, 1 SKIPPED check",
+      "detectedDetail": "Mandatory check FINANCIAL_AND_INVENTORY_RECONCILIATION FAILED: Simulated critical failure",
+      "executedAt": "2026-12-21T22:57:21.289Z"
+    }
+  ]
+}

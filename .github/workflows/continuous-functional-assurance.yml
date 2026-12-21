@@ -1,0 +1,57 @@
+name: Continuous Functional Assurance & Release Gate Enforcement (G10)
+
+on:
+  pull_request:
+    branches:
+      - main
+      - candidate/oserp-p9-combined-32-35-36
+      - training-v11
+  push:
+    branches:
+      - candidate/oserp-p9-combined-32-35-36
+      - training-v11
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mandatory-g10-assurance-gate:
+    name: Mandatory G10 Assurance, Frozen Baseline & Release Gate Enforcement
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install lockfile dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Verify 13/13 Frozen R2 Baseline Integrity & Change Impact
+        run: node scripts/assurance/change-impact-and-health.mjs
+
+      - name: Run Phase 9 Credential-Free Security & Acceptance Suite
+        run: node --test scripts/uboq/phase9-acceptance.test.cjs
+
+      - name: Run Permanent Section 62 Permission & Section 62.16 Assurance Gate Tests
+        run: >-
+          node --import tsx --test
+          tests/uboq/section62-approved-permissions.test.ts
+          tests/uboq/in-app-documents-and-assurance.test.ts
+          tests/uboq/section62-16-assurance-qualification.test.ts
+
+      - name: Generate Prisma Client & Full TypeScript Check (Frontend + Backend)
+        env:
+          DATABASE_URL: postgresql://noaccess:noaccess@127.0.0.1:65535/typecheck_only
+          DIRECT_URL: postgresql://noaccess:noaccess@127.0.0.1:65535/typecheck_only
+        run: |
+          npx prisma generate
+          npx tsc --noEmit --pretty false
+          npm --prefix apps/aws-backend exec tsc -- --noEmit --pretty false

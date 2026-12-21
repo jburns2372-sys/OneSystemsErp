@@ -1,7 +1,7 @@
 {
-  "schemaVersion": "1.1",
-  "governingBaseline": "Universal Master Plan v2.2 Alignment Update A + Dual-Project Training V1.1 + Functional Assurance Directive V1.0 + Section 62 V1.1",
-  "generatedAt": "2026-12-21T18:56:07.565Z",
+  "schemaVersion": "1.2-sec62.16",
+  "governingBaseline": "Universal Master Plan v2.2 Alignment Update A + Dual-Project Training V1.1 + Functional Assurance Directive V1.0 + Section 62 V1.2 + Section 62.16",
+  "generatedAt": "2026-12-21T22:58:50.591Z",
   "g10ToG15GateStatus": [
     {
       "gate": "G10",
@@ -257,7 +257,13 @@
       "knownDefects": [
         "S59-L03 (non-blocking LOW carried in release register)"
       ],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q01"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q01)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-002",
@@ -305,7 +311,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-003",
@@ -353,7 +363,13 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q06"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q06)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-004",
@@ -407,7 +423,15 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q02",
+        "Q03",
+        "Q04"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q02, Q03, Q04)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-005",
@@ -454,7 +478,13 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q05"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q05)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-006",
@@ -503,7 +533,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-007",
@@ -550,7 +584,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-008",
@@ -605,7 +643,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-009",
@@ -654,7 +696,13 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-SCHED-PROD: Always-on Production scheduler host (Vercel Cron / cloud runner) carried to G10/G12"
-      ]
+      ],
+      "controlledFailureScenarios": [
+        "Q07"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q07)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-010",
@@ -703,7 +751,14 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q08",
+        "Q09"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q08, Q09)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-011",
@@ -749,7 +804,16 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q10",
+        "Q11",
+        "Q12",
+        "Q14"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q10, Q11, Q12, Q14)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-012",
@@ -796,7 +860,13 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q13"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q13)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-013",
@@ -847,7 +917,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-014",
@@ -892,7 +966,17 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q28"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q15, Q16, Q17, Q18, Q28)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-015",
@@ -936,7 +1020,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-016",
@@ -979,7 +1067,11 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-BANK-PROD: Real payment rail webhook/credentials intentionally disabled in Training & Preview"
-      ]
+      ],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-017",
@@ -1025,7 +1117,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-018",
@@ -1075,7 +1171,11 @@
       "knownDefects": [
         "H02 governed-project SubcontractPackage UI wizard currently calls direct tx.subcontractPackage.create() which H02 blocks fail-closed (no bypass; Sec 55 non-governed C11 REUSED_PASS)"
       ],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-019",
@@ -1123,7 +1223,15 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q19",
+        "Q20",
+        "Q21"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q19, Q20, Q21)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-020",
@@ -1167,7 +1275,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-021",
@@ -1219,7 +1331,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-022",
@@ -1262,7 +1378,13 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-EMPLOYER-PROD: Production Employer enrollment if company-wide payroll is enabled in Production (G11-G15)"
-      ]
+      ],
+      "controlledFailureScenarios": [
+        "Q22"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q22)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-023",
@@ -1311,7 +1433,14 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-FMS-GPS: Live Hikvision/Geotab hardware webhooks disabled in Training & Preview"
-      ]
+      ],
+      "controlledFailureScenarios": [
+        "Q23",
+        "Q24"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q23, Q24)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-024",
@@ -1359,7 +1488,13 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [
+        "Q25"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q25)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-025",
@@ -1415,7 +1550,11 @@
       "status": "ACCEPTED_FROZEN",
       "frozenStatus": "FROZEN_R2_PROTECTED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-026",
@@ -1472,7 +1611,14 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-VAULT-DR: Off-host independent Owner escrow of Preview/Production vault encryption keys (G10 DR)"
-      ]
+      ],
+      "controlledFailureScenarios": [
+        "Q26",
+        "Q27"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q26, Q27)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-027",
@@ -1511,7 +1657,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-028",
@@ -1557,7 +1707,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-029",
@@ -1601,7 +1755,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-030",
@@ -1650,7 +1808,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-031",
@@ -1700,7 +1862,11 @@
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
       "knownDefects": [],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-032",
@@ -1752,7 +1918,11 @@
       "knownDefects": [
         "S59-L03 (non-blocking LOW)"
       ],
-      "externalDependencies": []
+      "externalDependencies": [],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-033",
@@ -1795,7 +1965,11 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-HOSTED-TRN: Optional hosted Training Preview requires separate Owner budget/Neon branch authorization"
-      ]
+      ],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-034",
@@ -1836,7 +2010,13 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-DBA-PROD: Explicit DBA execution of Migrations #46-#55 during controlled Production release (G11-G15)"
-      ]
+      ],
+      "controlledFailureScenarios": [
+        "Q29"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q29)",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-035",
@@ -1881,7 +2061,11 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-AI-KEY: External LLM API key optional; disabled in isolated offline training"
-      ]
+      ],
+      "controlledFailureScenarios": [],
+      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
+      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
       "functionId": "FN-036",
@@ -1931,7 +2115,74 @@
       "knownDefects": [],
       "externalDependencies": [
         "EXT-OWNER-SIGNOFF: Final Owner practical acceptance & G10-G15 Production release authorization"
-      ]
+      ],
+      "controlledFailureScenarios": [
+        "Q30"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q30)",
+      "releaseEnforcementMapping": "G10-G15 (release-gate-enforcer + Owner/DBA cutover)",
+      "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     }
-  ]
+  ],
+  "section62_16QualificationSummary": {
+    "receiptPath": "docs/uboq/section62-16-qualification-receipt.json",
+    "executedAt": "2026-12-21T22:57:22.438Z",
+    "applicableScenarios": 30,
+    "qualifiedPassed": 30,
+    "assuranceGaps": 0,
+    "verdict": "PASS",
+    "releaseGateRehearsalVerdict": "PASS",
+    "ciWorkflowAdded": ".github/workflows/continuous-functional-assurance.yml",
+    "ciBranchProtectionNote": "GitHub workflow committed and rehearsed cleanly; enabling GitHub branch-protection required status checks on main requires Owner/Repo-Admin click under G11."
+  },
+  "section62_16CoverageMetrics": {
+    "A_approvedRequirementTraceability": {
+      "numerator": 36,
+      "denominator": 36,
+      "percent": 100,
+      "evidence": "All 36 approved functional units (FN-001..FN-036) mapped to Master Plan refs, 17 modules, 18 chains, roles, dependencies, automated tests, qualification controls and G10-G15 gates."
+    },
+    "B_functionalAcceptance": {
+      "numerator": 34,
+      "denominator": 34,
+      "percent": 100,
+      "evidence": "34/34 non-external/non-Owner-gate functional units accepted (2/36 held explicitly for external FN-022 Employer bank authority & FN-036 Owner Production release)."
+    },
+    "C_automatedTestCoverage": {
+      "numerator": 34,
+      "denominator": 36,
+      "percent": 94.44,
+      "evidence": "34/36 units covered by permanent automated suites (phase9-acceptance 60/60, section62-approved-permissions, section62-16-assurance-qualification, dual-project 53/53, hosted 14/14, reconciler 9/9, next-action); FN-022 external bank rail & FN-036 manual Owner/DBA cutover remain outside automated execution."
+    },
+    "D_controlledFailureDetection": {
+      "numerator": 30,
+      "denominator": 30,
+      "percent": 100,
+      "evidence": "30/30 designated priority critical failure scenarios (Q01-Q30) qualified PASS in disposable PG18 sandbox + isolated temp frozen fixture (0 gaps; 4 real detector blind spots exposed and closed during qualification; note: 30 qualified scenarios prove critical detector sensitivity, not absence of all possible defects)."
+    },
+    "E_mandatoryReleaseEnforcement": {
+      "numerator": 7,
+      "denominator": 7,
+      "percent": 100,
+      "evidence": "7/7 mandatory G10 technical gate checks enforced by scripts/assurance/release-gate-enforcer.mjs rejecting FAIL/MISSING/SKIPPED/CANCELLED; 4/4 non-deploying rehearsal scenarios (A/B/C/D) PASS; GitHub Actions workflow added (branch protection activation on main pending Owner G11)."
+    },
+    "F_financialReconciliation": {
+      "numerator": 9,
+      "denominator": 9,
+      "percent": 100,
+      "evidence": "9/9 independent financial & inventory reconciliation controls PASS on TRN-A & TRN-B with PHP 0.00 unexplained variance, 0 duplicate postings, and verified PHP 1.00 sensitivity (Q18)."
+    },
+    "G_crossProjectIntegrity": {
+      "numerator": 2,
+      "denominator": 2,
+      "percent": 100,
+      "evidence": "2/2 dual training projects (TRN-A & TRN-B) verified with 0 cross-project contamination, 0 genuine Preview/Production records, FORCE RLS across 182 tables, DB trigger + reconciler cross-project detection qualified (Q14), and hosted cross-project 403/404 denials."
+    },
+    "H_runtimeMonitoring": {
+      "numerator": 11,
+      "denominator": 11,
+      "percent": 100,
+      "evidence": "11/11 deterministic continuous functional health checks PASS in scripts/assurance/change-impact-and-health.mjs --health (DB migrations/RLS/internal locks, project visibility, vault availability, OBS-PERM-01..04 drift, scheduling baseline, security/audit, financial reconciliation, next-action handoffs, frozen baseline)."
+    }
+  }
 }
