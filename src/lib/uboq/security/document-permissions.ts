@@ -13,10 +13,11 @@ export async function requireProjectDocumentPermission(
 ): Promise<void> {
   const code = roleCode.trim().toUpperCase();
   if (!code) throw new Error('DOCUMENT_PERMISSION_DENIED');
+  const variants = Array.from(new Set([code, code.replace(/_/g, ' '), code.replace(/\s+/g, '_')]));
   const granted = await prisma.rolePermission.findFirst({
     where: {
       moduleName: 'DOCUMENTS',
-      role: { roleCode: code, isActive: true },
+      role: { roleCode: { in: variants }, isActive: true },
       [capability]: true,
     },
     select: { id: true },

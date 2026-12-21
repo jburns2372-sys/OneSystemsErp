@@ -453,10 +453,12 @@ for(const type of ['empty','too-large','string'])test('evidence rejects '+type+'
 });
 function downloadFixture({denied=false,missing=false,corrupt=false,documentDenied=false}={}) {
   let query,read=0;
-  const db={$transaction:async fn=>fn(db),uboqSourceDocument:{findFirst:async args=>{query=args;return missing?null:{fileName:'report\r\n"/test.csv',mimeType:'text/csv',storageUri:'fixture://object',sha256Hash:'hash'};}}};
+  const db={$transaction:async fn=>fn(db),auditLog:{create:async()=>({})},uboqSourceDocument:{findFirst:async args=>{query=args;return missing?null:{id:'synthetic-document',documentRole:'CONTRACT',metadataJson:null,fileName:'report\r\n"/test.csv',mimeType:'text/csv',storageUri:'fixture://object',sha256Hash:'hash'};}}};
+  const docPolicy=load('src/lib/uboq/security/document-access-policy.ts',{});
   const deps={'next/server':response,'@/lib/prisma':{prisma:db},'@/lib/dal/auth':{verifyOperationalSession:async()=>actor},'@/lib/uboq/project-ownership':rls,
     '@/lib/uboq/security/stage-rbac':{assertUboqStageAuthorization:async()=>{if(denied)throw Error('PBAC_DENIED');}},
     '@/lib/uboq/security/document-permissions':{requireProjectDocumentPermission:async()=>{if(documentDenied)throw Error('DOCUMENT_PERMISSION_DENIED');}},
+    '@/lib/uboq/security/document-access-policy':docPolicy,
     '@/lib/uboq/storage/vault-storage':{resolveUboqVaultStorageProvider:()=>({getAndVerify:async p=>{read++;assert.equal(p.expectedProjectId,'synthetic-project');assert.equal(p.expectedSha256Hash,'hash');if(corrupt)throw Error('INTEGRITY_CORRUPTION');return{buffer:Buffer.from('evidence')};}})}};
   return {get:()=>load('src/app/api/projects/[id]/documents/[docId]/download/route.ts',deps).GET(null,{params:Promise.resolve({id:'synthetic-project',docId:'synthetic-document'})}),inspect:()=>({query,read})};
 }
@@ -861,7 +863,9 @@ test('document register query and rendered rows stay project-scoped without vaul
   const page=load('src/app/projects/[id]/documents/page.tsx',{'react/jsx-runtime':jsx,'next/link':{default:()=>{}},'next/navigation':{redirect:()=>{throw Error('redirect');}},
     '@/lib/prisma':{prisma:db},'@/lib/dal/auth':{verifyOperationalSession:async()=>actor},'@/lib/uboq/project-ownership':rls,
     '@/lib/uboq/security/stage-rbac':{assertUboqStageAuthorization:async()=>{},isRolePermittedForUboqStage:()=>true},
-    '@/lib/uboq/security/document-permissions':{requireProjectDocumentPermission:async()=>{}},'./ProjectDocumentIntakeClient':Client,
+    '@/lib/uboq/security/document-permissions':{requireProjectDocumentPermission:async()=>{}},
+    '@/lib/uboq/security/document-access-policy':load('src/lib/uboq/security/document-access-policy.ts',{}),
+    './ProjectDocumentIntakeClient':Client,
     '../ContractReconciliationBanner':{default:()=>null},
     '@/lib/uboq/contract-document-extractor':contractExtractor,
     '@/lib/uboq/document-processing-overlay':load('src/lib/uboq/document-processing-overlay.ts',{'./contract-document-extractor':contractExtractor})}).default;

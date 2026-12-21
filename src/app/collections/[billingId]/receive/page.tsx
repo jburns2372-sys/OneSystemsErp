@@ -6,6 +6,7 @@ import { verifyOperationalSession } from '@/lib/dal/auth';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 import ReceivePaymentForm from './ReceivePaymentForm';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export const dynamic = 'force-dynamic';
 
@@ -167,6 +168,14 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
           </div>
         </div>
       </div>
+
+      <LinkedTransactionDocuments
+        projectId={billingHeader.projectId}
+        title="Linked Progress Billing, Advance & Retention Collection Documents"
+        matchTerms={[billing.billingNumber, 'ADVANCE_AGREEMENT', 'PROGRESS_AND_FINAL_CLAIMS', 'RETENTION_RELEASE']}
+        moduleKeywords={['BILLING', 'COLLECTION', 'FINANCE']}
+        documentRoles={['FINANCIAL_EVIDENCE']}
+      />
     </div>
   );
 }

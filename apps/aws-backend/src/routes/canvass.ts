@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { backendPrisma } from '../lib/prismaRls';
+import { requirePermission } from '../lib/permissions';
 import { assertBackendProjectAccess } from '../lib/uboq/backendResourceGuard';
 
 const router = Router();
@@ -21,9 +22,10 @@ function getPbacContext(req: any) {
 router.post('/', async (req, res) => {
   try {
     const { mrId } = req.body;
-    const { userId, userRole } = getPbacContext(req);
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
 
     if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    await requirePermission(userId, 'PROCUREMENT', 'canCreate', simulatedRole);
 
     const mr = await prisma.materialRequest.findUnique({
       where: { id: mrId },
@@ -89,8 +91,9 @@ router.post('/', async (req, res) => {
     res.json({ success: true, canvassId: canvass.id });
   } catch (error: any) {
     console.error('Error creating canvass:', error);
-    const status = error.message?.includes('UBOQ_PBAC') ? 403 : 500;
-    res.status(status).json({ success: false, error: error.message || 'Failed to create canvass form' });
+    const msg = String(error?.message || 'Failed to create canvass form');
+    const status = /UBOQ_PBAC|Access Denied|UNAUTHORIZED|FORBIDDEN/i.test(msg) ? 403 : 500;
+    res.status(status).json({ success: false, error: msg });
   }
 });
 
@@ -99,14 +102,15 @@ router.post('/:id/quotations', async (req, res) => {
   try {
     const { id } = req.params;
     const { supplierId, items } = req.body;
-    const { userId, userRole } = getPbacContext(req);
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
 
+    if (!userId) return res.status(401).json({success:false,error:'Unauthorized'});
+    await requirePermission(userId, 'PROCUREMENT', 'canCreate', simulatedRole);
     const canvass = await prisma.canvassForm.findUnique({
       where: { id },
       include: { items: true },
     });
     if (!canvass) return res.status(404).json({ success: false, error: 'Canvass not found' });
-    if (!userId) return res.status(401).json({success:false,error:'Unauthorized'});
     if (canvass.status !== 'DRAFT') return res.status(409).json({success:false,error:'Draft required'});
     if (userId) {
       await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);

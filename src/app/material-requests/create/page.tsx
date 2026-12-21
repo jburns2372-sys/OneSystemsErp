@@ -1,4 +1,5 @@
 import { verifyOperationalSession } from '@/lib/dal/auth';
+import { getUserPermissions } from '@/lib/permissions';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import { redirect } from 'next/navigation';
@@ -19,6 +20,19 @@ export default async function NewMRFPage({
 }) {
   const actor = await verifyOperationalSession();
   if (!actor) redirect('/login');
+
+  const permissions = await getUserPermissions(actor.userId);
+  if (!permissions.IS_ADMIN && !permissions.MATERIAL_REQUEST?.canCreate && !permissions.PROCUREMENT?.canCreate) {
+    return (
+      <div style={{ padding: '40px', maxWidth: '720px', margin: '0 auto' }}>
+        <div role="alert" style={{ padding: '20px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.12)', border: '1px solid #ef4444', color: '#fca5a5' }}>
+          <h2 style={{ margin: '0 0 8px' }}>Material Request Creation Restricted</h2>
+          <p style={{ margin: '0 0 12px' }}>Your role does not have permission to prepare Material Requests.</p>
+          <Link href="/material-requests" style={{ color: '#38bdf8', fontWeight: 600 }}>← Back to Material Requests</Link>
+        </div>
+      </div>
+    );
+  }
 
   const params = await searchParams;
   const scope = await resolveAuthoritativeProjectScope({ urlProjectId: params?.projectId });

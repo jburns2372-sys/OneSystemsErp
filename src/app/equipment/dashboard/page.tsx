@@ -1,7 +1,10 @@
 import React from 'react';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import styles from '../../page.module.css';
 import { getEquipmentList, getUtilizationSummary, getMaintenanceSummary, getAIDashboardStats } from '@/app/actions/equipmentActions';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
+import { isConsolidatedScopeValue } from '@/lib/project-scope-constants';
 
 const equipmentModules = [
   { name: 'Equipment Registry', href: '/equipment/registry', icon: '🚜', description: 'Master database of all owned and rented equipment.' },
@@ -15,6 +18,10 @@ const equipmentModules = [
 ];
 
 export default async function EquipmentHub() {
+  const cookieStore = await cookies();
+  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const concreteProjectId =
+    activeProjectId && !isConsolidatedScopeValue(activeProjectId) ? activeProjectId : null;
   const [equipment, utilSummary, maintSummary, aiStats] = await Promise.all([
     getEquipmentList().catch(() => []),
     getUtilizationSummary().catch(() => ({ totalHours: 0, totalFuel: 0, totalLogs: 0, totalCost: 0, manualCount: 0, fmsCount: 0, topEquipment: [] })),
@@ -124,6 +131,15 @@ export default async function EquipmentHub() {
           </Link>
         ))}
       </div>
+
+      {concreteProjectId && (
+        <LinkedTransactionDocuments
+          projectId={concreteProjectId}
+          title="Linked Equipment Deployment, Utilization & Maintenance Documents"
+          matchTerms={['DEPLOYMENT_AND_MAINTENANCE', 'UTILIZATION_LOG', 'EQUIPMENT', 'CATALOG_WORKERS_ASSETS']}
+          moduleKeywords={['EQUIPMENT']}
+        />
+      )}
     </div>
   );
 }

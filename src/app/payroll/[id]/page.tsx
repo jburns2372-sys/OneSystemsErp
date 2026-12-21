@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import PayrollPeriodClient from './PayrollPeriodClient';
 import { notFound } from 'next/navigation';
 import { getActiveProjectScope } from '@/lib/uboq/module-scope';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export default async function PayrollPeriodPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -51,6 +52,12 @@ export default async function PayrollPeriodPage({ params }: { params: Promise<{ 
         </div>
         <PayrollPeriodClient period={period} workers={workers} boqItems={boqItems} bankAccounts={bankAccounts} />
       </header>
+      <LinkedTransactionDocuments
+        projectId={scope.projectId}
+        title="Linked Confidential Payroll, DTR & Bank Reconciliation Documents"
+        matchTerms={['PAYROLL', 'DTR', 'WORKERS.CSV', 'BANK_RECON']}
+        moduleKeywords={['PAYROLL']}
+      />
     </div>
   );
 }

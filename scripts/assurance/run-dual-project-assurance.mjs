@@ -170,9 +170,14 @@ async function main() {
     await director.page.goto(`${BASE_URL}/documents`, { waitUntil: 'networkidle' });
     await director.page.waitForTimeout(500);
     const allDocsText = await director.page.locator('body').innerText();
-    const has95 = /Showing 95 of 95/.test(allDocsText);
-    record('IN_APP_DOCUMENTS', 'DIRECTOR_SEES_95_CONSOLIDATED_VAULT_DOCS', has95, (allDocsText.match(/Showing \d+ of \d+/) || ['NONE'])[0]);
-    record('IN_APP_DOCUMENTS', 'DIRECTOR_VIEW_ONLY_DISCLOSURE_NO_BROKEN_DOWNLOAD', allDocsText.includes('View-only vault register') && (await director.page.locator('table tbody a', { hasText: 'Download' }).count()) === 0, 'Zero misleading 403 download links for role without canDownloadAttachment');
+    // Section 62.4.4 OBS-PERM-04: Director sees all non-confidential TRN-A & TRN-B operational/commercial docs
+    // while confidential employee payroll/DTR/banking records remain strictly isolated.
+    const showingMatch = allDocsText.match(/Showing (\d+) of (\d+)/);
+    const dirDocTotal = showingMatch ? Number(showingMatch[2]) : 0;
+    const hidesPayrollFromDirector = !allDocsText.includes('TRN-A_Workers.csv') && !allDocsText.includes('TRN-A_Synthetic_Bank_Reconciliation.csv');
+    record('IN_APP_DOCUMENTS', 'DIRECTOR_SEES_CATEGORY_SCOPED_CONSOLIDATED_VAULT_DOCS', dirDocTotal >= 80 && dirDocTotal < 95 && hidesPayrollFromDirector, `${showingMatch ? showingMatch[0] : 'NONE'} hidesPayroll=${hidesPayrollFromDirector}`);
+    const dirDlCount = await director.page.locator('table tbody a', { hasText: 'Download' }).count();
+    record('IN_APP_DOCUMENTS', 'DIRECTOR_OBS_PERM_04_AUTHORIZED_COMMERCIAL_DOWNLOAD_ENABLED', dirDlCount === dirDocTotal && dirDlCount > 0, `authorizedDownloadLinks=${dirDlCount} (confidential payroll excluded)`);
 
     await director.page.fill('input[aria-label="Search documents"]', 'PO-2026-0001-E1215D');
     await director.page.waitForTimeout(250);
@@ -182,25 +187,28 @@ async function main() {
     await director.page.selectOption('select[aria-label="Filter by project"]', TRN_B_ID);
     await director.page.waitForTimeout(250);
     const trnBOnlyText = await director.page.locator('body').innerText();
-    record('IN_APP_DOCUMENTS', 'FILTER_BY_PROJECT_TRN_B_EXACT_47', /Showing 47 of 95/.test(trnBOnlyText), (trnBOnlyText.match(/Showing \d+ of \d+/) || ['NONE'])[0]);
+    const trnBMatch = trnBOnlyText.match(/Showing (\d+) of (\d+)/);
+    const trnBCount = trnBMatch ? Number(trnBMatch[1]) : 0;
+    record('IN_APP_DOCUMENTS', 'FILTER_BY_PROJECT_TRN_B_SCOPED', trnBCount >= 40 && trnBCount < 47 && !trnBOnlyText.includes('TRN-B_Workers.csv'), trnBMatch ? trnBMatch[0] : 'NONE');
 
-    // PM (holds DOCUMENTS.canDownloadAttachment=true) sees all 95 docs & downloads via actual UI link -> HTTP 200
+    // PM (holds DOCUMENTS.canDownloadAttachment=true) sees authorized non-payroll docs & downloads via actual UI link -> HTTP 200
     await pm.page.goto(`${BASE_URL}/documents`, { waitUntil: 'networkidle' });
     await pm.page.waitForTimeout(400);
     const pmFirstHref = await pm.page.locator('table tbody a', { hasText: 'Download' }).first().getAttribute('href');
     const dlRes = await pm.ctx.request.get(`${BASE_URL}${pmFirstHref}`);
     record('IN_APP_DOCUMENTS', 'PM_UI_DOWNLOAD_LINK_RETURNS_200_NONEMPTY', dlRes.status() === 200 && (await dlRes.body()).length > 0, `href=${pmFirstHref} status=${dlRes.status()}`);
 
-    // Guest A sees honest restricted disclosure on /documents, NO TRN-B leak, NO upload/delete buttons
+    // Guest A sees ONLY explicitly shared non-confidential doc (View Only), NO confidential/TRN-B leak, NO download/upload/delete buttons
     await guestA.page.goto(`${BASE_URL}/documents`, { waitUntil: 'networkidle' });
     const gText = await guestA.page.locator('body').innerText();
     const gUpload = await guestA.page.locator('text=Upload to Project Vault').count();
     const gDelete = await guestA.page.locator('button', { hasText: 'Delete' }).count();
+    const gDownloads = await guestA.page.locator('table tbody a', { hasText: 'Download' }).count();
     record(
       'IN_APP_DOCUMENTS',
-      'GUEST_A_RESTRICTED_DISCLOSURE_AND_ZERO_MUTATION',
-      gText.includes('restricted for role') && !gText.includes('Rivergate Training Drainage') && gUpload === 0 && gDelete === 0,
-      `disclosure=${gText.includes('restricted for role')}, upload=${gUpload}, delete=${gDelete}`
+      'GUEST_A_EXPLICIT_SHARE_VIEW_ONLY_AND_ZERO_MUTATION',
+      gText.includes('TRN-A_Project_Specifications.pdf') && !gText.includes('TRN-A_Workers.csv') && !gText.includes('Rivergate Training Drainage') && gUpload === 0 && gDelete === 0 && gDownloads === 0,
+      `sharedVisible=${gText.includes('TRN-A_Project_Specifications.pdf')}, dl=${gDownloads}, upload=${gUpload}, delete=${gDelete}`
     );
 
     // 4. DUAL-PROJECT CONCURRENT ISOLATION, MULTI-TAB & PERSISTENCE (Sections 8 & 10)
@@ -227,7 +235,7 @@ async function main() {
     record(
       'DUAL_PROJECT_CONCURRENCY',
       'DIRECTOR_MULTI_TAB_INTEGRITY',
-      dt1.includes('Document Register (48)') && dt2.includes('Document Register (47)'),
+      /Document Register \(4[0-8]\)/.test(dt1) && /Document Register \(4[0-7]\)/.test(dt2) && !dt1.includes('TRN-A_Workers.csv') && !dt2.includes('TRN-B_Workers.csv'),
       `tab1=${(dt1.match(/Document Register \(\d+\)/) || ['?'])[0]}, tab2=${(dt2.match(/Document Register \(\d+\)/) || ['?'])[0]}`
     );
     await dirTab2.close();

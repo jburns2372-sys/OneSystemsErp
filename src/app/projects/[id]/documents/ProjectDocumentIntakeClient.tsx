@@ -22,6 +22,7 @@ type DocumentRow = {
   extractionErrorCode?: string | null;
   diagnosticRef?: string | null;
   extractedSummary?: string | null;
+  canDownload?: boolean;
 };
 
 const PROCESSING_STATUS_META: Record<string, { label: string; bg: string; color: string; border: string }> = {
@@ -622,7 +623,7 @@ export default function ProjectDocumentIntakeClient(props: {
                       <td style={{ padding: 10 }}>{new Date(f.createdAt).toLocaleDateString()}</td>
                       <td style={{ padding: 10 }}>
                         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                          {props.canDownloadFiles !== false ? (
+                          {(f.canDownload ?? (props.canDownloadFiles !== false)) ? (
                             <a
                               style={{ color: '#67e8f9', textDecoration: 'none', fontWeight: 600 }}
                               href={'/api/projects/' + encodeURIComponent(props.projectId) + '/documents/' + encodeURIComponent(f.id) + '/download'}

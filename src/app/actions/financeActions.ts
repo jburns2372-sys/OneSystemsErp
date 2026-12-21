@@ -40,6 +40,77 @@ export async function issuePayment(payableId: string, paymentData: {
   return result;
 }
 
+export async function createPaymentIssuanceDraft(payload: {
+  payableId: string;
+  amount: number;
+  paymentMethod: string;
+  paymentRef: string;
+  scheduledPayDate: string;
+  remarks?: string;
+}) {
+  const result = await fetchWithAuth('/api/finance/payment-requests', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  revalidatePath('/supplier-payables');
+  revalidatePath(`/supplier-payables/${payload.payableId}`);
+  return result;
+}
+
+export async function updatePaymentIssuanceDraft(reqId: string, payableId: string, payload: {
+  amount?: number;
+  paymentMethod?: string;
+  paymentRef?: string;
+  scheduledPayDate?: string;
+  remarks?: string;
+}) {
+  const result = await fetchWithAuth(`/api/finance/payment-requests/${encodeURIComponent(reqId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...payload, payableId }),
+  });
+  revalidatePath(`/supplier-payables/${payableId}`);
+  return result;
+}
+
+export async function submitPaymentIssuanceRequest(reqId: string, payableId: string) {
+  const result = await fetchWithAuth(`/api/finance/payment-requests/${encodeURIComponent(reqId)}/submit`, {
+    method: 'POST',
+    body: JSON.stringify({ payableId }),
+  });
+  revalidatePath(`/supplier-payables/${payableId}`);
+  revalidatePath('/supplier-payables');
+  return result;
+}
+
+export async function approvePaymentIssuanceRequest(reqId: string, payableId: string) {
+  const result = await fetchWithAuth(`/api/finance/payment-requests/${encodeURIComponent(reqId)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ payableId }),
+  });
+  revalidatePath(`/supplier-payables/${payableId}`);
+  return result;
+}
+
+export async function rejectPaymentIssuanceRequest(reqId: string, payableId: string, reason: string) {
+  const result = await fetchWithAuth(`/api/finance/payment-requests/${encodeURIComponent(reqId)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ reason, payableId }),
+  });
+  revalidatePath(`/supplier-payables/${payableId}`);
+  return result;
+}
+
+export async function releasePaymentIssuanceRequest(reqId: string, payableId: string) {
+  const result = await fetchWithAuth(`/api/finance/payment-requests/${encodeURIComponent(reqId)}/release`, {
+    method: 'POST',
+    body: JSON.stringify({ payableId }),
+  });
+  revalidatePath('/supplier-payables');
+  revalidatePath(`/supplier-payables/${payableId}`);
+  revalidatePath('/finance');
+  return result;
+}
+
 export async function clearAccruedPayment(payableId: string) {
   const result = await fetchWithAuth(`/api/finance/payment/${payableId}/clear-accrued`, {
     method: 'PUT'

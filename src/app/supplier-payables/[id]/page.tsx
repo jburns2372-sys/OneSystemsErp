@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 
 import Link from 'next/link';
 import IssuePaymentForm from './IssuePaymentForm';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 import styles from '../../projects/page.module.css';
 
 export default async function PayableDetailsPage({ params, searchParams }: { params: Promise<{ id: string }>, searchParams: Promise<{ origin?: string }> }) {
@@ -12,13 +13,62 @@ export default async function PayableDetailsPage({ params, searchParams }: { par
   const {id}=await params;
   const scope=await receivingScope('payable',id);
   if (!scope) return <p role="alert">Select an authorized project and check your access to continue.</p>;
-  const {permissions,role:userRole,projectId}=scope;
+  const {permissions,role:userRole,projectId,userId}=scope;
 
-  const payable=await scope.run(()=>prisma.accountsPayable.findFirst({
-    where:{id,po:{mr:{projectId}}},include:{po:{include:{supplier:true}},delivery:true}
-  }));
+  const [payable, paymentRequests] = await scope.run(async () => {
+    const ap = await prisma.accountsPayable.findFirst({
+      where:{id,po:{mr:{projectId}}},include:{po:{include:{supplier:true}},delivery:true}
+    });
+    if (!ap) return [null, []] as const;
+    const reqs = await prisma.paymentIssuanceRequest.findMany({
+      where: { payableId: id, projectId },
+      orderBy: { createdAt: 'desc' },
+    }).catch(() => []);
+    return [ap, reqs] as const;
+  });
   if (!payable) return notFound();
-  const canIssue=!!(permissions.IS_ADMIN || permissions.PAYMENT_ISSUANCE?.[payable.status==='ACCRUED'?'canEdit':'canCreate']);
+
+  const actorIds = Array.from(
+    new Set(
+      paymentRequests.flatMap((r) => [r.preparedById, r.submittedById, r.approvedById, r.releasedById, r.rejectedById].filter((v): v is string => Boolean(v)))
+    )
+  );
+  const actorNameMap: Record<string, string> = {};
+  if (actorIds.length > 0) {
+    const users = await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true, role: true } }).catch(() => []);
+    for (const u of users) actorNameMap[u.id] = `${u.name || u.id} (${u.role})`;
+  }
+
+  const canPrepare = Boolean(permissions.IS_ADMIN || permissions.PAYMENT_ISSUANCE?.canCreate || permissions.PAYMENT_ISSUANCE?.canEditDraft);
+  const canSubmit = Boolean(permissions.IS_ADMIN || permissions.PAYMENT_ISSUANCE?.canSubmit);
+  const canApprove = Boolean(permissions.IS_ADMIN || permissions.PAYMENT_ISSUANCE?.canApprove);
+  const canRelease = Boolean(permissions.IS_ADMIN || permissions.PAYMENT_ISSUANCE?.canReleasePayment);
+  const canIssue = Boolean(permissions.IS_ADMIN || permissions.PAYMENT_ISSUANCE?.[payable.status==='ACCRUED'?'canEdit':'canReleasePayment']);
+
+  const serializedRequests = paymentRequests.map((r) => ({
+    id: r.id,
+    payableId: r.payableId,
+    amount: r.amount,
+    paymentMethod: r.paymentMethod,
+    paymentRef: r.paymentRef,
+    scheduledPayDate: r.scheduledPayDate.toISOString(),
+    remarks: r.remarks,
+    status: r.status,
+    preparedById: r.preparedById,
+    preparedByLabel: actorNameMap[r.preparedById] || r.preparedById,
+    submittedById: r.submittedById,
+    submittedByLabel: r.submittedById ? (actorNameMap[r.submittedById] || r.submittedById) : null,
+    submittedAt: r.submittedAt ? r.submittedAt.toISOString() : null,
+    approvedById: r.approvedById,
+    approvedByLabel: r.approvedById ? (actorNameMap[r.approvedById] || r.approvedById) : null,
+    approvedAt: r.approvedAt ? r.approvedAt.toISOString() : null,
+    releasedById: r.releasedById,
+    releasedByLabel: r.releasedById ? (actorNameMap[r.releasedById] || r.releasedById) : null,
+    releasedAt: r.releasedAt ? r.releasedAt.toISOString() : null,
+    rejectedByLabel: r.rejectedById ? (actorNameMap[r.rejectedById] || r.rejectedById) : null,
+    rejectionReason: r.rejectionReason,
+    createdAt: r.createdAt.toISOString(),
+  }));
 
   return (
     <div className={styles.container} style={{ maxWidth: '1000px', margin: '0 auto' }}>
@@ -114,13 +164,34 @@ export default async function PayableDetailsPage({ params, searchParams }: { par
 
         </div>
 
-        {/* Right Side: Form */}
+        {/* Right Side: Governed Payment Request & Release Workflow (OBS-PERM-01) */}
         <div>
-          {payable.delivery.hasProof && payable.delivery.proofFileUrl ?
-            <IssuePaymentForm key={payable.paidAmount} payable={payable} userRole={userRole} canIssue={canIssue} /> :
-            <Link href={`/deliveries/${payable.deliveryId}`}>Upload delivery proof before recording payment</Link>}
+          {payable.delivery.hasProof && payable.delivery.proofFileUrl ? (
+            <IssuePaymentForm
+              key={`${payable.paidAmount}-${serializedRequests.length}-${serializedRequests[0]?.status || 'none'}`}
+              payable={payable}
+              userRole={userRole}
+              currentUserId={userId}
+              canIssue={canIssue}
+              canPrepare={canPrepare}
+              canSubmit={canSubmit}
+              canApprove={canApprove}
+              canRelease={canRelease}
+              paymentRequests={serializedRequests}
+            />
+          ) : (
+            <Link href={`/deliveries/${payable.deliveryId}`}>Upload delivery proof before recording payment</Link>
+          )}
         </div>
       </div>
+
+      <LinkedTransactionDocuments
+        projectId={projectId}
+        title="Linked Supplier Invoices, Delivery & Payment Evidence"
+        matchTerms={[payable.po.poNumber, payable.delivery.receiptNumber || '', 'INVOICE', 'PAYMENT']}
+        moduleKeywords={['FINANCE', 'PAYABLE', 'DELIVERY']}
+        documentRoles={['FINANCIAL_EVIDENCE']}
+      />
     </div>
   );
 }

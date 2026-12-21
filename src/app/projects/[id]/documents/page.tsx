@@ -15,6 +15,7 @@ import {
   mergeDocumentMetadataWithOverlay,
 } from '@/lib/uboq/document-processing-overlay';
 import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
+import { evaluateDocumentAccessPolicy } from '@/lib/uboq/security/document-access-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -104,13 +105,20 @@ export default async function ProjectDocumentsPage({
 
   if (!data.project) return <main style={{padding:32,color:'#fca5a5'}}>Project not found.</main>;
 
+  const roleVariants = Array.from(
+    new Set([
+      actor.role.trim().toUpperCase(),
+      actor.role.trim().toUpperCase().replace(/_/g, ' '),
+      actor.role.trim().toUpperCase().replace(/\s+/g, '_'),
+    ])
+  );
   const [uploadGrant, downloadGrant] = await Promise.all([
     prisma.rolePermission.findFirst({
-      where: { moduleName: 'DOCUMENTS', canUploadAttachment: true, role: { roleCode: actor.role, isActive: true } },
+      where: { moduleName: 'DOCUMENTS', canUploadAttachment: true, role: { roleCode: { in: roleVariants }, isActive: true } },
       select: { id: true },
     }),
     prisma.rolePermission.findFirst({
-      where: { moduleName: 'DOCUMENTS', canDownloadAttachment: true, role: { roleCode: actor.role, isActive: true } },
+      where: { moduleName: 'DOCUMENTS', canDownloadAttachment: true, role: { roleCode: { in: roleVariants }, isActive: true } },
       select: { id: true },
     }),
   ]);
@@ -192,7 +200,9 @@ export default async function ProjectDocumentsPage({
         canStageBoq={isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
         canUploadEvidence={Boolean(uploadGrant) && isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
         canDownloadFiles={Boolean(downloadGrant)}
-        files={data.files.map(f => {
+        files={data.files
+          .filter(f => evaluateDocumentAccessPolicy(actor.role, f, 'VIEW').allowed)
+          .map(f => {
           const meta = mergeDocumentMetadataWithOverlay(f.metadataJson, data.reprocessOverlays[f.id]);
           const snapStatus = f.snapshots[0]?.status ?? null;
           const explicitStatus = typeof meta.processingStatus === 'string' ? meta.processingStatus : null;
@@ -246,6 +256,7 @@ export default async function ProjectDocumentsPage({
             extractionErrorCode,
             diagnosticRef,
             extractedSummary: extractedParts.length > 0 ? extractedParts.join(' · ') : null,
+            canDownload: Boolean(downloadGrant) && evaluateDocumentAccessPolicy(actor.role, f, 'DOWNLOAD').allowed,
           };
         })}
       />

@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import PCLedgerClient from './PCLedgerClient';
 import Link from 'next/link';
 import { getActiveProjectScope } from '@/lib/uboq/module-scope';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,6 +74,14 @@ export default async function PettyCashLedgerPage({ params }: { params: Promise<
       </div>
 
       <PCLedgerClient account={account} users={users} />
+      {account.projectId && (
+        <LinkedTransactionDocuments
+          projectId={account.projectId}
+          title="Linked Petty Cash Receipts & Replenishment Documents"
+          matchTerms={['PETTYCASH', 'PETTY_CASH', 'REPLENISHMENT']}
+          moduleKeywords={['FINANCE', 'PETTY']}
+        />
+      )}
     </div>
   );
 }

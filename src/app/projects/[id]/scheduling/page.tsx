@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { getActorSchedulingContext } from '@/lib/scheduling/authUtils';
 import { studyProjectDocumentsForScheduling } from '@/lib/scheduling/document-intelligence-study';
@@ -207,15 +208,26 @@ export default async function ProjectSchedulingHub({
   }
 
   return (
-    <SchedulingHubClient
-      project={serializePrisma(loaded.project)}
-      initialSchedule={loaded.selectedSchedule ? serializePrisma(loaded.selectedSchedule) : null}
-      initialWorkflowSchedule={loaded.workflowSchedule ? serializePrisma(loaded.workflowSchedule) : null}
-      initialTab={resolvedSearch?.tab || undefined}
-      initialStudy={loaded.study ? serializePrisma(loaded.study) : null}
-      initialLiveProjection={loaded.liveProjection ? serializePrisma(loaded.liveProjection) : null}
-      baselineHistory={serializePrisma(loaded.allBaselines)}
-      actor={serializePrisma(loaded.actor)}
-    />
+    <>
+      <SchedulingHubClient
+        project={serializePrisma(loaded.project)}
+        initialSchedule={loaded.selectedSchedule ? serializePrisma(loaded.selectedSchedule) : null}
+        initialWorkflowSchedule={loaded.workflowSchedule ? serializePrisma(loaded.workflowSchedule) : null}
+        initialTab={resolvedSearch?.tab || undefined}
+        initialStudy={loaded.study ? serializePrisma(loaded.study) : null}
+        initialLiveProjection={loaded.liveProjection ? serializePrisma(loaded.liveProjection) : null}
+        baselineHistory={serializePrisma(loaded.allBaselines)}
+        actor={serializePrisma(loaded.actor)}
+      />
+      <div style={{ maxWidth: '1360px', margin: '0 auto 32px auto', padding: '0 20px' }}>
+        <LinkedTransactionDocuments
+          projectId={projectId}
+          title="Linked Baseline Schedule, WBS & S-Curve Documents"
+          matchTerms={['WBS', 'CALENDAR', 'DEPENDENC', 'GANTT', 'SCURVE', 'SCHEDULE']}
+          moduleKeywords={['SCHEDUL']}
+          documentRoles={['SCHEDULE']}
+        />
+      </div>
+    </>
   );
 }

@@ -126,7 +126,7 @@ async function syncDeliveryLedgerPayment(
 router.post('/payment/issue', async (req, res) => {
   try {
     const { userId, userRole, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'PAYMENT_ISSUANCE', 'canCreate', simulatedRole);
+    await requirePermission(userId!, 'PAYMENT_ISSUANCE', 'canReleasePayment', simulatedRole);
     
     const { payableId, paymentData } = req.body;
 
@@ -322,7 +322,7 @@ router.post('/payment/issue', async (req, res) => {
     res.json({ success: true });
   } catch (error: any) {
     const msg = error.message || 'Payment failed';
-    const status = msg.includes('UBOQ_PBAC') ? 403 : msg.includes('UBOQ_') ? 409 : 500;
+    const status = /UBOQ_PBAC|Access Denied|UNAUTHORIZED|FORBIDDEN/i.test(msg) ? 403 : msg.includes('UBOQ_') ? 409 : 500;
     res.status(status).json({ error: msg });
   }
 });
@@ -430,6 +430,326 @@ router.get('/consolidated-items/:projectId', async (req, res) => {
     const filtered = items.filter(item => item.unit?.toLowerCase().includes('lot') || false);
     res.json(filtered);
   } catch (error: any) { res.status(500).json({ error: error.message }); }
+});
+
+// =========================================================================
+// OBS-PERM-01: Governed Payment Issuance Request Workflow (Prepare -> Edit Draft -> Submit -> Independent Approve -> Simulated Release)
+// Creating or submitting a request NEVER alters AccountsPayable balances or creates Expense records until authorized release.
+// =========================================================================
+
+async function loadPayableWithProject(payableId: string) {
+  const payable = await prisma.accountsPayable.findUnique({
+    where: { id: payableId },
+    include: {
+      po: { include: { supplier: true, mr: true, canvassForm: true, items: true } },
+      delivery: {
+        include: {
+          items: {
+            include: {
+              consolidatedBoqItem: true,
+              poItem: true,
+              canonicalResource: true,
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!payable) throw Object.assign(new Error('Payable record not found'), { statusCode: 404 });
+  const projectId = payable.po?.mr?.projectId ?? payable.po?.canvassForm?.projectId;
+  if (!projectId) throw Object.assign(new Error('Payable PO is missing project lineage'), { statusCode: 400 });
+  return { payable, projectId };
+}
+
+function mapFinanceErrStatus(err: any): number {
+  if (err?.statusCode) return err.statusCode;
+  const msg = String(err?.message || '');
+  if (/Access Denied|UNAUTHORIZED|FORBIDDEN|UBOQ_PBAC|SELF_APPROVAL_DENIED/i.test(msg)) return 403;
+  if (/not found/i.test(msg)) return 404;
+  if (/P2002|duplicate|unique|exceeds|status|UBOQ_/i.test(msg)) return 409;
+  return 500;
+}
+
+router.get('/payment-requests/:payableId', async (req, res) => {
+  try {
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    await requirePermission(userId, 'PAYMENT_ISSUANCE', 'canView', simulatedRole);
+    const { projectId } = await loadPayableWithProject(req.params.payableId);
+    await assertBackendProjectAccess(prisma, userId, userRole, projectId);
+    const rows = await prisma.paymentIssuanceRequest.findMany({
+      where: { payableId: req.params.payableId, projectId },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ success: true, requests: rows });
+  } catch (err: any) {
+    res.status(mapFinanceErrStatus(err)).json({ error: err?.message || 'Failed to load payment requests' });
+  }
+});
+
+router.post('/payment-requests', async (req, res) => {
+  try {
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    await requirePermission(userId, 'PAYMENT_ISSUANCE', 'canCreate', simulatedRole);
+
+    const { payableId, amount, paymentMethod, paymentRef, scheduledPayDate, remarks } = req.body || {};
+    const { payable, projectId } = await loadPayableWithProject(String(payableId || ''));
+    await assertBackendProjectAccess(prisma, userId, userRole, projectId);
+
+    if (!['PENDING', 'PARTIALLY_PAID'].includes(payable.status) || payable.delivery.status !== 'APPROVED' || !payable.delivery.hasProof) {
+      return res.status(409).json({ error: 'Payable must be PENDING/PARTIALLY_PAID with approved POD delivery.' });
+    }
+    const amt = Number(amount);
+    const remaining = Number((payable.amount - payable.paidAmount).toFixed(2));
+    if (!Number.isFinite(amt) || amt <= 0 || amt > remaining + 0.005) {
+      return res.status(409).json({ error: `Requested amount (${amt}) must be > 0 and <= remaining AP balance (${remaining}).` });
+    }
+    const refTrim = String(paymentRef || '').trim();
+    const methodTrim = String(paymentMethod || '').trim();
+    if (!refTrim || !methodTrim || !Number.isFinite(Date.parse(String(scheduledPayDate || '')))) {
+      return res.status(400).json({ error: 'Valid paymentMethod, paymentRef, and scheduledPayDate are required.' });
+    }
+    if (payable.paymentRef === refTrim) {
+      return res.status(409).json({ error: 'DUPLICATE_PAYMENT_REF: Reference already settled on this payable.' });
+    }
+
+    const reqId = `pir_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const created = await prisma.paymentIssuanceRequest.create({
+      data: {
+        id: reqId,
+        payableId: payable.id,
+        projectId,
+        amount: Number(amt.toFixed(2)),
+        paymentMethod: methodTrim,
+        paymentRef: refTrim,
+        scheduledPayDate: new Date(scheduledPayDate),
+        remarks: remarks ? String(remarks).trim().slice(0, 500) : null,
+        status: 'DRAFT',
+        preparedById: userId,
+      },
+    });
+
+    await logAudit(userId, simulatedRole || userRole || 'FINANCE_OFFICER', 'PAYMENT_ISSUANCE', created.id, 'PAYMENT_REQUEST_CREATED', 'NONE', 'DRAFT', `Prepared payment request ${refTrim} for PHP ${amt} on ${payable.voucherNumber || payable.id}`);
+    res.status(201).json({ success: true, request: created });
+  } catch (err: any) {
+    res.status(mapFinanceErrStatus(err)).json({ error: err?.message || 'Failed to create payment request' });
+  }
+});
+
+router.put('/payment-requests/:reqId', async (req, res) => {
+  try {
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    await requirePermission(userId, 'PAYMENT_ISSUANCE', 'canEditDraft', simulatedRole);
+
+    const existing = await prisma.paymentIssuanceRequest.findUnique({ where: { id: req.params.reqId } });
+    if (!existing) return res.status(404).json({ error: 'Payment request not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, existing.projectId);
+
+    if (!['DRAFT', 'REJECTED'].includes(existing.status)) {
+      return res.status(409).json({ error: `Cannot edit payment request in ${existing.status} state.` });
+    }
+    if (existing.preparedById !== userId && userRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'FORBIDDEN: Only the preparer or administrator may edit this draft.' });
+    }
+
+    const { payable } = await loadPayableWithProject(existing.payableId);
+    const remaining = Number((payable.amount - payable.paidAmount).toFixed(2));
+    const nextAmt = req.body?.amount !== undefined ? Number(req.body.amount) : existing.amount;
+    if (!Number.isFinite(nextAmt) || nextAmt <= 0 || nextAmt > remaining + 0.005) {
+      return res.status(409).json({ error: `Requested amount (${nextAmt}) exceeds remaining AP balance (${remaining}).` });
+    }
+    const nextRef = req.body?.paymentRef !== undefined ? String(req.body.paymentRef).trim() : existing.paymentRef;
+    const nextMethod = req.body?.paymentMethod !== undefined ? String(req.body.paymentMethod).trim() : existing.paymentMethod;
+    const nextDate = req.body?.scheduledPayDate ? new Date(req.body.scheduledPayDate) : existing.scheduledPayDate;
+    const nextRemarks = req.body?.remarks !== undefined ? String(req.body.remarks).trim().slice(0, 500) : existing.remarks;
+
+    const updated = await prisma.paymentIssuanceRequest.update({
+      where: { id: existing.id },
+      data: {
+        amount: Number(nextAmt.toFixed(2)),
+        paymentMethod: nextMethod,
+        paymentRef: nextRef,
+        scheduledPayDate: nextDate,
+        remarks: nextRemarks,
+        status: 'DRAFT',
+      },
+    });
+    await logAudit(userId, simulatedRole || userRole || 'FINANCE_OFFICER', 'PAYMENT_ISSUANCE', updated.id, 'PAYMENT_REQUEST_UPDATED', existing.status, 'DRAFT', `Updated payment draft ${nextRef} -> PHP ${nextAmt}`);
+    res.json({ success: true, request: updated });
+  } catch (err: any) {
+    res.status(mapFinanceErrStatus(err)).json({ error: err?.message || 'Failed to update payment draft' });
+  }
+});
+
+router.post('/payment-requests/:reqId/submit', async (req, res) => {
+  try {
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    await requirePermission(userId, 'PAYMENT_ISSUANCE', 'canSubmit', simulatedRole);
+
+    const existing = await prisma.paymentIssuanceRequest.findUnique({ where: { id: req.params.reqId } });
+    if (!existing) return res.status(404).json({ error: 'Payment request not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, existing.projectId);
+    if (existing.status !== 'DRAFT') {
+      return res.status(409).json({ error: `Only DRAFT requests can be submitted (current: ${existing.status}).` });
+    }
+
+    const updated = await prisma.paymentIssuanceRequest.update({
+      where: { id: existing.id },
+      data: { status: 'SUBMITTED', submittedById: userId, submittedAt: new Date() },
+    });
+    await logAudit(userId, simulatedRole || userRole || 'FINANCE_OFFICER', 'PAYMENT_ISSUANCE', updated.id, 'PAYMENT_REQUEST_SUBMITTED', 'DRAFT', 'SUBMITTED', `Submitted payment request ${updated.paymentRef} (PHP ${updated.amount}) for independent approval`);
+    res.json({ success: true, request: updated });
+  } catch (err: any) {
+    res.status(mapFinanceErrStatus(err)).json({ error: err?.message || 'Failed to submit payment request' });
+  }
+});
+
+router.post('/payment-requests/:reqId/approve', async (req, res) => {
+  try {
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    await requirePermission(userId, 'PAYMENT_ISSUANCE', 'canApprove', simulatedRole);
+
+    const existing = await prisma.paymentIssuanceRequest.findUnique({ where: { id: req.params.reqId } });
+    if (!existing) return res.status(404).json({ error: 'Payment request not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, existing.projectId);
+    if (existing.status !== 'SUBMITTED') {
+      return res.status(409).json({ error: `Only SUBMITTED requests can be approved (current: ${existing.status}).` });
+    }
+    if (existing.preparedById === userId || existing.submittedById === userId) {
+      return res.status(403).json({ error: 'SELF_APPROVAL_DENIED: Preparer or submitter cannot approve own payment issuance request.' });
+    }
+
+    const updated = await prisma.paymentIssuanceRequest.update({
+      where: { id: existing.id },
+      data: { status: 'APPROVED', approvedById: userId, approvedAt: new Date() },
+    });
+    await logAudit(userId, simulatedRole || userRole || 'PROJECT_DIRECTOR', 'PAYMENT_ISSUANCE', updated.id, 'PAYMENT_REQUEST_APPROVED', 'SUBMITTED', 'APPROVED', `Independently approved payment request ${updated.paymentRef} (PHP ${updated.amount})`);
+    res.json({ success: true, request: updated });
+  } catch (err: any) {
+    res.status(mapFinanceErrStatus(err)).json({ error: err?.message || 'Failed to approve payment request' });
+  }
+});
+
+router.post('/payment-requests/:reqId/reject', async (req, res) => {
+  try {
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    await requirePermission(userId, 'PAYMENT_ISSUANCE', 'canApprove', simulatedRole);
+
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) return res.status(400).json({ error: 'Rejection reason is required.' });
+
+    const existing = await prisma.paymentIssuanceRequest.findUnique({ where: { id: req.params.reqId } });
+    if (!existing) return res.status(404).json({ error: 'Payment request not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, existing.projectId);
+    if (existing.status !== 'SUBMITTED') {
+      return res.status(409).json({ error: `Only SUBMITTED requests can be rejected (current: ${existing.status}).` });
+    }
+
+    const updated = await prisma.paymentIssuanceRequest.update({
+      where: { id: existing.id },
+      data: { status: 'REJECTED', rejectedById: userId, rejectedAt: new Date(), rejectionReason: reason.slice(0, 500) },
+    });
+    await logAudit(userId, simulatedRole || userRole || 'PROJECT_DIRECTOR', 'PAYMENT_ISSUANCE', updated.id, 'PAYMENT_REQUEST_REJECTED', 'SUBMITTED', 'REJECTED', reason);
+    res.json({ success: true, request: updated });
+  } catch (err: any) {
+    res.status(mapFinanceErrStatus(err)).json({ error: err?.message || 'Failed to reject payment request' });
+  }
+});
+
+router.post('/payment-requests/:reqId/release', async (req, res) => {
+  try {
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    await requirePermission(userId, 'PAYMENT_ISSUANCE', 'canReleasePayment', simulatedRole);
+
+    const existing = await prisma.paymentIssuanceRequest.findUnique({ where: { id: req.params.reqId } });
+    if (!existing) return res.status(404).json({ error: 'Payment request not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, existing.projectId);
+    if (existing.status !== 'APPROVED') {
+      return res.status(409).json({ error: `Only APPROVED payment requests can be released (current: ${existing.status}).` });
+    }
+    if (existing.preparedById === userId || existing.submittedById === userId) {
+      return res.status(403).json({ error: 'SELF_RELEASE_DENIED: Preparer or submitter cannot unilaterally release own payment request.' });
+    }
+
+    const { payable, projectId } = await loadPayableWithProject(existing.payableId);
+    if (!['PENDING', 'PARTIALLY_PAID'].includes(payable.status)) {
+      return res.status(409).json({ error: `Payable is already ${payable.status}; duplicate settlement blocked.` });
+    }
+    if (existing.amount > Number((payable.amount - payable.paidAmount).toFixed(2)) + 0.005) {
+      return res.status(409).json({ error: 'Payment request exceeds remaining Accounts Payable balance.' });
+    }
+
+    const newPaidAmount = Number((payable.paidAmount + existing.amount).toFixed(2));
+    let newStatus = 'PAID';
+    let isAccrued = false;
+    if (newPaidAmount < payable.amount - 0.005) {
+      newStatus = 'PARTIALLY_PAID';
+    } else if (/^PDC\b/i.test(existing.paymentMethod)) {
+      newStatus = 'ACCRUED';
+      isAccrued = true;
+    }
+
+    let calculatedNetAmount = newPaidAmount;
+    let calculatedVatAmount = 0;
+    if (payable.po.supplier.isVatable) {
+      calculatedNetAmount = Number((newPaidAmount / 1.12).toFixed(2));
+      calculatedVatAmount = Number((newPaidAmount - calculatedNetAmount).toFixed(2));
+    }
+
+    const released = await prisma.$transaction(async (tx) => {
+      const updReq = await tx.paymentIssuanceRequest.update({
+        where: { id: existing.id, status: 'APPROVED' },
+        data: { status: 'RELEASED', releasedById: userId, releasedAt: new Date() },
+      });
+
+      await tx.accountsPayable.update({
+        where: { id: payable.id, paidAmount: payable.paidAmount, status: payable.status, updatedAt: payable.updatedAt },
+        data: {
+          status: newStatus,
+          paidAmount: newPaidAmount,
+          paymentMethod: existing.paymentMethod,
+          paymentRef: existing.paymentRef,
+          paidAt: existing.scheduledPayDate,
+        },
+      });
+
+      await syncDeliveryLedgerPayment(tx, payable, projectId, newStatus as any, newPaidAmount);
+
+      if (newStatus === 'PAID' || newStatus === 'ACCRUED') {
+        await tx.expense.create({
+          data: {
+            amount: newPaidAmount,
+            totalBreakdownAmount: newPaidAmount,
+            date: existing.scheduledPayDate,
+            category: 'MATERIALS',
+            description: `Simulated Release to ${payable.po.supplier.name} for PO: ${payable.po.poNumber} | DR: ${payable.delivery.receiptNumber || 'N/A'}`,
+            receiptRef: payable.voucherNumber || existing.paymentRef,
+            supplierName: payable.po.supplier.name,
+            isAccrued,
+            netAmount: calculatedNetAmount,
+            vatAmount: calculatedVatAmount,
+            billingEligibility: 'BILLABLE',
+            status: 'APPROVED',
+            projectId,
+            loggedById: userId,
+            costType: 'DIRECT',
+          },
+        });
+      }
+      return updReq;
+    });
+
+    await logAudit(userId, simulatedRole || userRole || 'PROJECT_DIRECTOR', 'PAYMENT_ISSUANCE', released.id, 'PAYMENT_REQUEST_RELEASED', 'APPROVED', 'RELEASED', `Authorized simulated release of ${released.paymentRef} (PHP ${released.amount}) -> AP ${newStatus} (Paid: ${newPaidAmount})`);
+    res.json({ success: true, request: released, payableStatus: newStatus, newPaidAmount });
+  } catch (err: any) {
+    res.status(mapFinanceErrStatus(err)).json({ error: err?.message || 'Failed to release payment request' });
+  }
 });
 
 export default router;

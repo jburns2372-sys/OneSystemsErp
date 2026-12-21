@@ -22,6 +22,7 @@ export type UnifiedDocumentItem = {
   moduleName: string | null;
   transactionRef: string | null;
   revisionLabel: string | null;
+  canDownload?: boolean;
 };
 
 export default function DocumentDashboardClient({
@@ -232,7 +233,7 @@ export default function DocumentDashboardClient({
                   </td>
                   <td style={{ padding: '12px 14px', textAlign: 'center' }}>
                     <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      {(doc.source === 'LEGACY' || canDownloadVault) ? (
+                      {((doc.source === 'LEGACY' && !isReadOnly) || (doc.source === 'VAULT' && (doc.canDownload ?? canDownloadVault))) ? (
                         <a
                           href={doc.downloadUrl}
                           style={{ padding: '6px 12px', backgroundColor: 'transparent', color: 'var(--accent-color)', border: '1px solid var(--accent-color)', borderRadius: '4px', textDecoration: 'none', fontSize: '0.82rem', fontWeight: 600 }}

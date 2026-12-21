@@ -1,8 +1,76 @@
 {
-  "schemaVersion": "1.0",
-  "governingBaseline": "Universal Master Plan v2.2 Alignment Update A + Dual-Project Training V1.1 + Functional Assurance Directive V1.0",
-  "generatedAt": "2026-12-21T17:07:00.398Z",
-  "sourceRevisionSha": "5d0bfde37c5c0cbd1eeec984b8aaeb6c4f47eac3",
+  "schemaVersion": "1.1",
+  "governingBaseline": "Universal Master Plan v2.2 Alignment Update A + Dual-Project Training V1.1 + Functional Assurance Directive V1.0 + Section 62 V1.1",
+  "generatedAt": "2026-12-21T18:49:17.686Z",
+  "g10ToG15GateStatus": [
+    {
+      "gate": "G10",
+      "title": "Pre-Production Technical QA, Rehearsal, Backup/Restore & Release Package Readiness",
+      "status": "TECHNICAL_PASS_PENDING_OWNER_DR_ESCROW",
+      "ownerDependency": "Off-host independent encrypted backup of Preview/Production vault encryption key outside original Windows profile"
+    },
+    {
+      "gate": "G11",
+      "title": "Owner Practical Dual-Project UAT Sign-Off & Approved PR Merge Authorization",
+      "status": "PENDING_OWNER_SIGNOFF",
+      "ownerDependency": "Owner live walkthrough sign-off on TRN-A & TRN-B and authorization to merge candidate PR sequence (#32/#35/#36 + Section 56-62 commits) into main"
+    },
+    {
+      "gate": "G12",
+      "title": "Production Environment, Secrets, Private Vault & Always-On Scheduler Provisioning",
+      "status": "PENDING_INFRA_AND_OWNER_APPROVAL",
+      "ownerDependency": "Provision always-on cloud scheduler host (replacing workstation Scheduled Task), Production vault namespace/key escrow, and verify Production env bindings"
+    },
+    {
+      "gate": "G13",
+      "title": "DBA-Controlled Production Pre-Cutover Backup, Migrations #46-#56 & Controlled Deployment",
+      "status": "PENDING_DBA_AND_OWNER_WINDOW",
+      "ownerDependency": "DBA pre-cutover snapshot/PITR, read-only Migration #14 provenance check, sequential apply of Migrations #46-#56 (including #56 OBS-PERM-01..04), and Vercel Production deployment"
+    },
+    {
+      "gate": "G14",
+      "title": "Post-Deployment Non-Destructive Production Smoke & Security Verification",
+      "status": "PENDING_POST_CUTOVER",
+      "ownerDependency": "Execute read-only/non-destructive Production smoke checks (login, RLS isolation, vault retrieval, Level 4 SOC, scheduling freshness, rollback readiness)"
+    },
+    {
+      "gate": "G15",
+      "title": "Final Production Operational Sign-Off & Immutable Release Baseline Freeze",
+      "status": "PENDING_FINAL_FREEZE",
+      "ownerDependency": "Owner final sign-off and lock of Production release commit SHA & frozen baseline hashes"
+    }
+  ],
+  "section62PermissionPolicyClosure": [
+    {
+      "id": "OBS-PERM-01",
+      "module": "PAYMENT_ISSUANCE",
+      "status": "IMPLEMENTED AND VERIFIED",
+      "migration": "#56",
+      "receipt": "Section62_Permission_Acceptance_Receipt.json Checks #1-#6 PASS"
+    },
+    {
+      "id": "OBS-PERM-02",
+      "module": "WORKER_DATABASE",
+      "status": "RETAINED AND VERIFIED",
+      "migration": "#56",
+      "receipt": "Section62_Permission_Acceptance_Receipt.json Checks #7-#8 PASS"
+    },
+    {
+      "id": "OBS-PERM-03",
+      "module": "MATERIAL_REQUEST",
+      "status": "IMPLEMENTED AND VERIFIED",
+      "migration": "#56",
+      "receipt": "Section62_Permission_Acceptance_Receipt.json Checks #9-#12 PASS"
+    },
+    {
+      "id": "OBS-PERM-04",
+      "module": "DOCUMENTS",
+      "status": "IMPLEMENTED AND VERIFIED",
+      "migration": "#56",
+      "receipt": "Section62_Permission_Acceptance_Receipt.json Checks #13-#21 PASS"
+    }
+  ],
+  "sourceRevisionSha": "a2263d29075e23b03bc1a1c56f60a6cfc3cd27d2",
   "frozenBaselineCheck": {
     "ok": 13,
     "fail": 0
@@ -22,13 +90,13 @@
       "numerator": 36,
       "denominator": 36,
       "percent": 100,
-      "basis": "All 36 approved functional units implemented in repository with verified TypeScript builds and 55/55 migrations."
+      "basis": "All 36 approved functional units implemented in repository with verified TypeScript builds and 56/56 reversible migrations (including Migration #56 OBS-PERM-01..04)."
     },
     "functionalAcceptance": {
       "numerator": 34,
       "denominator": 34,
       "percent": 100,
-      "basis": "34/34 non-external/non-Owner-gate functions verified ACCEPTED_FROZEN or ACCEPTED_UNAFFECTED (FN-026, FN-028, FN-033 live-revalidated in Section 61)."
+      "basis": "34/34 non-external/non-Owner-gate functions verified ACCEPTED_FROZEN or ACCEPTED_UNAFFECTED (Section 62: OBS-PERM-01..04 closed 22/22 PASS, 53/53 dual-project assurance PASS, 14/14 direct transaction-level doc views verified)."
     },
     "operationalIntegrationAcceptance": {
       "numerator": 18,
@@ -40,19 +108,19 @@
       "numerator": 10,
       "denominator": 10,
       "percent": 100,
-      "basis": "10/10 checkpoints (C0-C9) + Governed TRN-A Reset/Recovery Drill + clean_start.dump + completed_reference.dump + 100% operational in-app document integration."
+      "basis": "10/10 checkpoints (C0-C9) + DR-A002 final delivery + Governed TRN-A Reset/Recovery Drill + Migration #56 + verified clean_start.dump & completed_reference.dump + 95/95 operational docs + 14/14 direct transaction-level doc panels."
     },
     "ownerAcceptanceReadiness": {
       "numerator": 1,
       "denominator": 1,
       "percent": 100,
-      "basis": "Preloaded reference environment requires zero manual uploads; illustrated guides, MasterOracle reconciliation, Master Document Registers, and Sign-Off Sheet delivered for Owner practical review."
+      "basis": "Live local training environment running (http://127.0.0.1:3100) against preloaded reference DB; updated illustrated guides, MasterOracle reconciliation, Master Document Registers, and Sign-Off Sheet delivered for immediate Owner walkthrough."
     },
     "productionReleaseReadiness": {
       "numerator": 1,
-      "denominator": 5,
-      "percent": 20,
-      "basis": "1/5 G10-G15 external gates complete (code/Preview QA passed); 4 Owner/external gates held: Owner practical sign-off, off-host DR vault key escrow, Production always-on scheduler host, and DBA Production migration/PR merge authorization."
+      "denominator": 6,
+      "percent": 16.67,
+      "basis": "Reconciled against all 6 numbered gates (G10-G15; supersedes Section 61 1/5 summary grouping): 1/6 complete (G10 Pre-Production Technical/Preview QA & Runbook Ready except Owner off-host DR escrow), 5/6 pending explicit Owner & external release authorization (G11 Owner UAT Sign-Off & PR Merge, G12 Production Infra/Scheduler/Secrets, G13 DBA Migrations #46-#56 & Production Deploy, G14 Post-Cutover Non-Destructive Smoke, G15 Final Immutable Baseline Freeze)."
     },
     "productionDeployment": {
       "numerator": 0,
@@ -420,20 +488,21 @@
       "projectScope": "SINGLE_PROJECT_REQUIRED",
       "documentRequirements": "MRF Input XLSX & supporting specs linked in project vault",
       "financialAndInventoryImplications": "Tracks open MRF reserved quantities without creating AP or expense",
-      "existingAcceptanceEvidence": "Master Ledger Sec 59.3 (inherited click-through) & Sec 60.2 (MR-2026-0001-428301 / 4B9DB2)",
+      "existingAcceptanceEvidence": "Master Ledger Sec 59.3, Sec 60.2 & Sec 62.4.3 (OBS-PERM-03 IMPLEMENTED AND VERIFIED: PROJECT_ENGINEER creates/submits MRF on TRN-A MR-2026-0002-39209B & TRN-B MR-2026-0002-63DA35; Purchasing visible; Supplier/Canvass/PO/self-approve/cross-project 403)",
       "automatedTestRef": [
         "tests/uboq/project-scope-inheritance.test.ts",
-        "scripts/assurance/run-dual-project-assurance.mjs"
+        "tests/uboq/section62-approved-permissions.test.ts",
+        "scripts/assurance/verify-section62-permissions.mjs"
       ],
       "watchedPaths": [
         "src/app/material-requests/",
-        "apps/aws-backend/src/routes/procurement.ts"
+        "apps/aws-backend/src/routes/procurement.ts",
+        "apps/aws-backend/src/routes/canvass.ts",
+        "apps/aws-backend/src/routes/supplierActions.ts"
       ],
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
-      "knownDefects": [
-        "OBS-PERM-03: PROJECT_ENGINEER currently has PROCUREMENT.canCreate=false (Owner policy review)"
-      ],
+      "knownDefects": [],
       "externalDependencies": []
     },
     {
@@ -809,19 +878,20 @@
       "projectScope": "SINGLE_PROJECT",
       "documentRequirements": "Supplier_Invoice_SI-A001.pdf, Supplier_Invoice_SI-B001.pdf",
       "financialAndInventoryImplications": "Reduces AP liability and cash balance; never double-counts material expense",
-      "existingAcceptanceEvidence": "Master Ledger Sec 55 & Sec 60.2 (PV-2026-0001-ugzv, 0001-ghtu, 0002-qkgj -> PHP 0.00)",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55, Sec 60.2 & Sec 62.4.1 (OBS-PERM-01 IMPLEMENTED AND VERIFIED: DR-A002 PHP 20,000 AP settled via Finance DRAFT->edit->SUBMIT -> independent Project Director APPROVE->RELEASE pir_mxxltfje_vgiad9; Finance self-approve/release/direct bypass 403; duplicate ref 409; 5 lifecycle AuditLogs)",
       "automatedTestRef": [
+        "tests/uboq/section62-approved-permissions.test.ts",
+        "scripts/assurance/verify-section62-permissions.mjs",
         "scripts/assurance/run-dual-project-assurance.mjs"
       ],
       "watchedPaths": [
         "src/app/supplier-payables/",
+        "src/app/actions/financeActions.ts",
         "apps/aws-backend/src/routes/finance.ts"
       ],
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
-      "knownDefects": [
-        "OBS-PERM-01: FINANCE_OFFICER currently has PAYMENT_ISSUANCE.canCreate=false (Owner policy review)"
-      ],
+      "knownDefects": [],
       "externalDependencies": []
     },
     {
@@ -1134,10 +1204,11 @@
       "projectScope": "SINGLE_PROJECT",
       "documentRequirements": "Workers.csv, DTR_Period1.xlsx, Payroll_Approval_Reference.pdf, Synthetic_Bank_Reconciliation.csv",
       "financialAndInventoryImplications": "Recognizes project labor cost; zero real bank transfers in training/Preview",
-      "existingAcceptanceEvidence": "Master Ledger Sec 55 (C12 full batch) & Sec 60.2 (PAY-2026-12-PROJ-PROJ-139 & 770)",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55, Sec 60.2 & Sec 62.4.2 (OBS-PERM-02 RETAINED AND VERIFIED: Payroll Officer edits worker record 200; Payroll & Finance direct worker payment release strictly denied 403)",
       "automatedTestRef": [
         "tests/erp/m12-m11-m07-security.test.cjs",
-        "scripts/uboq/verify-bounded-project-payroll-http.ts"
+        "tests/uboq/section62-approved-permissions.test.ts",
+        "scripts/assurance/verify-section62-permissions.mjs"
       ],
       "watchedPaths": [
         "src/app/payroll/",
@@ -1147,9 +1218,7 @@
       ],
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
-      "knownDefects": [
-        "OBS-PERM-02: FINANCE_OFFICER/PAYROLL_OFFICER have WORKER_DATABASE.canReleasePayment=false (Owner policy review)"
-      ],
+      "knownDefects": [],
       "externalDependencies": []
     },
     {
@@ -1383,23 +1452,24 @@
       "projectScope": "CONSOLIDATED_AND_SINGLE_PROJECT",
       "documentRequirements": "95/95 operational source documents uploaded & reconciled; 14 answer-key/negative/reference files kept separate (109/109 accounted for)",
       "financialAndInventoryImplications": "Immutable audit trail for contracts, BOQs, quotes, PODs, invoices, claims, and VOs",
-      "existingAcceptanceEvidence": "Master Ledger Sec 51 (22/22 Preview vault recovery) & Sec 61 (95/95 dual-project operational upload + 100% SHA-256 & fail-closed cross-project check)",
+      "existingAcceptanceEvidence": "Master Ledger Sec 51 (22/22 Preview), Sec 61 (95/95 operational uploads) & Sec 62.2/62.4.4 (OBS-PERM-04 IMPLEMENTED AND VERIFIED: category-scoped downloads across Director/Finance/Purchasing/Warehouseman/Engineer/Payroll; confidential payroll wall 403; Guest explicit-share view-only & download 403; immediate revocation enforcement; 14/14 originating transaction pages direct download 200)",
       "automatedTestRef": [
         "scripts/uboq/phase9-acceptance.test.cjs",
-        "scripts/uboq/verify-vercel-blob-private-vault.ts",
+        "tests/uboq/section62-approved-permissions.test.ts",
+        "scripts/assurance/verify-section62-permissions.mjs",
         "scripts/assurance/run-dual-project-assurance.mjs"
       ],
       "watchedPaths": [
         "src/app/documents/",
         "src/app/projects/[id]/documents/",
         "src/app/api/projects/[id]/documents/",
+        "src/lib/uboq/security/document-access-policy.ts",
+        "src/components/documents/LinkedTransactionDocuments.tsx",
         "src/lib/uboq/storage/vault-storage.ts"
       ],
       "status": "ACCEPTED_UNAFFECTED",
       "frozenStatus": "UNFROZEN_GOVERNED",
-      "knownDefects": [
-        "OBS-PERM-04: DOCUMENTS.canDownloadAttachment=false for PROJECT_DIRECTOR/FINANCE_OFFICER/PURCHASING_OFFICER/WAREHOUSEMAN and GUEST_USER has no DOCUMENTS row under frozen RolePermission matrix (Owner policy review)"
-      ],
+      "knownDefects": [],
       "externalDependencies": [
         "EXT-VAULT-DR: Off-host independent Owner escrow of Preview/Production vault encryption keys (G10 DR)"
       ]

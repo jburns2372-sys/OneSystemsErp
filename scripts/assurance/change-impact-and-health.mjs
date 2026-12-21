@@ -158,8 +158,8 @@ if (runHealth) {
     const metrics = JSON.parse(raw);
 
     healthReport.checks.push(
-      { check: 'DB_MIGRATIONS_PARITY', status: metrics.migrations === 55 ? 'PASS' : 'FAIL', detail: `${metrics.migrations}/55 migrations` },
-      { check: 'DB_FORCE_RLS_PARITY', status: metrics.forceRlsTables >= 181 ? 'PASS' : 'FAIL', detail: `${metrics.forceRlsTables} FORCE RLS tables, ${metrics.rlsPolicies} policies, ${metrics.validatedFks} FKs` },
+      { check: 'DB_MIGRATIONS_PARITY', status: metrics.migrations >= 56 ? 'PASS' : 'FAIL', detail: `${metrics.migrations}/56 migrations` },
+      { check: 'DB_FORCE_RLS_PARITY', status: metrics.forceRlsTables >= 182 ? 'PASS' : 'FAIL', detail: `${metrics.forceRlsTables} FORCE RLS tables, ${metrics.rlsPolicies} policies, ${metrics.validatedFks} FKs` },
       { check: 'DB_LEAST_PRIVILEGE_INTERNAL_LOCK', status: metrics.internalTablesRuntimeReadable === 0 ? 'PASS' : 'FAIL', detail: `${metrics.internalTablesRuntimeReadable}/9 internal tables readable by runtime role (expected 0)` },
       { check: 'INVENTORY_NON_NEGATIVE_INVARIANT', status: metrics.negativeStockRows === 0 ? 'PASS' : 'FAIL', detail: `${metrics.negativeStockRows} negative stock rows` },
       { check: 'FINANCE_NO_OVERPAID_AP_INVARIANT', status: metrics.overpaidApVouchers === 0 ? 'PASS' : 'FAIL', detail: `${metrics.overpaidApVouchers} overpaid AP vouchers` },

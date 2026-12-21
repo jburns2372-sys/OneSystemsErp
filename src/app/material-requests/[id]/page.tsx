@@ -7,6 +7,7 @@ import MRWorkflowButtons from './MRWorkflowButtons';
 import { redirect } from 'next/navigation';
 import { getUserPermissions } from '@/lib/permissions';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export const dynamic = 'force-dynamic';
 
@@ -287,6 +288,16 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
             ))}
           </tbody>
         </table>
+      </div>
+
+      <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
+        <LinkedTransactionDocuments
+          projectId={mr.projectId}
+          title="Linked Material Request & Benchmark Documents"
+          matchTerms={[mr.mrNumber, 'MRF_', 'MASTERMATERIALSLIST', 'PROCUREMENTBENCHMARK']}
+          moduleKeywords={['PROCUREMENT', 'MATERIAL']}
+          documentRoles={['PROCUREMENT']}
+        />
       </div>
 
       <style>{`

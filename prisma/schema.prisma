@@ -6122,3 +6122,30 @@ model ProjectLifecycleRequest {
   @@index([projectId, status, createdAt])
   @@index([status, createdAt])
 }
+
+model PaymentIssuanceRequest {
+  id               String    @id @default(cuid())
+  payableId        String
+  projectId        String
+  amount           Float
+  paymentMethod    String
+  paymentRef       String
+  scheduledPayDate DateTime
+  remarks          String?
+  status           String    @default("DRAFT")
+  preparedById     String
+  submittedById    String?
+  submittedAt      DateTime?
+  approvedById     String?
+  approvedAt       DateTime?
+  releasedById     String?
+  releasedAt       DateTime?
+  rejectedById     String?
+  rejectedAt       DateTime?
+  rejectionReason  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([projectId, status])
+  @@index([payableId, status])
+}

@@ -7,7 +7,7 @@ const MASTER_ADMIN_MODULES = [
   'MATERIAL_ISSUANCE', 'FINANCE', 'SUBCONTRACTING', 'ACCOMPLISHMENTS', 'PAYROLL',
   'EQUIPMENT', 'VARIATION_ORDERS', 'REPORTS', 'DOCUMENTS', 'KNOWLEDGE_CENTER',
   'SYSTEM_ROLES', 'SYSTEM_SETTINGS',
-  'WORKER_DATABASE', 'DELIVERY_RECEIVING', 'PURCHASE_ORDER', 'PAYMENT_ISSUANCE',
+  'WORKER_DATABASE', 'DELIVERY_RECEIVING', 'PURCHASE_ORDER', 'PAYMENT_ISSUANCE', 'MATERIAL_REQUEST',
 ];
 
 export async function getUserPermissions(userId: string, simulatedRole?: string) {
@@ -75,7 +75,7 @@ export async function getUserPermissions(userId: string, simulatedRole?: string)
     aggregatedPermissions['IS_ADMIN'] = true;
     MASTER_ADMIN_MODULES.forEach(mod => {
       if (!aggregatedPermissions[mod]) aggregatedPermissions[mod] = {};
-      const actions = ['canView', 'canCreate', 'canEdit', 'canDelete', 'canApprove', 'canSubmit', 'canLock', 'canExport', 'canEditDraft'];
+      const actions = ['canView', 'canCreate', 'canEdit', 'canDelete', 'canApprove', 'canSubmit', 'canLock', 'canExport', 'canEditDraft', 'canReleasePayment', 'canMarkAsPaid', 'canUploadAttachment', 'canDownloadAttachment'];
       actions.forEach(action => {
         aggregatedPermissions[mod][action] = true;
       });
@@ -167,7 +167,7 @@ export async function getPermissionsForRole(roleCode: string) {
     aggregatedPermissions['IS_ADMIN'] = true;
     MASTER_ADMIN_MODULES.forEach(mod => {
       if (!aggregatedPermissions[mod]) aggregatedPermissions[mod] = {};
-      const actions = ['canView', 'canCreate', 'canEdit', 'canDelete', 'canApprove', 'canSubmit', 'canLock', 'canExport', 'canEditDraft'];
+      const actions = ['canView', 'canCreate', 'canEdit', 'canDelete', 'canApprove', 'canSubmit', 'canLock', 'canExport', 'canEditDraft', 'canReleasePayment', 'canMarkAsPaid', 'canUploadAttachment', 'canDownloadAttachment'];
       actions.forEach(action => {
         aggregatedPermissions[mod][action] = true;
       });

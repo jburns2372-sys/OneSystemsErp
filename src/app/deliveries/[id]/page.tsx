@@ -6,6 +6,7 @@ import Link from 'next/link';
 import DeliveryWorkflowButtons from './DeliveryWorkflowButtons';
 
 import DelayedProofUpload from './DelayedProofUpload';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export const dynamic = 'force-dynamic';
 
@@ -151,6 +152,13 @@ export default async function DeliveryDetailsPage({ params }: { params: Promise<
           </tbody>
         </table>
       </div>
+
+      <LinkedTransactionDocuments
+        projectId={delivery.po.mr.projectId}
+        title="Linked Delivery Receipts, POD Photos & Inspection Records"
+        matchTerms={[delivery.receiptNumber || '', delivery.po.poNumber, 'DR-', 'POD_PHOTO', 'INSPECTION']}
+        moduleKeywords={['DELIVERY', 'INVENTORY']}
+      />
     </div>
   );
 }

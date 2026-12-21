@@ -8,6 +8,7 @@ import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 import { applyProjectRlsSessionVars } from '@/lib/uboq/project-ownership';
 import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
+import { evaluateDocumentAccessPolicy } from '@/lib/uboq/security/document-access-policy';
 import { isConsolidatedScopeValue } from '@/lib/project-scope-constants';
 import DocumentDashboardClient, { type UnifiedDocumentItem } from './DocumentDashboardClient';
 
@@ -102,6 +103,7 @@ export default async function DocumentsPage() {
 
     vaultDocs = items
       .filter((d) => !String(d.documentRole || '').includes(':REVIEW_REVISION:'))
+      .filter((d) => evaluateDocumentAccessPolicy(actor.role, d, 'VIEW').allowed)
       .map((d) => {
         const meta =
           d.metadataJson && typeof d.metadataJson === 'object'
@@ -112,6 +114,7 @@ export default async function DocumentsPage() {
             ? (meta.traceability as Record<string, unknown>)
             : null;
         const proj = projectMap.get(d.projectId);
+        const dlAllowed = canDownloadVault && evaluateDocumentAccessPolicy(actor.role, d, 'DOWNLOAD').allowed;
         return {
           id: d.id,
           source: 'VAULT',
@@ -130,6 +133,7 @@ export default async function DocumentsPage() {
           moduleName: typeof trace?.moduleName === 'string' ? trace.moduleName : null,
           transactionRef: typeof trace?.transactionRef === 'string' ? trace.transactionRef : null,
           revisionLabel: typeof trace?.revisionLabel === 'string' ? trace.revisionLabel : 'Rev 1.0',
+          canDownload: dlAllowed,
         };
       });
   }

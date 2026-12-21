@@ -211,7 +211,7 @@ export default async function MaterialRequestsPage({
             </div>
           )}
         </div>
-        <PermissionGuard permissions={permissions} moduleName="PROCUREMENT" action="canCreate">
+        {(permissions.IS_ADMIN || permissions.MATERIAL_REQUEST?.canCreate || permissions.PROCUREMENT?.canCreate) && (
           <CreateMRFDropdown
             projects={eligibleProjects}
             activeProject={
@@ -224,7 +224,7 @@ export default async function MaterialRequestsPage({
                 : null
             }
           />
-        </PermissionGuard>
+        )}
       </header>
 
       {scope.isConsolidated && (

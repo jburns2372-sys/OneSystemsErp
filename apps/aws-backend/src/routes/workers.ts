@@ -225,7 +225,9 @@ router.post('/:id/approve-payment', async (req, res) => {
 
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    const msg = String(error?.message || 'Payment verification failed');
+    const status = /Access Denied|UNAUTHORIZED|FORBIDDEN|UBOQ_PBAC/i.test(msg) ? 403 : 500;
+    res.status(status).json({ success: false, error: msg });
   }
 });
 
@@ -249,7 +251,9 @@ router.post('/:id/hold-payment', async (req, res) => {
 
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    const msg = String(error?.message || 'Payment verification failed');
+    const status = /Access Denied|UNAUTHORIZED|FORBIDDEN|UBOQ_PBAC/i.test(msg) ? 403 : 500;
+    res.status(status).json({ success: false, error: msg });
   }
 });
 

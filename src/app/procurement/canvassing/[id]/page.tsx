@@ -4,6 +4,7 @@ import { getUserPermissions } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import CanvassClientTabs from './CanvassClientTabs';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export default async function CanvassDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -72,6 +73,13 @@ export default async function CanvassDetailsPage({ params }: { params: Promise<{
         <p key={order.id}><Link href={`/procurement/purchase-orders/${order.id}`}>Open purchase order {order.poNumber} →</Link></p>
       )}
       <CanvassClientTabs canvass={{...canvass,purchaseOrders:undefined} as any} suppliers={suppliers} />
+      <LinkedTransactionDocuments
+        projectId={canvass.projectId}
+        title="Linked Quotations, Canvassing & Supplier Documents"
+        matchTerms={[canvass.canvassNumber, canvass.mr?.mrNumber || '', 'QUOTE_', 'SUPPLIERS', 'MRF_']}
+        moduleKeywords={['PROCUREMENT', 'CANVASS']}
+        documentRoles={['PROCUREMENT']}
+      />
     </div>
   );
 }

@@ -38,6 +38,7 @@ import ProjectPayrollCostTab from './ProjectPayrollCostTab';
 import ProjectMaterialsControlTab from './ProjectMaterialsControlTab';
 import ProjectSubcontractingTab from './ProjectSubcontractingTab';
 import ProjectJobOrdersTab from './ProjectJobOrdersTab';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 import ProjectAccomplishmentTab from './ProjectAccomplishmentTab';
 import ProjectBillingTab from './ProjectBillingTab';
 import ProjectReportsTab from './ProjectReportsTab';
@@ -695,7 +696,15 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'variation-orders' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectVariationOrdersTab({ projectId: project.id }))
+        <>
+          {await withUboqRlsContext(rlsCtx, () => ProjectVariationOrdersTab({ projectId: project.id }))}
+          <LinkedTransactionDocuments
+            projectId={project.id}
+            title="Linked Variation Order Source Documents"
+            matchTerms={['VO-', 'VARIATION']}
+            moduleKeywords={['VARIATION']}
+          />
+        </>
       )}
 
       {tab === 'profitability' && (
@@ -724,7 +733,15 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'subcontracting' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectSubcontractingTab({ projectId: project.id }))
+        <>
+          {await withUboqRlsContext(rlsCtx, () => ProjectSubcontractingTab({ projectId: project.id }))}
+          <LinkedTransactionDocuments
+            projectId={project.id}
+            title="Linked Subcontract Agreements & Measurement Certificates"
+            matchTerms={['SUBCONTRACT', 'MEASUREMENT_CERTIFICATE', 'CERTIFIED_PROGRESS', 'MEASURED_UNITRATE']}
+            moduleKeywords={['SUBCONTRACT']}
+          />
+        </>
       )}
 
       {tab === 'job-orders' && (
@@ -732,11 +749,29 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'accomplishment' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectAccomplishmentTab({ projectId: project.id }))
+        <>
+          {await withUboqRlsContext(rlsCtx, () => ProjectAccomplishmentTab({ projectId: project.id }))}
+          <LinkedTransactionDocuments
+            projectId={project.id}
+            title="Linked Accomplishment Measurements, Inspections & Progress Photos"
+            matchTerms={['ACCOMPLISHMENT', 'INSPECTION', 'PROGRESS_PHOTO', 'PHYSICAL_PROGRESS']}
+            moduleKeywords={['ACCOMPLISH']}
+            documentRoles={['PROGRESS_EVIDENCE']}
+          />
+        </>
       )}
 
       {tab === 'billing' && (
-        await withUboqRlsContext(rlsCtx, () => ProjectBillingTab({ projectId: project.id }))
+        <>
+          {await withUboqRlsContext(rlsCtx, () => ProjectBillingTab({ projectId: project.id }))}
+          <LinkedTransactionDocuments
+            projectId={project.id}
+            title="Linked Progress Billing, Advance & Retention Closeout Documents"
+            matchTerms={['PROGRESS_AND_FINAL_CLAIMS', 'ADVANCE_AGREEMENT', 'RETENTION_RELEASE', 'CLOSEOUT', 'TURNOVER']}
+            moduleKeywords={['BILLING', 'COLLECTION', 'CLOSEOUT']}
+            documentRoles={['FINANCIAL_EVIDENCE']}
+          />
+        </>
       )}
 
       {tab === 'reports' && (
@@ -749,6 +784,16 @@ export default async function ProjectDetailsPage({
 
       {tab === 'ai-assistant' && (
         <ProjectAIAssistantTab projectId={project.id} />
+      )}
+
+      {(!tab || tab === 'overview' || tab === 'summary') && (
+        <LinkedTransactionDocuments
+          projectId={project.id}
+          title="Linked Contract, NOA/NTP, BOQ & Closeout Source Documents"
+          matchTerms={['NOA', 'NTP', 'CONTRACT', 'SPECIFICATION', 'CLOSEOUT', 'TURNOVER', 'BOQ', 'ADE', 'DUPA']}
+          moduleKeywords={['PROJECT', 'UBOQ', 'CLOSEOUT']}
+          documentRoles={['CONTRACT', 'CONTRACT_BOQ', 'AGENCY_ESTIMATE', 'DUPA', 'TECHNICAL_SPEC']}
+        />
       )}
 
     </div>

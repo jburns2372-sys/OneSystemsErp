@@ -138,9 +138,11 @@ export async function buildAuthenticatedBackendRequest(
   }
   const deliveryId = /^\/api\/delivery\/([\w-]+)\/(?:approve|upload-proof|reverse|proof)$/.exec(rawTarget)?.[1];
   const issuanceId = /^\/api\/issuance\/([\w-]+)\/(?:process|approve|reject)$/.exec(rawTarget)?.[1];
+  const isPaymentRequestRoute = rawTarget === '/api/finance/payment-requests' || /^\/api\/finance\/payment-requests\/[\w-]+(?:\/(?:submit|approve|reject|release))?$/.test(rawTarget);
   const payload =
     (rawTarget === '/api/delivery/encode' ||
       rawTarget === '/api/finance/payment/issue' ||
+      isPaymentRequestRoute ||
       rawTarget === '/api/returnActions/processMaterialReturn') &&
     typeof init.body === 'string'
       ? JSON.parse(init.body)

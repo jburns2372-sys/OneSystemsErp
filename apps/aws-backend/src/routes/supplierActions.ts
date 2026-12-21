@@ -2,15 +2,16 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { backendPrisma as prisma } from '../lib/prismaRls';
+import { requirePermission } from '../lib/permissions';
 
 const router = Router();
 
 router.post('/createSupplier', async (req, res) => {
   try {
-    // Original authentication check using sessionId from cookies is removed here.
-    // In an Express app, authentication typically happens via middleware
-    // that verifies a token from headers (e.g., Authorization header)
-    // before the request reaches the route handler.
+    const userId = (req.user?.id || req.headers['x-user-session']) as string | undefined;
+    const simulatedRole = req.headers['x-simulated-role'] as string | undefined;
+    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    await requirePermission(userId, 'PROCUREMENT', 'canCreate', simulatedRole);
 
     const { name, tin, contactPerson, contactNumber, email, address, paymentTerms, isVatable } = req.body;
 
@@ -34,16 +35,18 @@ router.post('/createSupplier', async (req, res) => {
     return res.json({ success: true, supplier: newSupplier });
   } catch (error: any) {
     console.error('Error creating supplier:', error);
-    return res.status(500).json({ success: false, error: error.message || 'Failed to create supplier' });
+    const msg = String(error?.message || 'Failed to create supplier');
+    const status = /Access Denied|UNAUTHORIZED|FORBIDDEN|UBOQ_PBAC/i.test(msg) ? 403 : 500;
+    return res.status(status).json({ success: false, error: msg });
   }
 });
 
 router.post('/updateSupplier', async (req, res) => {
   try {
-    // Original authentication check using sessionId from cookies is removed here.
-    // In an Express app, authentication typically happens via middleware
-    // that verifies a token from headers (e.g., Authorization header)
-    // before the request reaches the route handler.
+    const userId = (req.user?.id || req.headers['x-user-session']) as string | undefined;
+    const simulatedRole = req.headers['x-simulated-role'] as string | undefined;
+    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    await requirePermission(userId, 'PROCUREMENT', 'canCreate', simulatedRole);
 
     const { id, name, tin, contactPerson, contactNumber, email, address, paymentTerms, isVatable } = req.body;
 

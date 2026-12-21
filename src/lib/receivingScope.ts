@@ -22,7 +22,7 @@ export async function receivingScope(kind:'delivery'|'payable',id?:string,create
     await assertProjectGraphOwnership(prisma,{userId,userRole:role,projectId});
     return task();
   });
-  return {run,projectId,permissions,role};
+  return {run,projectId,permissions,role,userId};
 }
 
 export async function readDelivery(id:string) {

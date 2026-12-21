@@ -5,6 +5,7 @@ import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/proj
 import { getUserPermissions } from '@/lib/permissions';
 import PrintOrder from './PrintOrder';
 import { approvePurchaseOrder } from '@/app/actions/poActions';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export default async function PurchaseOrderDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,7 +25,7 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
         where:{id,mr:{projectId},OR:[{canvassFormId:null},{canvassForm:{projectId}}]},
         include:{
           supplier:{select:{name:true,contactPerson:true,email:true}},
-          mr:{select:{mrNumber:true,project:{select:{name:true}}}},
+          mr:{select:{mrNumber:true,projectId:true,project:{select:{name:true}}}},
           canvassForm:{select:{canvassNumber:true}},
           items:{include:{consolidatedBoqItem:{select:{description:true,unit:true}}}}
         }
@@ -37,13 +38,13 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
     <Link href="/procurement/purchase-orders">Open purchase orders</Link></section>;
 
   return (
-    <div style={{ padding: '20px', maxWidth: '1000px', margin: '0 auto' }}>
+    <div style={{ padding: 'clamp(10px, 3vw, 20px)', maxWidth: '1000px', width: '100%', boxSizing: 'border-box', margin: '0 auto', overflowX: 'hidden' }}>
       <Link href="/procurement/purchase-orders" style={{ color: 'var(--text-secondary)', textDecoration: 'none', marginBottom: '20px', display: 'inline-block' }}>
         ← Back to Purchase Orders
       </Link>
       
-      <div className="glass-card" style={{ padding: '40px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid var(--glass-border)', paddingBottom: '20px', marginBottom: '20px' }}>
+      <div className="glass-card" style={{ padding: 'clamp(16px, 4vw, 40px)', overflowX: 'hidden' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', borderBottom: '2px solid var(--glass-border)', paddingBottom: '20px', marginBottom: '20px' }}>
           <div>
             <h1 style={{ color: 'var(--accent-color)', margin: '0 0 10px 0' }}>PURCHASE ORDER</h1>
             <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}><strong>PO No:</strong> <span style={{ color: '#fff' }}>{po.poNumber}</span></p>
@@ -66,7 +67,7 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '30px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px', marginBottom: '30px' }}>
           <div style={{ background: 'rgba(255,255,255,0.02)', padding: '15px', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
             <h4 style={{ margin: '0 0 10px 0', color: 'var(--accent-color)' }}>Reference Documents</h4>
             <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}><strong>Material Request:</strong> {po.mr.mrNumber}</p>
@@ -81,6 +82,7 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
         </div>
 
         <h3 style={{ borderBottom: '1px solid var(--glass-border)', paddingBottom: '10px', color: 'var(--text-primary)' }}>Order Items</h3>
+        <div style={{ width: '100%', overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
           <thead>
             <tr style={{ borderBottom: '1px solid var(--glass-border)', textAlign: 'left', color: 'var(--text-secondary)' }}>
@@ -107,8 +109,9 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
             </tr>
           </tfoot>
         </table>
+        </div>
 
-        <div style={{ marginTop: '40px', display: 'flex', justifyContent: 'flex-end', gap: '15px' }}>
+        <div style={{ marginTop: '40px', display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '15px' }}>
           <PrintOrder />
           
           {/* Action buttons */}
@@ -125,6 +128,14 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
           )}
         </div>
       </div>
+
+      <LinkedTransactionDocuments
+        projectId={po.mr.projectId}
+        title="Linked Purchase Order & Quotation Documents"
+        matchTerms={[po.poNumber, po.mr.mrNumber, 'PO_REQUEST', 'QUOTE_']}
+        moduleKeywords={['PROCUREMENT']}
+        documentRoles={['PROCUREMENT']}
+      />
     </div>
   );
 }

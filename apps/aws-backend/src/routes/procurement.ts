@@ -201,8 +201,9 @@ router.post('/po/from-mrf', async (req, res) => {
     res.json({ success: true, createdPOIds });
   } catch (error: any) {
     console.error('Error creating PO from MRF:', error);
-    const status = error.message?.includes('UBOQ_PBAC') ? 403 : 500;
-    res.status(status).json({ error: error.message || 'Failed to create PO' });
+    const msg = String(error?.message || 'Failed to create PO');
+    const status = /UBOQ_PBAC|Access Denied|UNAUTHORIZED|FORBIDDEN/i.test(msg) ? 403 : 500;
+    res.status(status).json({ error: msg });
   }
 });
 
