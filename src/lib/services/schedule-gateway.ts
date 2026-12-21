@@ -861,6 +861,13 @@ export async function executeBaselineActivationMutation({
 
     if (updateResult.count !== 1) throw new Error('Concurrency error');
 
+    // 10b. Promote Project lifecycle status PLANNING -> ACTIVE upon official baseline activation
+    // (mirrors scheduling/delete/route.ts reverting to PLANNING when schedules are removed).
+    await tx.project.updateMany({
+      where: { id: projectId, status: 'PLANNING' },
+      data: { status: 'ACTIVE' },
+    });
+
     // 11. Audit Log
     await tx.auditLog.create({
       data: {

@@ -206,19 +206,21 @@ export async function runReleaseGateRehearsal(liveEvidence) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
-  const getArg = (flag, fb) => {
-    const i = args.indexOf(flag);
-    return i >= 0 && args[i + 1] ? args[i + 1] : fb;
-  };
-  const liveEvidence = await collectLiveReleaseEvidence({
-    dbContainer: getArg('--db-container', 'oserp-training-v11-pg18'),
-    dbName: getArg('--db-name', 'oserp_training_v11_reference'),
-  });
-  const gateResult = evaluateReleaseGate(liveEvidence);
-  const rehearsal = args.includes('--rehearse') ? await runReleaseGateRehearsal(liveEvidence) : null;
-  console.log(JSON.stringify({ gateResult, rehearsal }, null, 2));
-  if (gateResult.decision !== 'ALLOW_G10_TECHNICAL_PROMOTION' || (rehearsal && rehearsal.verdict !== 'PASS')) {
-    process.exit(1);
-  }
+  (async () => {
+    const args = process.argv.slice(2);
+    const getArg = (flag, fb) => {
+      const i = args.indexOf(flag);
+      return i >= 0 && args[i + 1] ? args[i + 1] : fb;
+    };
+    const liveEvidence = await collectLiveReleaseEvidence({
+      dbContainer: getArg('--db-container', 'oserp-training-v11-pg18'),
+      dbName: getArg('--db-name', 'oserp_training_v11_reference'),
+    });
+    const gateResult = evaluateReleaseGate(liveEvidence);
+    const rehearsal = args.includes('--rehearse') ? await runReleaseGateRehearsal(liveEvidence) : null;
+    console.log(JSON.stringify({ gateResult, rehearsal }, null, 2));
+    if (gateResult.decision !== 'ALLOW_G10_TECHNICAL_PROMOTION' || (rehearsal && rehearsal.verdict !== 'PASS')) {
+      process.exit(1);
+    }
+  })();
 }

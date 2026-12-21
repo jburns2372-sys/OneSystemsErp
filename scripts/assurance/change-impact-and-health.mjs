@@ -162,86 +162,88 @@ export async function runContinuousHealthCheck({
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
-  function getArg(flag, fallback = null) {
-    const i = args.indexOf(flag);
-    return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
-  }
-
-  const baseRef = getArg('--base', '4923d124cc9f7867617d0843e2a8ba0c21c18d02');
-  const headRef = getArg('--head', 'HEAD');
-  const runHealth = args.includes('--health');
-  const dbContainer = getArg('--db-container', 'oserp-training-v11-pg18');
-  const dbName = getArg('--db-name', 'oserp_training_v11_reference');
-  const baseUrl = getArg('--base-url', null);
-  const backendUrl = getArg('--backend-url', null);
-
-  const register = JSON.parse(fs.readFileSync(REGISTER_PATH, 'utf8'));
-  const baselineLedger = JSON.parse(fs.readFileSync(LEDGER_PATH, 'utf8'));
-  const frozenSet = new Set((baselineLedger.acceptedSources || []).map((f) => f.path.replace(/\\/g, '/')));
-
-  const changedRaw = execFileSync('git', ['diff', '--name-only', `${baseRef}..${headRef}`], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-  const workingDirtyRaw = execFileSync('git', ['status', '--porcelain'], { cwd: REPO_ROOT, encoding: 'utf8' });
-  const dirtyFiles = workingDirtyRaw
-    ? workingDirtyRaw.split(/\r?\n/).filter((l) => l.length > 3).map((l) => l.slice(3).trim().replace(/\\/g, '/')).filter(Boolean)
-    : [];
-  const changedFiles = Array.from(
-    new Set([
-      ...(changedRaw ? changedRaw.split(/\r?\n/).map((s) => s.trim().replace(/\\/g, '/')).filter(Boolean) : []),
-      ...dirtyFiles,
-    ])
-  ).sort();
-
-  const affectedFunctions = [];
-  const affectedFrozenFiles = [];
-  const selectedRegressionTests = new Set();
-
-  for (const file of changedFiles) {
-    if (frozenSet.has(file)) affectedFrozenFiles.push(file);
-  }
-  for (const fn of register.functions) {
-    const matchedFiles = changedFiles.filter((cf) =>
-      (fn.watchedPaths || []).some((wp) => {
-        const cleanWp = wp.replace(/\\/g, '/');
-        return cleanWp.endsWith('/') ? cf.startsWith(cleanWp) : cf === cleanWp;
-      })
-    );
-    if (matchedFiles.length > 0) {
-      affectedFunctions.push({
-        functionId: fn.functionId,
-        module: fn.module,
-        submodule: fn.submodule,
-        frozenStatus: fn.frozenStatus,
-        matchedFiles,
-        downstreamDependencies: fn.downstreamDependencies,
-      });
-      for (const t of fn.automatedTestRef || []) selectedRegressionTests.add(t);
+  (async () => {
+    const args = process.argv.slice(2);
+    function getArg(flag, fallback = null) {
+      const i = args.indexOf(flag);
+      return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
     }
-  }
 
-  const frozenBaselineIntegrity = verifyFrozenBaseline(REPO_ROOT, LEDGER_PATH);
-  const healthMonitor = runHealth
-    ? await runContinuousHealthCheck({ dbContainer, dbName, baseUrl, backendUrl })
-    : null;
+    const baseRef = getArg('--base', '4923d124cc9f7867617d0843e2a8ba0c21c18d02');
+    const headRef = getArg('--head', 'HEAD');
+    const runHealth = args.includes('--health');
+    const dbContainer = getArg('--db-container', 'oserp-training-v11-pg18');
+    const dbName = getArg('--db-name', 'oserp_training_v11_reference');
+    const baseUrl = getArg('--base-url', null);
+    const backendUrl = getArg('--backend-url', null);
 
-  const report = {
-    generatedAt: new Date().toISOString(),
-    changeImpactAnalysis: {
-      baseRef,
-      headRef,
-      changedFileCount: changedFiles.length,
-      changedFiles,
-      affectedFrozenFilesCount: affectedFrozenFiles.length,
-      affectedFrozenFiles,
-      affectedFunctionsCount: affectedFunctions.length,
-      affectedFunctions,
-      minimumSelectedRegressionTests: Array.from(selectedRegressionTests).sort(),
-    },
-    frozenBaselineIntegrity,
-    healthMonitor,
-  };
+    const register = JSON.parse(fs.readFileSync(REGISTER_PATH, 'utf8'));
+    const baselineLedger = JSON.parse(fs.readFileSync(LEDGER_PATH, 'utf8'));
+    const frozenSet = new Set((baselineLedger.acceptedSources || []).map((f) => f.path.replace(/\\/g, '/')));
 
-  console.log(JSON.stringify(report, null, 2));
-  if (frozenBaselineIntegrity.fail > 0 || affectedFrozenFiles.length > 0) process.exit(2);
-  if (healthMonitor && healthMonitor.failed > 0) process.exit(1);
+    const changedRaw = execFileSync('git', ['diff', '--name-only', `${baseRef}..${headRef}`], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    const workingDirtyRaw = execFileSync('git', ['status', '--porcelain'], { cwd: REPO_ROOT, encoding: 'utf8' });
+    const dirtyFiles = workingDirtyRaw
+      ? workingDirtyRaw.split(/\r?\n/).filter((l) => l.length > 3).map((l) => l.slice(3).trim().replace(/\\/g, '/')).filter(Boolean)
+      : [];
+    const changedFiles = Array.from(
+      new Set([
+        ...(changedRaw ? changedRaw.split(/\r?\n/).map((s) => s.trim().replace(/\\/g, '/')).filter(Boolean) : []),
+        ...dirtyFiles,
+      ])
+    ).sort();
+
+    const affectedFunctions = [];
+    const affectedFrozenFiles = [];
+    const selectedRegressionTests = new Set();
+
+    for (const file of changedFiles) {
+      if (frozenSet.has(file)) affectedFrozenFiles.push(file);
+    }
+    for (const fn of register.functions) {
+      const matchedFiles = changedFiles.filter((cf) =>
+        (fn.watchedPaths || []).some((wp) => {
+          const cleanWp = wp.replace(/\\/g, '/');
+          return cleanWp.endsWith('/') ? cf.startsWith(cleanWp) : cf === cleanWp;
+        })
+      );
+      if (matchedFiles.length > 0) {
+        affectedFunctions.push({
+          functionId: fn.functionId,
+          module: fn.module,
+          submodule: fn.submodule,
+          frozenStatus: fn.frozenStatus,
+          matchedFiles,
+          downstreamDependencies: fn.downstreamDependencies,
+        });
+        for (const t of fn.automatedTestRef || []) selectedRegressionTests.add(t);
+      }
+    }
+
+    const frozenBaselineIntegrity = verifyFrozenBaseline(REPO_ROOT, LEDGER_PATH);
+    const healthMonitor = runHealth
+      ? await runContinuousHealthCheck({ dbContainer, dbName, baseUrl, backendUrl })
+      : null;
+
+    const report = {
+      generatedAt: new Date().toISOString(),
+      changeImpactAnalysis: {
+        baseRef,
+        headRef,
+        changedFileCount: changedFiles.length,
+        changedFiles,
+        affectedFrozenFilesCount: affectedFrozenFiles.length,
+        affectedFrozenFiles,
+        affectedFunctionsCount: affectedFunctions.length,
+        affectedFunctions,
+        minimumSelectedRegressionTests: Array.from(selectedRegressionTests).sort(),
+      },
+      frozenBaselineIntegrity,
+      healthMonitor,
+    };
+
+    console.log(JSON.stringify(report, null, 2));
+    if (frozenBaselineIntegrity.fail > 0 || affectedFrozenFiles.length > 0) process.exit(2);
+    if (healthMonitor && healthMonitor.failed > 0) process.exit(1);
+  })();
 }

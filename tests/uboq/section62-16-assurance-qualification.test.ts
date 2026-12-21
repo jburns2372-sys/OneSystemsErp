@@ -104,3 +104,8 @@ test('Section 62.16: Master Functional Assurance Register exposes all 8 Section 
     assert.ok(m && typeof m.numerator === 'number' && typeof m.denominator === 'number' && m.evidence, `Invalid metric ${key}`);
   }
 });
+
+test('Section 62 reconciliation: official BL-001 baseline activation promotes Project status PLANNING -> ACTIVE', () => {
+  const gatewaySrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'lib', 'services', 'schedule-gateway.ts'), 'utf8');
+  assert.match(gatewaySrc, /tx\.project\.updateMany\(\{\s*where:\s*\{\s*id:\s*projectId,\s*status:\s*'PLANNING'\s*\},\s*data:\s*\{\s*status:\s*'ACTIVE'\s*\}/);
+});
