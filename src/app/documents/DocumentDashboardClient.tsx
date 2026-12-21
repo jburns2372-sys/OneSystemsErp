@@ -228,7 +228,7 @@ export default function DocumentDashboardClient({
                     )}
                   </td>
                   <td style={{ padding: '12px 14px', color: 'var(--text-secondary)' }}>
-                    <div>{new Date(doc.createdAt).toLocaleDateString()}</div>
+                    <div suppressHydrationWarning>{new Date(doc.createdAt).toLocaleDateString('en-US', { timeZone: 'Asia/Manila' })}</div>
                     <div style={{ fontSize: '0.76rem' }}>{doc.uploaderName}</div>
                   </td>
                   <td style={{ padding: '12px 14px', textAlign: 'center' }}>

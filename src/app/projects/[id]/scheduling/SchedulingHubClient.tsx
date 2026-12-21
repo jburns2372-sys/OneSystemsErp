@@ -746,7 +746,7 @@ export default function SchedulingHubClient({
                 <span>
                   <Clock size={13} style={{ verticalAlign: '-2px', marginRight: '5px' }} />
                   Reporting Cutoff: <strong style={{ color: '#e2e8f0' }}>{liveProjection.reportingDate}</strong> · Last
-                  Sync: <strong style={{ color: '#e2e8f0' }}>{liveProjection.lastSyncedAt ? new Date(liveProjection.lastSyncedAt).toLocaleString() : 'Unverified'}</strong>
+                  Sync: <strong style={{ color: '#e2e8f0' }} suppressHydrationWarning>{liveProjection.lastSyncedAt ? new Date(liveProjection.lastSyncedAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) : 'Unverified'}</strong>
                 </span>
                 <span>
                   Unapproved Accomplishments Excluded:{' '}
