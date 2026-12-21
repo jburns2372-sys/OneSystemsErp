@@ -584,6 +584,7 @@ export async function createMaterialRequest(formData: FormData) {
 // Generate an MRF from selected Consolidated BOQ items (supports both Legacy & UBOQ Resource-Governed PRRs)
 export async function generateMRFFromConsolidated(data: {
   projectId: string;
+  expectedActiveProjectId?: string;
   requesterId: string;
   purpose: string;
   priority: string;
@@ -602,7 +603,13 @@ export async function generateMRFFromConsolidated(data: {
   const actor = await verifySession();
   if (!actor) throw new Error('UBOQ_UNAUTHORIZED: Active authenticated session required');
 
-  const { projectId, purpose, priority, locationOfUse, dateNeeded, remarks, items } = data;
+  const { projectId, expectedActiveProjectId, purpose, priority, locationOfUse, dateNeeded, remarks, items } = data;
+  const { assertProjectMutationContext } = await import('@/lib/project-scope');
+  await assertProjectMutationContext({
+    submittedProjectId: projectId,
+    expectedActiveProjectId: expectedActiveProjectId || projectId,
+    allowSwitchFromConsolidated: true,
+  });
 
   if (!items || items.length === 0) {
     throw new Error('No items selected for the material request.');
@@ -1084,37 +1091,10 @@ async function changeBaselineLock(projectId: string, kind: 'materials'|'benchmar
   }
 }
 
-export async function deleteProject(projectId: string) {
-  const actor = await verifySession();
-  if (!actor) throw new Error('UBOQ_UNAUTHORIZED: Active authenticated session required');
-  if (!isGlobalTenantAdminRole(actor.role)) {
-    throw new Error('UBOQ_FORBIDDEN: Only global system administrators may delete projects');
-  }
-
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    include: {
-      _count: {
-        select: {
-          uboqCanonicalResourceAccounts: true,
-          uboqResourceLedgerEntries: true,
-        },
-      },
-    },
-  });
-
-  if (!project) throw new Error('Project not found');
-  if (
-    project.uboqGovernanceEnabled ||
-    project._count.uboqCanonicalResourceAccounts > 0 ||
-    project._count.uboqResourceLedgerEntries > 0
-  ) {
-    throw new Error('UBOQ_PROJECT_DELETE_BLOCKED: UBOQ-governed projects with canonical resource accounts or ledger history cannot be deleted');
-  }
-
-  const { deleteProject: deleteEmptyProject } = await import('./project');
-  const result = await deleteEmptyProject(projectId);
-  if (!result?.success) throw new Error('Only empty projects can be deleted by an administrator.');
+export async function deleteProject(_projectId: string) {
+  throw new Error(
+    'GOVERNED_PROJECT_DELETE_REQUIRED: Direct project deletion has been retired. Submit a Project Director request under Settings -> Project Reset, Deletion & Recovery Management for independent Super Administrator approval.'
+  );
 }
 
 export async function getLotBreakdowns(boqItemId: string) {

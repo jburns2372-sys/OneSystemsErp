@@ -139,6 +139,54 @@ export default function RoleDashboardClient({ stats, scopedSummary, coverage, is
       <header className={styles.header}>
         <h1>{selectedRoleObj.label} Dashboard</h1>
         <p>Welcome back! Here is your personalized daily summary based on your operational archetype ({archetype}).</p>
+        {!statsUnavailable && stats?.scopeLabel && (
+          <div
+            data-testid="dashboard-active-scope-banner"
+            style={{
+              marginTop: '10px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              background: 'rgba(56, 189, 248, 0.1)',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              color: '#e0f2fe',
+              fontSize: '0.84rem',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '10px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>
+              <strong>Active Scope:</strong> {stats.scopeLabel}
+            </span>
+            {stats.scopeMode && (
+              <span style={{ fontSize: '0.74rem', padding: '2px 8px', borderRadius: '999px', background: 'rgba(15,23,42,0.7)', color: '#38bdf8', fontWeight: 700 }}>
+                {stats.scopeMode === 'PROJECT' ? 'INDIVIDUAL PROJECT' : stats.scopeMode === 'ALL_COMPANY' ? 'CONSOLIDATED COMPANY' : 'CONSOLIDATED ASSIGNED'}
+              </span>
+            )}
+          </div>
+        )}
+        {!statsUnavailable && ((stats?.restrictedMetrics?.length > 0) || (stats?.incompleteMetrics?.length > 0)) && (
+          <div
+            data-testid="dashboard-metric-disclosure"
+            style={{
+              marginTop: '8px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              background: 'rgba(245, 158, 11, 0.1)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              color: '#fde68a',
+              fontSize: '0.78rem',
+            }}
+          >
+            {stats.restrictedMetrics?.length > 0 && (
+              <div><strong>Permission-restricted metrics excluded:</strong> {stats.restrictedMetrics.join(', ')}</div>
+            )}
+            {stats.incompleteMetrics?.length > 0 && (
+              <div><strong>Incomplete baseline disclosures:</strong> {stats.incompleteMetrics.join(' · ')}</div>
+            )}
+          </div>
+        )}
       </header>
 
       {/* Access Boundaries Panel */}

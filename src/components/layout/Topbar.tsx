@@ -2,46 +2,55 @@ import { verifySession } from '@/lib/dal/auth';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import { logout } from '@/app/actions/auth';
-import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import { resolveEffectiveHeaderAccessContext } from '@/lib/uboq/ux-helpers';
 import ActiveProjectSelector from './ActiveProjectSelector';
 import ExitRolePreviewButton from './ExitRolePreviewButton';
-
 import PageTitle from './PageTitle';
 
 export default async function Topbar() {
   const cookieStore = await cookies();
   const __session = await verifySession();
   const sessionId = __session?.id || '';
-  const sessionVersion = __session?.sessionVersion ?? 0;
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || null;
 
   let user: { id: string; name: string | null; role: string } | null = null;
   let assignments: Array<{
     projectId: string;
-    project: { name: string; contractAmount: number; originalContractDuration: number | null };
+    project: {
+      name: string;
+      status: string;
+      contractNumber?: string | null;
+      location?: string | null;
+      contractAmount: number;
+      originalContractDuration: number | null;
+    };
     projectRole: string;
     accessLevel: string;
   }> = [];
   let accessContext = resolveEffectiveHeaderAccessContext(null, null);
+  let activeScopeValue = 'ALL_ASSIGNED';
+  let activeProjectId: string | null = null;
+  let staleCookieDetected = false;
 
   if (sessionId) {
     const dbUser = await prisma.user.findUnique({ where: { id: sessionId } });
     user = dbUser;
     if (dbUser) {
       accessContext = resolveEffectiveHeaderAccessContext(dbUser.role, rawSimulatedRole);
-      const discovered = await listAuthorizedProjectsBasic(
-        prisma,
-        { userId: dbUser.id, sessionVersion },
-        { fallbackActiveProjectId: activeProjectId, orderByName: true, previewRecent: true }
-      );
-      assignments = discovered.projects.map((p) => ({
+      const scope = await resolveAuthoritativeProjectScope();
+      activeScopeValue = scope.scopeValue;
+      activeProjectId = scope.activeProjectId;
+      staleCookieDetected = scope.staleCookieDetected;
+      assignments = scope.authorizedProjects.map((p) => ({
         projectId: p.id,
         project: {
           name: p.name,
-          contractAmount: p.contractAmount,
-          originalContractDuration: p.originalContractDuration,
+          status: p.status,
+          contractNumber: p.contractNumber ?? null,
+          location: p.location ?? null,
+          contractAmount: p.contractAmount ?? 0,
+          originalContractDuration: p.originalContractDuration ?? null,
         },
         projectRole: accessContext.realRoleCode,
         accessLevel: accessContext.isGlobalProjectReader ? 'FULL' : 'ASSIGNED',
@@ -73,6 +82,8 @@ export default async function Topbar() {
             <ActiveProjectSelector
               assignments={assignments}
               activeProjectId={activeProjectId}
+              activeScopeValue={activeScopeValue}
+              staleCookieDetected={staleCookieDetected}
               isGlobalProjectReader={accessContext.isGlobalProjectReader}
             />
 

@@ -46,13 +46,12 @@ async function getValidationDashboardData() {
   return scores;
 }
 
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
+
 export default async function AIValidationDashboardPage() {
-
-  const cookieStore = await cookies();
-  const currentProjectId = cookieStore.get('executive_projectId')?.value || 'ALL';
-
-  if (currentProjectId !== 'ALL') {
-    redirect(`/executive/validation/${currentProjectId}`);
+  const scope = await resolveAuthoritativeProjectScope();
+  if (!scope.isConsolidated && scope.activeProjectId) {
+    redirect(`/executive/validation/${scope.activeProjectId}`);
   }
 
   const preview = await previewProjects('validation');

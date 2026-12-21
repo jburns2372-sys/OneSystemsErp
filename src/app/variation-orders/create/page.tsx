@@ -10,6 +10,7 @@ import {
 } from '@/app/actions/variationOrderActions';
 import { getGlobalProjectsAndContext } from '@/app/actions/executiveContextActions';
 import { getSubcontractPackages } from '@/app/actions/subcontractingActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 import { ArrowLeft, Save, Search, Plus, Trash2, Box, PenTool } from 'lucide-react';
 import styles from '../variation.module.css';
 
@@ -21,7 +22,9 @@ export default function CreateVariationOrderPage() {
   
   const [loading, setLoading] = useState(false);
   const [packagesLoading, setPackagesLoading] = useState(false);
-  const [projects, setProjects] = useState<{id: string, name: string}[]>([]);
+  const [projects, setProjects] = useState<{id: string, name: string, status?: string, contractNumber?: string | null}[]>([]);
+  const [inheritedProject, setInheritedProject] = useState<{id: string, name: string, status?: string | null, contractNumber?: string | null} | null>(null);
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const [packages, setPackages] = useState<any[]>([]);
   
   const [formData, setFormData] = useState({
@@ -54,12 +57,33 @@ export default function CreateVariationOrderPage() {
   }]);
 
   useEffect(() => {
-    getGlobalProjectsAndContext().then(res => {
-      setProjects(res.projects);
-      if (!initialProjectId && res.currentProjectId !== 'ALL' && res.currentProjectId) {
-        setFormData(prev => ({ ...prev, projectId: res.currentProjectId }));
-      }
-    });
+    const qs = initialProjectId ? `?projectId=${encodeURIComponent(initialProjectId)}` : '';
+    fetch(`/api/project-scope${qs}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success) {
+          setProjects(res.authorizedProjects || []);
+          if (res.activeProject) {
+            setInheritedProject(res.activeProject);
+            setFormData((prev) => ({ ...prev, projectId: res.activeProject.id }));
+          }
+          return;
+        }
+        return getGlobalProjectsAndContext().then((fallback) => {
+          setProjects(fallback.projects);
+          if (!initialProjectId && fallback.currentProjectId !== 'ALL' && fallback.currentProjectId) {
+            setFormData((prev) => ({ ...prev, projectId: fallback.currentProjectId }));
+          }
+        });
+      })
+      .catch(() => {
+        getGlobalProjectsAndContext().then((fallback) => {
+          setProjects(fallback.projects);
+          if (!initialProjectId && fallback.currentProjectId !== 'ALL' && fallback.currentProjectId) {
+            setFormData((prev) => ({ ...prev, projectId: fallback.currentProjectId }));
+          }
+        });
+      });
   }, [initialProjectId]);
 
   useEffect(() => {
@@ -119,6 +143,10 @@ export default function CreateVariationOrderPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (scopeDrifted) {
+      toast.error('Active project scope changed in another tab. Refresh this page before submitting.');
+      return;
+    }
     if (!formData.projectId) {
       toast.error('Project ID is required. Please scroll up and select a project.');
       return;
@@ -263,19 +291,34 @@ export default function CreateVariationOrderPage() {
         marginBottom: '16px', backdropFilter: 'blur(10px)', boxShadow: '0 4px 20px rgba(0,0,0,0.1)'
       }}>
         
-        <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Project *</label>
-          <select 
-            style={{ padding: '10px 12px', fontSize: '0.9rem', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff', outline: 'none', transition: 'border-color 0.2s ease' }}
-            value={formData.projectId}
-            onChange={e => setFormData({...formData, projectId: e.target.value})}
-          >
-            <option value="">Select Project</option>
-            {projects.map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
-        </div>
+        {inheritedProject ? (
+          <div style={{ gridColumn: 'span 12' }}>
+            <InheritedProjectField
+              projectId={inheritedProject.id}
+              projectName={inheritedProject.name}
+              projectStatus={inheritedProject.status}
+              contractNumber={inheritedProject.contractNumber}
+              formKey="variation-order-create"
+              formLabel="Create Variation Order"
+              isDirty={Boolean(formData.detailedDescription.trim() || Object.keys(adjustments).length > 0)}
+              onScopeDrift={setScopeDrifted}
+            />
+          </div>
+        ) : (
+          <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Project * (Consolidated Scope)</label>
+            <select 
+              style={{ padding: '10px 12px', fontSize: '0.9rem', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff', outline: 'none', transition: 'border-color 0.2s ease' }}
+              value={formData.projectId}
+              onChange={e => setFormData({...formData, projectId: e.target.value})}
+            >
+              <option value="">Select Project</option>
+              {projects.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Source</label>

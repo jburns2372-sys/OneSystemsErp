@@ -3,10 +3,12 @@
 import { useState, useEffect } from 'react';
 import { getConsolidatedItemsForIssuance, createIssuanceSlip } from '../actions/issuanceActions';
 import { submitAIOverrideRequest } from '../actions/aiOverrideActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 
-export default function CreateIssuanceModal({ projects, users, onClose }: { projects: any[], users: any[], onClose: () => void }) {
+export default function CreateIssuanceModal({ projects, users, activeProject = null, onClose }: { projects: any[], users: any[], activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null, onClose: () => void }) {
   const [loading, setLoading] = useState(false);
-  const [projectId, setProjectId] = useState('');
+  const [projectId, setProjectId] = useState(activeProject?.id || '');
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const [foremanId, setForemanId] = useState('');
   const [activity, setActivity] = useState('');
   const [items, setItems] = useState<any[]>([{ consolidatedBoqItemId: '', requestedQty: 1 }]);
@@ -56,6 +58,10 @@ export default function CreateIssuanceModal({ projects, users, onClose }: { proj
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (scopeDrifted) {
+      setError('Active project scope changed in another tab. Close and reopen this form to avoid cross-project issuance.');
+      return;
+    }
     if (!projectId || !foremanId || !activity || items.length === 0) {
       setError('Please fill all required fields and add at least one item.');
       return;
@@ -226,32 +232,46 @@ export default function CreateIssuanceModal({ projects, users, onClose }: { proj
           )}
 
           {/* Section 1: General Info */}
+          {activeProject && (
+            <InheritedProjectField
+              projectId={activeProject.id}
+              projectName={activeProject.name}
+              projectStatus={activeProject.status}
+              contractNumber={activeProject.contractNumber}
+              formKey="issuance-create"
+              formLabel="Create Material Issuance Slip"
+              isDirty={Boolean(activity.trim()) || items.some((i) => Boolean(i.consolidatedBoqItemId))}
+              onScopeDrift={setScopeDrifted}
+            />
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '25px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <label style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Project Reference
-              </label>
-              <select 
-                value={projectId} 
-                onChange={(e) => setProjectId(e.target.value)} 
-                required
-                style={{
-                  padding: '12px 15px',
-                  borderRadius: '8px',
-                  background: 'rgba(0,0,0,0.2)',
-                  border: '1px solid var(--glass-border)',
-                  color: '#fff',
-                  fontSize: '1rem',
-                  outline: 'none',
-                  transition: 'border-color 0.2s'
-                }}
-              >
-                <option value="" disabled>Select the target project...</option>
-                {projects.map(p => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </div>
+            {!activeProject && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <label style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Project Reference (Consolidated Scope — Choose One)
+                </label>
+                <select 
+                  value={projectId} 
+                  onChange={(e) => setProjectId(e.target.value)} 
+                  required
+                  style={{
+                    padding: '12px 15px',
+                    borderRadius: '8px',
+                    background: 'rgba(0,0,0,0.2)',
+                    border: '1px solid var(--glass-border)',
+                    color: '#fff',
+                    fontSize: '1rem',
+                    outline: 'none',
+                    transition: 'border-color 0.2s'
+                  }}
+                >
+                  <option value="" disabled>Select the target project...</option>
+                  {projects.map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <label style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -518,7 +538,7 @@ export default function CreateIssuanceModal({ projects, users, onClose }: { proj
             </button>
             <button 
               type="submit" 
-              disabled={loading || !projectId}
+              disabled={loading || !projectId || scopeDrifted}
               style={{
                 padding: '12px 35px',
                 borderRadius: '8px',
@@ -527,8 +547,8 @@ export default function CreateIssuanceModal({ projects, users, onClose }: { proj
                 color: '#000',
                 fontSize: '1rem',
                 fontWeight: '700',
-                cursor: (loading || !projectId) ? 'not-allowed' : 'pointer',
-                opacity: (loading || !projectId) ? 0.7 : 1,
+                cursor: (loading || !projectId || scopeDrifted) ? 'not-allowed' : 'pointer',
+                opacity: (loading || !projectId || scopeDrifted) ? 0.7 : 1,
                 boxShadow: '0 4px 14px rgba(0, 240, 255, 0.4)',
                 transition: 'transform 0.1s'
               }}

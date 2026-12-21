@@ -6,15 +6,17 @@ import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
 
 import PayrollSubNav from '@/components/PayrollSubNav';
-import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 
 export default async function PayrollPage() {
-  const cookieStore = await cookies();
-  const __session = await verifySession();
+  const [__session, resolvedScope] = await Promise.all([
+    verifySession(),
+    resolveAuthoritativeProjectScope(),
+  ]);
   const sessionId = __session?.id || '';
   const currentUserId = sessionId || 'demo-user-id';
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const activeProjectId = resolvedScope.activeProjectId;
 
   const permissions = await getUserPermissions(currentUserId);
 
@@ -48,18 +50,21 @@ export default async function PayrollPage() {
     }
   }
 
-  const discoveredProjects = await listAuthorizedProjectsBasic(
-    prisma,
-    { userId: sessionId, sessionVersion: __session?.sessionVersion ?? 0 },
-    { fallbackActiveProjectId: activeProjectId, orderByName: true }
-  );
-  const projects = discoveredProjects.projects.map((p) => ({ id: p.id, name: p.name }));
+  const projects = resolvedScope.authorizedProjects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    status: p.status,
+    contractNumber: p.contractNumber,
+  }));
 
   return (
     <div className={styles.pageContainer}>
       <header className={styles.header}>
         <div className={styles.headerTitle} style={{ marginBottom: '15px' }}>
           <h1>Payroll Dashboard</h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '4px' }}>
+            Scope: <strong style={{ color: 'var(--accent-color)' }}>{resolvedScope.scopeLabel}</strong>
+          </p>
         </div>
         {workerAccessPendingDba && (
           <div role="alert" style={{ marginBottom: '16px', padding: '12px 16px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.45)', color: '#fde68a', fontSize: '0.88rem' }}>
@@ -67,7 +72,14 @@ export default async function PayrollPage() {
           </div>
         )}
         <PayrollSubNav />
-        <PayrollClient periods={periods} workers={workers} projects={projects} currentUserId={currentUserId} permissions={permissions} />
+        <PayrollClient
+          periods={periods}
+          workers={workers}
+          projects={projects}
+          currentUserId={currentUserId}
+          permissions={permissions}
+          activeProject={resolvedScope.activeProject}
+        />
       </header>
     </div>
   );

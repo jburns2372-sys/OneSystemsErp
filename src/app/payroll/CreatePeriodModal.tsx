@@ -4,11 +4,13 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPayrollPeriod } from '@/app/actions/payrollActions';
 import { submitAIOverrideRequest } from '@/app/actions/aiOverrideActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 
-export default function CreatePeriodModal({ onClose, currentUserId, projects }: { onClose: () => void, currentUserId: string, projects: any[] }) {
+export default function CreatePeriodModal({ onClose, currentUserId, projects, activeProject = null }: { onClose: () => void, currentUserId: string, projects: any[], activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const [validationLogId, setValidationLogId] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideSuccess, setOverrideSuccess] = useState(false);
@@ -21,7 +23,7 @@ export default function CreatePeriodModal({ onClose, currentUserId, projects }: 
     startDate: '',
     endDate: '',
     payrollDate: '',
-    projectId: '',
+    projectId: activeProject?.id || '',
     notes: ''
   });
 
@@ -73,6 +75,10 @@ export default function CreatePeriodModal({ onClose, currentUserId, projects }: 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (scopeDrifted) {
+      setError('Active project scope changed in another tab. Close and reopen this modal before opening a payroll period.');
+      return;
+    }
     if (!formData.startDate || !formData.endDate || !formData.payrollDate) {
       setError('Please fill in all dates');
       return;
@@ -258,9 +264,22 @@ export default function CreatePeriodModal({ onClose, currentUserId, projects }: 
               </div>
             </div>
 
-            {formData.calendarRule === 'PROJECT_BASED' && (
+            {activeProject && (
+              <InheritedProjectField
+                projectId={activeProject.id}
+                projectName={activeProject.name}
+                projectStatus={activeProject.status}
+                contractNumber={activeProject.contractNumber}
+                formKey="payroll-period-create"
+                formLabel="Create Payroll Period"
+                isDirty={Boolean(formData.notes.trim())}
+                onScopeDrift={setScopeDrifted}
+              />
+            )}
+
+            {formData.calendarRule === 'PROJECT_BASED' && !activeProject && (
               <div style={{ marginBottom: '20px' }}>
-                <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: '600' }}>Select Project</label>
+                <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: '600' }}>Select Project (Consolidated Scope)</label>
                 <select 
                   value={formData.projectId} 
                   onChange={(e) => setFormData({...formData, projectId: e.target.value})}
@@ -327,7 +346,7 @@ export default function CreatePeriodModal({ onClose, currentUserId, projects }: 
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '15px' }}>
               <button type="button" onClick={onClose} style={{ padding: '12px 25px', borderRadius: '8px', background: 'transparent', border: '1px solid var(--text-secondary)', color: 'var(--text-secondary)', fontWeight: '600', cursor: 'pointer' }}>Cancel</button>
-              <button type="submit" disabled={loading} style={{ background: 'var(--accent-color)', color: '#000', border: 'none', padding: '12px 25px', borderRadius: '8px', cursor: 'pointer', fontWeight: '700' }}>
+              <button type="submit" disabled={loading || scopeDrifted} style={{ background: 'var(--accent-color)', color: '#000', border: 'none', padding: '12px 25px', borderRadius: '8px', cursor: (loading || scopeDrifted) ? 'not-allowed' : 'pointer', fontWeight: '700', opacity: (loading || scopeDrifted) ? 0.65 : 1 }}>
                 {loading ? 'Opening Period...' : 'Confirm & Open Period'}
               </button>
             </div>

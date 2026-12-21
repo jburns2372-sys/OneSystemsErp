@@ -2,6 +2,7 @@
 
 import React, { useState, useTransition } from 'react';
 import { generateMRFFromConsolidated } from '@/app/actions/mutations';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 import { useRouter } from 'next/navigation';
 
 interface ConsolidatedItem {
@@ -32,14 +33,27 @@ interface ResourceAccountOption {
 
 interface Props {
   projectId: string;
+  projectName?: string;
+  projectStatus?: string | null;
+  contractNumber?: string | null;
   items: ConsolidatedItem[];
   users: { id: string; name: string | null }[];
   governed?: boolean;
   resourceAccounts?: ResourceAccountOption[];
 }
 
-export default function NewMRFForm({ projectId, items, users, governed = false, resourceAccounts = [] }: Props) {
+export default function NewMRFForm({
+  projectId,
+  projectName,
+  projectStatus,
+  contractNumber,
+  items,
+  users,
+  governed = false,
+  resourceAccounts = [],
+}: Props) {
   const [resourceChoice, setResourceChoice] = useState<Record<string, string>>({});
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
@@ -142,10 +156,16 @@ export default function NewMRFForm({ projectId, items, users, governed = false, 
       return;
     }
 
+    if (scopeDrifted) {
+      setError('Active project scope changed in another tab. Refresh this page before submitting to prevent a wrong-project MRF.');
+      return;
+    }
+
     startTransition(async () => {
       try {
         const mrId = await generateMRFFromConsolidated({
           projectId,
+          expectedActiveProjectId: projectId,
           requesterId,
           purpose,
           priority,
@@ -166,7 +186,17 @@ export default function NewMRFForm({ projectId, items, users, governed = false, 
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '30px' }}>
-      
+      <InheritedProjectField
+        projectId={projectId}
+        projectName={projectName || projectId}
+        projectStatus={projectStatus}
+        contractNumber={contractNumber}
+        formKey="mrf-create"
+        formLabel="Create Material Request"
+        isDirty={selectedItems.size > 0 || purpose.trim().length > 0}
+        onScopeDrift={setScopeDrifted}
+      />
+
       {/* SECTION 1: REQUEST DETAILS */}
       <div style={{
         backgroundColor: 'var(--bg-secondary)',
@@ -475,13 +505,13 @@ export default function NewMRFForm({ projectId, items, users, governed = false, 
 
         <button
           onClick={handleSubmit}
-          disabled={isPending || selectedItemsList.length === 0}
+          disabled={isPending || selectedItemsList.length === 0 || scopeDrifted}
           style={{
             marginTop: '20px', padding: '15px', borderRadius: '8px', border: 'none',
             background: 'linear-gradient(135deg, #00ffa3, #00cc82)',
-            color: '#000', cursor: (isPending || selectedItemsList.length === 0) ? 'not-allowed' : 'pointer',
+            color: '#000', cursor: (isPending || selectedItemsList.length === 0 || scopeDrifted) ? 'not-allowed' : 'pointer',
             fontSize: '1.1rem', fontWeight: 'bold',
-            opacity: (isPending || selectedItemsList.length === 0) ? 0.7 : 1,
+            opacity: (isPending || selectedItemsList.length === 0 || scopeDrifted) ? 0.7 : 1,
             boxShadow: '0 4px 15px rgba(0,255,163,0.3)',
             width: '100%'
           }}

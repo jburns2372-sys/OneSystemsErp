@@ -31,8 +31,8 @@ router.post('/resetTransactionData', async (req: any, res) => {
     }
   }
   try {
-    await prisma.securityEvent.create({
-      data: {
+    await prisma.securityEvent.createMany({
+      data: [{
         category: 'GOVERNANCE_POLICY_VIOLATION',
         threatType: 'LEGACY_SYSTEM_RESET_BLOCKED',
         severity: 'HIGH',
@@ -44,11 +44,11 @@ router.post('/resetTransactionData', async (req: any, res) => {
         module: 'SYSTEM_SETTINGS',
         endpoint: '/api/systemResetActions/resetTransactionData',
         method: 'POST',
-        actionAttempted: 'LEGACY_SYSTEM_WIDE_RESET',
+        actionAttempted: 'LEGACY_SYSTEM_RESET_BLOCKED',
         status: 'BLOCKED',
         blocked: true,
         message: 'Blocked direct backend invocation of permanently retired system-wide Master Reset route.',
-      },
+      }],
     });
   } catch {
     // Best-effort SOC telemetry; always fail closed

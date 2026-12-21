@@ -12,7 +12,8 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [projects, setProjects] = useState([]);
-  const [currentProjectId, setCurrentProjectId] = useState('ALL');
+  const [currentProjectId, setCurrentProjectId] = useState('ALL_ASSIGNED');
+  const [isGlobalAdmin, setIsGlobalAdmin] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -27,6 +28,7 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
       const data = await getGlobalProjectsAndContext();
       setProjects(data.projects as any);
       setCurrentProjectId(data.currentProjectId);
+      setIsGlobalAdmin(Boolean(data.isGlobalAdmin));
     }
     fetchData();
   }, [pathname]);
@@ -160,7 +162,7 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
                 ☰ Menu
               </button>
             )}
-            <GlobalProjectSelector projects={projects} currentProjectId={currentProjectId} />
+            <GlobalProjectSelector projects={projects} currentProjectId={currentProjectId} isGlobalAdmin={isGlobalAdmin} />
           </div>
 
           {/* Right side: User Profile & Actions */}

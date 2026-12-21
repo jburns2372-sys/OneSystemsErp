@@ -31,7 +31,15 @@ export async function processExecutiveQuery(query: string): Promise<string> {
   const __session = await verifySession();
   const userId = __session?.id || '';
   const simulatedRole = cookieStore.get('simulatedRole')?.value;
-  const executive_projectId = cookieStore.get('executive_projectId')?.value;
+  const rawScope = (
+    cookieStore.get('activeProjectId')?.value ||
+    cookieStore.get('executive_projectId')?.value ||
+    ''
+  ).trim();
+  const executive_projectId =
+    !rawScope || ['ALL', 'ALL_COMPANY', 'ALL_ASSIGNED'].includes(rawScope.toUpperCase())
+      ? 'ALL'
+      : rawScope;
 
   // Call the AWS backend endpoint
   const response = await fetchWithAuth('/api/aiQueryActions/processExecutiveQuery', {

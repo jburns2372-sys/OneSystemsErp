@@ -355,11 +355,26 @@ export async function getGovernanceWorkspaceContext() {
   };
 }
 
+import { isConsolidatedScopeValue } from '@/lib/project-scope-constants';
+
+function assertSingleConcreteProjectId(projectId: string | null | undefined, actionLabel: string): string {
+  const clean = String(projectId || '').trim();
+  if (!clean || isConsolidatedScopeValue(clean) || clean.includes(',')) {
+    throw new GovernanceError(
+      'CONSOLIDATED_SCOPE_NOT_ALLOWED_FOR_GOVERNANCE',
+      `${actionLabel} cannot execute on consolidated ALL or bulk project scope. Select one specific authorized project.`,
+      400
+    );
+  }
+  return clean;
+}
+
 export async function assessProjectGovernanceImpact(params: {
   projectId: string;
   operationType: ProjectGovernanceOperation;
   targetRecoverySnapshotId?: string | null;
 }) {
+  assertSingleConcreteProjectId(params.projectId, 'Impact assessment');
   if (!ALLOWED_OPERATIONS.includes(params.operationType)) {
     throw new GovernanceError('INVALID_OPERATION', 'Unsupported governance operation type.', 400);
   }
@@ -397,6 +412,7 @@ export async function createOrResubmitLifecycleRequest(params: {
   supportingDocumentIds?: string[];
   targetRecoverySnapshotId?: string | null;
 }) {
+  assertSingleConcreteProjectId(params.projectId, 'Project reset/deletion request');
   if (!ALLOWED_OPERATIONS.includes(params.operationType)) {
     throw new GovernanceError('INVALID_OPERATION', 'Unsupported project lifecycle operation.', 400);
   }
@@ -625,6 +641,7 @@ export async function reviewOrExecuteLifecycleRequest(
   },
   vaultTransportOverride?: RecoveryVaultTransport
 ) {
+  assertSingleConcreteProjectId(params.projectId, 'Governance review/execution');
   const actor = await resolveVerifiedGovernanceActor(`REVIEW_${params.decision}`, params.projectId);
   if (actor.role !== 'SUPER_ADMIN') {
     await emitGovernanceSocEvent({

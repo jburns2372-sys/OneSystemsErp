@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { createJobOrder, updateJobOrder, getConsolidatedBoqItemsByProjectId } from '@/app/actions/jobOrderActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 import { useRouter } from 'next/navigation';
 
 interface SelectedBoqItem {
@@ -10,11 +11,12 @@ interface SelectedBoqItem {
   joCost: number; // user-entered JO cost for this item (used in individual mode)
 }
 
-export default function JobOrderFormClient({ projects, subcontractors, initialData }: { projects: any[], subcontractors: any[], initialData?: any }) {
+export default function JobOrderFormClient({ projects, subcontractors, initialData, activeProject = null }: { projects: any[], subcontractors: any[], initialData?: any, activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null }) {
   const router = useRouter();
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   
   const defaultFormState = {
-    projectId: '',
+    projectId: activeProject?.id || '',
     subcontractorId: '',
     jobNumber: '',
     boqReferenceIds: [] as string[],
@@ -215,6 +217,14 @@ export default function JobOrderFormClient({ projects, subcontractors, initialDa
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (scopeDrifted) {
+      setError('Active project scope changed in another tab. Refresh this page before submitting.');
+      return;
+    }
+    if (!formData.projectId) {
+      setError('Please select a target project before creating this Job Order.');
+      return;
+    }
     setLoading(true);
     setError('');
     
@@ -286,16 +296,32 @@ export default function JobOrderFormClient({ projects, subcontractors, initialDa
         <input type="text" name="jobNumber" value={formData.jobNumber} readOnly style={{ padding: '10px', borderRadius: '4px', border: '1px solid #d1d5db', backgroundColor: '#f3f4f6 !important', color: '#6b7280 !important', cursor: 'not-allowed' }} />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <label style={{ fontWeight: '500' }}>Project</label>
-          <select name="projectId" value={formData.projectId} onChange={handleChange} required style={{ padding: '10px', borderRadius: '4px', border: '1px solid #d1d5db', backgroundColor: '#f9fafb' }}>
-            <option value="">Select Project</option>
-            {projects.map(p => (
-              <option key={p.id} value={p.id}>{p.contractNumber} - {p.name}</option>
-            ))}
-          </select>
-        </div>
+      {!initialData && activeProject && (
+        <InheritedProjectField
+          projectId={activeProject.id}
+          projectName={activeProject.name}
+          projectStatus={activeProject.status}
+          contractNumber={activeProject.contractNumber}
+          variant="light"
+          formKey="job-order-create"
+          formLabel="Create Job Order"
+          isDirty={Boolean(formData.description.trim() || formData.subcontractorId)}
+          onScopeDrift={setScopeDrifted}
+        />
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: !initialData && activeProject ? '1fr' : '1fr 1fr', gap: '20px' }}>
+        {(!activeProject || initialData) && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <label style={{ fontWeight: '500' }}>Project</label>
+            <select name="projectId" value={formData.projectId} onChange={handleChange} required style={{ padding: '10px', borderRadius: '4px', border: '1px solid #d1d5db', backgroundColor: '#f9fafb' }}>
+              <option value="">Select Project</option>
+              {projects.map(p => (
+                <option key={p.id} value={p.id}>{p.contractNumber ? `${p.contractNumber} - ` : ''}{p.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <label style={{ fontWeight: '500' }}>Subcontractor</label>

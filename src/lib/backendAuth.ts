@@ -163,7 +163,16 @@ export async function buildAuthenticatedBackendRequest(
     await withUboqRlsContext(ctx,()=>assertProjectGraphOwnership(prisma,{...ctx,userRole:actor.role,poId:payload.poId}));
     formProject=ctx.projectId;
   }
-  const activeProjectId = formProject || deleteTarget || boundProjectActionTarget || cookieStore.get('activeProjectId')?.value || undefined;
+  const rawCookiePid = (
+    cookieStore.get('activeProjectId')?.value ||
+    cookieStore.get('executive_projectId')?.value ||
+    ''
+  ).trim();
+  const normalizedCookiePid =
+    rawCookiePid && !['ALL', 'ALL_COMPANY', 'ALL_ASSIGNED'].includes(rawCookiePid.toUpperCase())
+      ? rawCookiePid
+      : undefined;
+  const activeProjectId = formProject || deleteTarget || boundProjectActionTarget || normalizedCookiePid;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || undefined;
   const allowedSimulatedRole =
     rawSimulatedRole && PRIVILEGED_SIMULATION_ROLES.has(actor.role)

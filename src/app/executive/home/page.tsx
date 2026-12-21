@@ -17,16 +17,18 @@ const ALLOWED_PUBLIC_EXECUTIVE_ERRORS = new Set([
   'Unauthorized: Executive access required',
 ]);
 
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
+
 export default async function ExecutiveHomePage() {
-  const cookieStore = await cookies();
-  const currentProjectId = cookieStore.get('executive_projectId')?.value || 'ALL';
+  const scope = await resolveAuthoritativeProjectScope();
+  const currentProjectId = scope.isConsolidated ? 'ALL' : (scope.activeProjectId || 'ALL');
 
   let data: any = null;
   let error: string | null = null;
   
   try {
     const coverage = await getPreviewCoverage(currentProjectId);
-    if (coverage && (coverage.partial || coverage.projects.length === 0 || coverage.projects.every(p=>!['ACTIVE','ONGOING','STARTED'].includes(p.status)))) {
+    if (coverage && coverage.partial) {
       return <div style={{color:'#111827'}}><h1 style={{color:'#111827',textShadow:'none'}}>Executive Home</h1>
         <ProjectCoverage {...coverage}/>
         <PrintOverview /> · <Link href="/collections">Project Collections</Link> · <Link href="/executive/reports">AI Reports Library</Link> · <Link href="/executive/validation">Review AI validations</Link>

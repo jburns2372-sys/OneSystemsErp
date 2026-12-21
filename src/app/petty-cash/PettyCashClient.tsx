@@ -4,7 +4,7 @@ import { useState } from 'react';
 import CreatePCAccountModal from './CreatePCAccountModal';
 import ApplicableRulesPanel from '@/components/ApplicableRulesPanel';
 
-export default function PettyCashClient({ projects, users }: { projects: any[], users: any[] }) {
+export default function PettyCashClient({ projects, users, activeProject = null }: { projects: any[], users: any[], activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   return (
@@ -29,6 +29,7 @@ export default function PettyCashClient({ projects, users }: { projects: any[], 
         <CreatePCAccountModal 
           projects={projects} 
           users={users} 
+          activeProject={activeProject}
           onClose={() => setIsModalOpen(false)} 
         />
       )}

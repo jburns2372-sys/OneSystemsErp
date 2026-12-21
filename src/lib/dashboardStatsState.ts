@@ -55,10 +55,18 @@ export interface DashboardStatsBaseline {
 export interface DashboardStatsOptionalNumeric {
   pendingMRs?: number;
   totalExpenses?: number;
-  accomplishmentPercentage?: number;
+  accomplishmentPercentage?: number | null;
   totalSubcontractors?: number | null;
   totalDocuments?: number;
   totalVariationOrders?: number;
+  totalApprovedVOs?: number;
+  revisedContractAmount?: number;
+  totalBilled?: number;
+  totalCollected?: number;
+  totalReceivables?: number;
+  totalLaborCost?: number;
+  delayedSchedules?: number;
+  scopedProjectCount?: number;
 }
 
 export interface DashboardStatsResult extends DashboardStatsBaseline, DashboardStatsOptionalNumeric {
@@ -66,6 +74,10 @@ export interface DashboardStatsResult extends DashboardStatsBaseline, DashboardS
   statsStatus: 'LIVE' | 'UNAVAILABLE';
   statsDiagnosticCode: DashboardStatsDiagnosticCode | null;
   unavailableMetrics?: string[];
+  restrictedMetrics?: string[];
+  incompleteMetrics?: string[];
+  scopeMode?: 'ALL_COMPANY' | 'ALL_ASSIGNED' | 'PROJECT';
+  scopeLabel?: string;
 }
 
 export const ZERO_DASHBOARD_STATS: Readonly<DashboardStatsBaseline> = Object.freeze({
@@ -97,6 +109,14 @@ const OPTIONAL_DASHBOARD_KEYS: ReadonlyArray<keyof DashboardStatsOptionalNumeric
   'totalSubcontractors',
   'totalDocuments',
   'totalVariationOrders',
+  'totalApprovedVOs',
+  'revisedContractAmount',
+  'totalBilled',
+  'totalCollected',
+  'totalReceivables',
+  'totalLaborCost',
+  'delayedSchedules',
+  'scopedProjectCount',
 ];
 
 export function classifyDashboardBackendFailure(
@@ -176,6 +196,7 @@ export function normalizeLiveDashboardStats(payload: unknown): DashboardStatsRes
   ]);
   const NULLABLE_UNAVAILABLE_OPTIONAL_KEYS = new Set<keyof DashboardStatsOptionalNumeric>([
     'totalSubcontractors',
+    'accomplishmentPercentage',
   ]);
 
   const normalizedBaseline = {} as Record<keyof DashboardStatsBaseline, number | null>;
@@ -195,7 +216,11 @@ export function normalizeLiveDashboardStats(payload: unknown): DashboardStatsRes
   for (const optKey of OPTIONAL_DASHBOARD_KEYS) {
     const val = record[optKey];
     if (val !== undefined) {
-      if (val === null && NULLABLE_UNAVAILABLE_OPTIONAL_KEYS.has(optKey) && unavailableSet.has(optKey)) {
+      if (
+        val === null &&
+        (optKey === 'accomplishmentPercentage' ||
+          (NULLABLE_UNAVAILABLE_OPTIONAL_KEYS.has(optKey) && unavailableSet.has(optKey)))
+      ) {
         normalizedOptional[optKey] = null;
         continue;
       }
@@ -206,6 +231,18 @@ export function normalizeLiveDashboardStats(payload: unknown): DashboardStatsRes
     }
   }
 
+  const rawRestricted = Array.isArray(record.restrictedMetrics)
+    ? record.restrictedMetrics.filter((k): k is string => typeof k === 'string' && k.length > 0)
+    : [];
+  const rawIncomplete = Array.isArray(record.incompleteMetrics)
+    ? record.incompleteMetrics.filter((k): k is string => typeof k === 'string' && k.length > 0)
+    : [];
+  const scopeMode =
+    record.scopeMode === 'ALL_COMPANY' || record.scopeMode === 'ALL_ASSIGNED' || record.scopeMode === 'PROJECT'
+      ? record.scopeMode
+      : undefined;
+  const scopeLabel = typeof record.scopeLabel === 'string' && record.scopeLabel.trim() ? record.scopeLabel.trim() : undefined;
+
   return {
     ...(normalizedBaseline as DashboardStatsBaseline),
     ...(normalizedOptional as DashboardStatsOptionalNumeric),
@@ -213,6 +250,10 @@ export function normalizeLiveDashboardStats(payload: unknown): DashboardStatsRes
     statsStatus: 'LIVE',
     statsDiagnosticCode: null,
     ...(rawUnavailable.length > 0 ? { unavailableMetrics: rawUnavailable } : {}),
+    ...(rawRestricted.length > 0 ? { restrictedMetrics: rawRestricted } : {}),
+    ...(rawIncomplete.length > 0 ? { incompleteMetrics: rawIncomplete } : {}),
+    ...(scopeMode ? { scopeMode } : {}),
+    ...(scopeLabel ? { scopeLabel } : {}),
   };
 }
 

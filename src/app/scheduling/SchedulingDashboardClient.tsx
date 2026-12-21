@@ -111,6 +111,10 @@ export default function SchedulingDashboardClient({
             <button
               type="button"
               onClick={() => {
+                if (activeProject) {
+                  router.push(`/projects/${activeProject.id}/scheduling`);
+                  return;
+                }
                 if (!selectedProjectId && projectsWithoutSchedule[0]) {
                   setSelectedProjectId(projectsWithoutSchedule[0].id);
                 }

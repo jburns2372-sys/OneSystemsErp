@@ -4,6 +4,7 @@ import { verifySession } from '@/lib/dal/auth';
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { assertProjectMutationContext } from '@/lib/project-scope';
 
 
 async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
@@ -76,6 +77,9 @@ export async function logDirectExpense(data: {
     isVat: boolean;
   }>;
 }) {
+  await assertProjectMutationContext({
+    submittedProjectId: data.projectId,
+  });
   const result = await fetchWithAuth('/api/finance/expense/log', {
     method: 'POST',
     body: JSON.stringify({ data })

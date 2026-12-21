@@ -1,50 +1,37 @@
 'use server';
-import { verifySession } from '@/lib/dal/auth';
+import { setActiveProjectCookie } from '@/app/actions/activeProject';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 
-import { cookies } from 'next/headers';
-import { revalidatePath } from 'next/cache';
-
-export async function setExecutiveProjectContext(projectId: string) {
-  const cookieStore = await cookies();
-  
-  if (projectId === 'ALL') {
-    cookieStore.delete('executive_projectId');
-  } else {
-    // Store cookie for 30 days
-    cookieStore.set('executive_projectId', projectId, { maxAge: 60 * 60 * 24 * 30 });
-  }
-
-  // Revalidate the entire executive layout so all pages refresh their queries
-  revalidatePath('/executive', 'layout');
+/**
+ * Reconciled Executive Project Context setter — delegates strictly to the single
+ * authoritative server-validated `setActiveProjectCookie` scope manager.
+ */
+export async function setExecutiveProjectContext(projectIdOrScope: string) {
+  return setActiveProjectCookie(projectIdOrScope);
 }
 
+/**
+ * Reconciled Executive Project directory & current scope loader — reads the single
+ * authoritative project scope (`activeProjectId` / `executive_projectId`).
+ */
 export async function getGlobalProjectsAndContext() {
-  const cookieStore = await cookies();
-  const currentProjectId = cookieStore.get('executive_projectId')?.value || 'ALL';
-  
-  const __session = await verifySession();
-  const userId = __session?.id || '';
-  const sessionVersion = __session?.sessionVersion ?? 0;
-  const { prisma } = await import('@/lib/prisma');
-  const { listAuthorizedProjectsBasic } = await import('@/lib/uboq/project-discovery');
-
-  const discovered = await listAuthorizedProjectsBasic(
-    prisma,
-    { userId, sessionVersion },
-    { previewRecent: true, fallbackActiveProjectId: currentProjectId !== 'ALL' ? currentProjectId : null }
-  );
-
-  const projects = discovered.projects.map((p) => ({
-    id: p.id,
-    name: p.name,
-    startDate: p.startDate,
-    endDate: p.endDate,
-  }));
-
+  const scope = await resolveAuthoritativeProjectScope();
   return {
-    projects,
-    currentProjectId,
-    discoveryStatus: discovered.status,
-    diagnosticCode: discovered.diagnosticCode ?? null,
+    projects: scope.authorizedProjects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      contractNumber: p.contractNumber ?? null,
+      location: p.location ?? null,
+      contractAmount: p.contractAmount ?? 0,
+      startDate: p.startDate ?? null,
+      endDate: p.endDate ?? null,
+    })),
+    currentProjectId: scope.isConsolidated ? scope.scopeValue : scope.activeProjectId || scope.scopeValue,
+    scopeMode: scope.mode,
+    scopeLabel: scope.scopeLabel,
+    isGlobalAdmin: scope.isGlobalAdmin,
+    discoveryStatus: scope.discoveryStatus,
+    diagnosticCode: scope.conflictError ?? null,
   };
 }

@@ -3,8 +3,8 @@ import React from 'react';
 import { prisma } from '@/lib/prisma';
 import { getUserPermissions } from '@/lib/permissions';
 import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import SchedulingDashboardClient from './SchedulingDashboardClient';
-import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,9 +18,11 @@ const EXCLUDED_SCHEDULE_STATUSES = [
 ];
 
 export default async function SchedulingDashboard() {
-  const cookieStore = await cookies();
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
-  const __session = await verifySession();
+  const [__session, resolvedScope] = await Promise.all([
+    verifySession(),
+    resolveAuthoritativeProjectScope(),
+  ]);
+  const activeProjectId = resolvedScope.activeProjectId;
   const userId = __session?.id || '';
   const sessionVersion = __session?.sessionVersion ?? 0;
   const userPerms = userId ? await getUserPermissions(userId).catch(() => ({} as Record<string, any>)) : {};
@@ -132,9 +134,13 @@ export default async function SchedulingDashboard() {
     };
   });
 
+  const scopedProjects = activeProjectId
+    ? normalizedProjects.filter((p: any) => p.id === activeProjectId)
+    : normalizedProjects;
+
   return (
     <SchedulingDashboardClient
-      projects={normalizedProjects}
+      projects={scopedProjects}
       activeProjectId={activeProjectId}
       discoveryStatus={discovered.status}
       discoveryMessage={discovered.message}

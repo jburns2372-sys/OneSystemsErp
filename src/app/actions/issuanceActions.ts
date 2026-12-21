@@ -5,6 +5,7 @@ import { verifySession } from '@/lib/dal/auth';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
+import { assertProjectMutationContext } from '@/lib/project-scope';
 
 
 async function fetchWithAuth<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -30,6 +31,13 @@ export async function getConsolidatedItemsForIssuance(projectId: string) {
 }
 
 export async function createIssuanceSlip(data: any) {
+  try {
+    await assertProjectMutationContext({
+      submittedProjectId: data?.projectId,
+    });
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Unauthorized or invalid project scope.' };
+  }
   const result = await fetchWithAuth('/api/issuance/create', {
     method: 'POST',
     body: JSON.stringify(data)

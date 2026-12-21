@@ -10,7 +10,7 @@ import ReturnDetailsModal from './ReturnDetailsModal';
 import CreateReturnModal from './CreateReturnModal';
 import PermissionGuard from '@/components/PermissionGuard';
 
-export default function MaterialIssuanceClient({ issuances, projects, users, returns = [], permissions }: { issuances: any[], projects: any[], users: any[], returns?: any[], permissions?: any }) {
+export default function MaterialIssuanceClient({ issuances, projects, users, returns = [], permissions, activeProject = null }: { issuances: any[], projects: any[], users: any[], returns?: any[], permissions?: any, activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null }) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isCreateReturnOpen, setIsCreateReturnOpen] = useState(false);
   const slip = useSearchParams()?.get('slip');
@@ -202,6 +202,7 @@ export default function MaterialIssuanceClient({ issuances, projects, users, ret
         <CreateIssuanceModal 
           projects={projects}
           users={users}
+          activeProject={activeProject}
           onClose={() => setIsCreateOpen(false)} 
         />
       )}

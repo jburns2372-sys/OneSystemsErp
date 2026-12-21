@@ -4,59 +4,151 @@ import React, { useTransition, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams, usePathname } from 'next/navigation';
 import { setActiveProjectCookie } from '@/app/actions/activeProject';
+import {
+  CONSOLIDATED_ASSIGNED_SCOPE,
+  CONSOLIDATED_COMPANY_SCOPE,
+  consolidatedScopeLabel,
+  formatProjectOptionLabel,
+  isConsolidatedScopeValue,
+  type ProjectOptionSummary,
+} from '@/lib/project-scope-constants';
+import {
+  broadcastProjectScopeChange,
+  confirmProjectScopeSwitchIfDirty,
+} from '@/lib/project-scope-client';
 
-export default function ActiveProjectSelector({ 
-  assignments, 
+export default function ActiveProjectSelector({
+  assignments,
   activeProjectId,
+  activeScopeValue,
+  staleCookieDetected = false,
   isGlobalProjectReader = false,
-}: { 
-  assignments: { projectId: string; project: { name: string; contractAmount?: number; originalContractDuration?: number | null }; projectRole: string; accessLevel: string }[];
+}: {
+  assignments: {
+    projectId: string;
+    project: {
+      name: string;
+      status?: string;
+      contractNumber?: string | null;
+      location?: string | null;
+      contractAmount?: number;
+      originalContractDuration?: number | null;
+    };
+    projectRole: string;
+    accessLevel: string;
+  }[];
   activeProjectId: string | null;
+  activeScopeValue?: string;
+  staleCookieDetected?: boolean;
   isGlobalProjectReader?: boolean;
 }) {
   const router = useRouter();
   const params = useParams();
+  const path = usePathname();
   const [isPending, startTransition] = useTransition();
   const syncedUrlProjectRef = useRef<string | null>(null);
+  const repairedStaleRef = useRef(false);
 
-  const path = usePathname();
   const candidate = params?.projectId || (path?.startsWith('/projects/') ? params?.id : undefined);
-  const urlProjectId = typeof candidate === 'string' ? candidate : undefined;
-  const displayProjectId = urlProjectId || activeProjectId;
+  const urlProjectId = typeof candidate === 'string' && !isConsolidatedScopeValue(candidate) ? candidate : undefined;
+  const defaultConsolidatedValue = isGlobalProjectReader
+    ? CONSOLIDATED_COMPANY_SCOPE
+    : CONSOLIDATED_ASSIGNED_SCOPE;
 
+  const displayScopeValue =
+    urlProjectId || activeProjectId || activeScopeValue || defaultConsolidatedValue;
+  const isConsolidated = isConsolidatedScopeValue(displayScopeValue);
+
+  // Sync cookie when navigating directly to a /projects/[id] URL
   useEffect(() => {
-    if (urlProjectId && urlProjectId !== activeProjectId && syncedUrlProjectRef.current !== urlProjectId) {
+    if (
+      urlProjectId &&
+      urlProjectId !== activeProjectId &&
+      syncedUrlProjectRef.current !== urlProjectId &&
+      assignments.some((a) => a.projectId === urlProjectId)
+    ) {
       syncedUrlProjectRef.current = urlProjectId;
-      // Persist the active project cookie and refresh Topbar once so RLS-scoped
-      // project metadata loads truthfully for the current URL project.
-      void setActiveProjectCookie(urlProjectId).then(() => {
-        router.refresh();
+      void setActiveProjectCookie(urlProjectId).then((res) => {
+        if (res?.ok) {
+          broadcastProjectScopeChange(res.scopeValue);
+          router.refresh();
+        }
       });
     }
-  }, [urlProjectId, activeProjectId, router]);
+  }, [urlProjectId, activeProjectId, assignments, router]);
 
-  const handleProjectChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const newProjectId = e.target.value;
-    
-    // We can show a warning here if there is unsaved work, but for now we proceed
+  // Clear stale/revoked cookie once if server detected invalid persisted project
+  useEffect(() => {
+    if (staleCookieDetected && !repairedStaleRef.current) {
+      repairedStaleRef.current = true;
+      void setActiveProjectCookie(defaultConsolidatedValue).then((res) => {
+        if (res?.ok) {
+          broadcastProjectScopeChange(res.scopeValue);
+        }
+      });
+    }
+  }, [staleCookieDetected, defaultConsolidatedValue]);
+
+  const allSummaries: ProjectOptionSummary[] = assignments.map((a) => ({
+    id: a.projectId,
+    name: a.project.name,
+    status: a.project.status || 'ACTIVE',
+    contractNumber: a.project.contractNumber ?? null,
+    location: a.project.location ?? null,
+    contractAmount: a.project.contractAmount ?? 0,
+    originalContractDuration: a.project.originalContractDuration ?? null,
+  }));
+
+  const handleScopeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const nextValue = e.target.value;
+    if (nextValue === displayScopeValue) return;
+    if (!confirmProjectScopeSwitchIfDirty()) {
+      e.target.value = displayScopeValue;
+      return;
+    }
+
     startTransition(async () => {
-      await setActiveProjectCookie(newProjectId || null);
-      
-      if (newProjectId) {
-        router.push(`/projects/${newProjectId}`);
+      const res = await setActiveProjectCookie(nextValue);
+      if (!res?.ok) {
+        router.refresh();
+        return;
+      }
+      broadcastProjectScopeChange(res.scopeValue);
+
+      // Preserve current module wherever supported!
+      const currentPath = path || '/';
+      if (isConsolidatedScopeValue(res.scopeValue)) {
+        if (currentPath.startsWith('/projects/')) {
+          router.push('/projects');
+        } else if (currentPath.startsWith('/material-requests/create')) {
+          router.push('/material-requests');
+        } else {
+          // Strip stale ?projectId query params while staying on the same module
+          router.push(currentPath);
+          router.refresh();
+        }
       } else {
-        router.push('/');
+        const nextPid = res.scopeValue;
+        const projSubMatch = /^\/projects\/[^/]+(\/.*)?$/.exec(currentPath);
+        if (projSubMatch) {
+          const suffix = projSubMatch[1] || '';
+          router.push(`/projects/${nextPid}${suffix}`);
+        } else if (currentPath.startsWith('/material-requests/create')) {
+          router.push(`/material-requests/create?projectId=${encodeURIComponent(nextPid)}`);
+        } else {
+          router.push(currentPath);
+          router.refresh();
+        }
       }
     });
   };
 
   if (assignments.length === 0) {
-    // When no active project cookie is bound yet (e.g. on /projects under per-project RLS),
-    // guide the user to choose a project rather than falsely claiming no projects exist.
-    if (!displayProjectId) {
+    if (!activeProjectId && !urlProjectId) {
       return (
         <Link
           href="/projects"
+          data-testid="project-scope-empty-link"
           style={{
             padding: '6px 12px',
             fontSize: '0.8rem',
@@ -68,7 +160,7 @@ export default function ActiveProjectSelector({
             fontWeight: 600,
           }}
         >
-          {isGlobalProjectReader ? 'Select a Project' : 'Open Projects'}
+          {isGlobalProjectReader ? 'No Active Projects Yet' : 'No Assigned Projects'}
         </Link>
       );
     }
@@ -93,52 +185,82 @@ export default function ActiveProjectSelector({
     );
   }
 
-  const currentAssignment = assignments.find(a => a.projectId === displayProjectId);
+  const currentAssignment = !isConsolidated
+    ? assignments.find((a) => a.projectId === displayScopeValue)
+    : undefined;
+  const totalPortfolioBudget = assignments.reduce(
+    (sum, a) => sum + Number(a.project.contractAmount || 0),
+    0
+  );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }} data-testid="unified-project-scope-selector">
       <label
         htmlFor="active-project-selector"
-        style={{ fontSize: '0.7rem', color: 'var(--accent-color)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}
+        style={{
+          fontSize: '0.7rem',
+          color: 'var(--accent-color)',
+          fontWeight: 700,
+          textTransform: 'uppercase',
+          letterSpacing: '0.04em',
+        }}
       >
-        Active Project
+        Project Scope
       </label>
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
         <select
           id="active-project-selector"
-          value={displayProjectId || ''}
-          onChange={handleProjectChange}
+          data-testid="active-project-selector"
+          value={displayScopeValue}
+          onChange={handleScopeChange}
           disabled={isPending}
           style={{
             padding: '6px 10px',
             borderRadius: '6px',
-            backgroundColor: 'rgba(0, 0, 0, 0.4)',
+            backgroundColor: 'rgba(0, 0, 0, 0.45)',
             color: 'var(--text-primary)',
             border: '1px solid var(--glass-border)',
             fontWeight: 600,
             outline: 'none',
             cursor: isPending ? 'wait' : 'pointer',
-            opacity: isPending ? 0.5 : 1,
-            minWidth: '190px',
-            maxWidth: '250px',
+            opacity: isPending ? 0.55 : 1,
+            minWidth: '220px',
+            maxWidth: '300px',
           }}
         >
-          <option value="">-- Select Active Project --</option>
-          {assignments.map(a => (
-            <option key={a.projectId} value={a.projectId}>
-              {a.project.name}
+          <option value={defaultConsolidatedValue}>
+            {isGlobalProjectReader ? '🏢 ' : '📁 '}
+            {consolidatedScopeLabel(isGlobalProjectReader)} ({assignments.length})
+          </option>
+          {allSummaries.map((proj) => (
+            <option key={proj.id} value={proj.id}>
+              {formatProjectOptionLabel(proj, allSummaries)}
             </option>
           ))}
         </select>
 
-        {currentAssignment && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        {currentAssignment ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }} data-testid="scope-indicator-pill">
             <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
               <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                Access: {currentAssignment.accessLevel.replace(/_/g, ' ').toUpperCase()}
+                Scope: Individual · {currentAssignment.accessLevel.replace(/_/g, ' ').toUpperCase()}
               </span>
               <span style={{ fontSize: '0.72rem', color: 'var(--accent-color)', fontWeight: 600 }}>
-                Contract: {currentAssignment.project.contractAmount ? `₱${currentAssignment.project.contractAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Pending'}
+                Contract:{' '}
+                {currentAssignment.project.contractAmount
+                  ? `₱${currentAssignment.project.contractAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  : 'Pending'}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }} data-testid="scope-indicator-pill">
+            <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
+              <span style={{ fontSize: '0.72rem', color: '#38bdf8', fontWeight: 600 }}>
+                Consolidated ({assignments.length} {assignments.length === 1 ? 'Project' : 'Projects'})
+              </span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                Portfolio: ₱{totalPortfolioBudget.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
           </div>
@@ -147,4 +269,3 @@ export default function ActiveProjectSelector({
     </div>
   );
 }
-

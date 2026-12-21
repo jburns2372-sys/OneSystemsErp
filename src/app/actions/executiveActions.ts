@@ -138,17 +138,20 @@ async function _getAccessDetails() {
   return { user, effectiveRole, isRealSystemAdmin };
 }
 
+import { isConsolidatedScopeValue } from '@/lib/project-scope-constants';
+
 export async function getPreviewCoverage(projectId: string) {
   if (process.env.VERCEL_ENV !== 'preview') return null;
   const { user, effectiveRole, isRealSystemAdmin } = await _getAccessDetails();
   if (!isRealSystemAdmin || !['SUPER_ADMIN','SYSTEM_ADMIN'].includes(effectiveRole)) return null;
   const { listAuthorizedProjectsBasic } = await import('@/lib/uboq/project-discovery');
   const active = (await cookies()).get('activeProjectId')?.value;
+  const isAll = isConsolidatedScopeValue(projectId);
   const result = await listAuthorizedProjectsBasic(prisma, {userId:user.id,sessionVersion:user.sessionVersion ?? 0},
-    { previewRecent:true, fallbackActiveProjectId:projectId === 'ALL' ? active : projectId });
+    { previewRecent:true, fallbackActiveProjectId:isAll ? (isConsolidatedScopeValue(active) ? null : active) : projectId });
   if (!['DISCOVERY_RPC_UNAVAILABLE','OK'].includes(result.status)) return null;
   return {partial: result.status !== 'OK', projects: result.projects
-    .filter(p=>projectId === 'ALL' || p.id === projectId)
+    .filter(p=>isAll || p.id === projectId)
     .map(({id,name,status,contractAmount,startDate,endDate})=>({id,name,status,contractAmount,
       start:startDate?.toISOString().slice(0,10),target:endDate?.toISOString().slice(0,10)}))};
 }
@@ -213,15 +216,17 @@ export async function getCompanyOverview(projectId?: string) {
       }
     } satisfies Prisma.ProjectSelect;
 
-    const projectFilter: any = { status: { in: ['ACTIVE', 'ONGOING', 'STARTED'] } };
-    if (projectId && projectId !== 'ALL') {
+    const ACTIVE_EXEC_STATUSES = ['ACTIVE', 'ONGOING', 'STARTED', 'PLANNING'];
+    const isAllScope = isConsolidatedScopeValue(projectId);
+    const projectFilter: any = { status: { in: ACTIVE_EXEC_STATUSES } };
+    if (!isAllScope && projectId) {
       projectFilter.id = projectId;
     }
     if (!isSuperAdmin) {
       projectFilter.userAssignments = {
         some: {
           userId: user.id,
-          assignmentStatus: 'active'
+          assignmentStatus: { in: ['active', 'ACTIVE'] }
         }
       };
     }
@@ -231,11 +236,13 @@ export async function getCompanyOverview(projectId?: string) {
       { userId: user.id, sessionVersion: user.sessionVersion ?? 0 },
       {
         previewRecent: true,
-        fallbackActiveProjectId: projectId && projectId !== 'ALL' ? projectId : null,
+        fallbackActiveProjectId: !isAllScope && projectId ? projectId : null,
         fetchById: async (pid) => {
-          if (projectId && projectId !== 'ALL' && pid !== projectId) return null;
+          if (!isAllScope && projectId && pid !== projectId) return null;
           const row = await prisma.project.findUnique({ where: { id: pid }, select: overviewSelect });
-          if (!row || !['ACTIVE', 'ONGOING', 'STARTED'].includes(row.status)) return null;
+          if (!row) return null;
+          // In consolidated scope, exclude ARCHIVED projects; when a specific project is selected, allow viewing it
+          if (isAllScope && !ACTIVE_EXEC_STATUSES.includes(String(row.status || '').toUpperCase())) return null;
           return row;
         },
         fetchAllNonRls: () =>
@@ -390,7 +397,7 @@ export async function getProjectPortfolio() {
               userAssignments: {
                 some: {
                   userId: user.id,
-                  assignmentStatus: 'active'
+                  assignmentStatus: { in: ['active', 'ACTIVE'] }
                 }
               }
             },

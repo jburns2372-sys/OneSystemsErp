@@ -133,7 +133,8 @@ export async function resolveBackendRequestProjectContext(
   const addCandidate = (v: unknown) => {
     if (typeof v === 'string') {
       const t = v.trim();
-      if (t && t.toUpperCase() !== 'ALL') {
+      const upper = t.toUpperCase();
+      if (t && upper !== 'ALL' && upper !== 'ALL_COMPANY' && upper !== 'ALL_ASSIGNED') {
         candidates.add(t);
       }
     }

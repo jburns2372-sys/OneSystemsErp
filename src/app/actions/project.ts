@@ -65,18 +65,13 @@ export async function assignProjectManager(projectId: string, managerId: string 
   }
 }
 
-export async function deleteProject(projectId: string) {
-  if(!/^[a-zA-Z0-9_-]+$/.test(projectId)) return {success:false,error:'Invalid project identifier.'};
-  try {
-    const res = await fetchWithAuth(`/api/projects/${projectId}`, {
-      method: 'DELETE'
-    });
-    revalidatePath('/projects');
-    return res;
-  } catch {
-    console.error('Error deleting project');
-    return { success: false, error: 'Deletion failed. Only an administrator can delete an empty project. Check permissions and linked records.' };
-  }
+export async function deleteProject(_projectId: string) {
+  return {
+    success: false,
+    code: 'GOVERNED_PROJECT_DELETE_REQUIRED',
+    error:
+      'Direct project deletion has been retired. An assigned Project Director must submit a justified request under Settings -> Project Reset, Deletion & Recovery Management for separate Super Administrator step-up approval.',
+  };
 }
 
 export async function updateProjectDates(

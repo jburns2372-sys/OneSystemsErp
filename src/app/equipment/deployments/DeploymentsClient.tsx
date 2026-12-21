@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import styles from '../../page.module.css';
 import { getDeploymentOptions, getDeployments, requestDeployment, updateDeploymentStatus } from '@/app/actions/equipmentActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 import dynamic from 'next/dynamic';
 
 const MapPicker = dynamic(() => import('@/components/MapPicker'), { ssr: false });
@@ -10,6 +11,8 @@ const MapPicker = dynamic(() => import('@/components/MapPicker'), { ssr: false }
 export default function DeploymentsClient() {
   const [deployments, setDeployments] = useState<any[]>([]);
   const [options, setOptions] = useState<any>({ equipment: [], projects: [], workers: [] });
+  const [activeProject, setActiveProject] = useState<{ id: string; name: string; status?: string | null; contractNumber?: string | null } | null>(null);
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -34,12 +37,19 @@ export default function DeploymentsClient() {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [deps, opts] = await Promise.all([
+      const [deps, opts, scopeRes] = await Promise.all([
         getDeployments(),
-        getDeploymentOptions()
+        getDeploymentOptions(),
+        fetch('/api/project-scope', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
       ]);
       setDeployments(deps);
       setOptions(opts);
+      if (scopeRes?.success && scopeRes.activeProject) {
+        setActiveProject(scopeRes.activeProject);
+        setFormData((prev) => ({ ...prev, projectId: scopeRes.activeProject.id }));
+      } else {
+        setActiveProject(null);
+      }
     } catch (err: any) {
       setError(err.message || 'Failed to load deployments');
     } finally {
@@ -49,10 +59,14 @@ export default function DeploymentsClient() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (scopeDrifted) {
+      alert('Active project scope changed in another tab. Refresh before submitting.');
+      return;
+    }
     try {
       await requestDeployment(formData);
       setIsModalOpen(false);
-      setFormData({ equipmentId: '', projectId: '', driverId: '', targetDate: '', expectedReturnDate: '', purpose: '', destinationAddress: '', destinationLat: null, destinationLng: null });
+      setFormData({ equipmentId: '', projectId: activeProject?.id || '', driverId: '', targetDate: '', expectedReturnDate: '', purpose: '', destinationAddress: '', destinationLat: null, destinationLng: null });
       loadData();
     } catch (err: any) {
       alert(err.message);
@@ -168,20 +182,33 @@ export default function DeploymentsClient() {
                 </select>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <label style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Target Project *</label>
-                <select 
-                  required
-                  value={formData.projectId}
-                  onChange={e => setFormData({...formData, projectId: e.target.value})}
-                  style={{ width: '100%', padding: '10px', background: 'var(--bg-primary)', border: '1px solid var(--glass-border)', borderRadius: '6px', color: 'var(--text-primary)' }}
-                >
-                  <option value="">-- Choose Project --</option>
-                  {options.projects.map((p: any) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
+              {activeProject ? (
+                <InheritedProjectField
+                  projectId={activeProject.id}
+                  projectName={activeProject.name}
+                  projectStatus={activeProject.status}
+                  contractNumber={activeProject.contractNumber}
+                  formKey="equipment-deployment-create"
+                  formLabel="New Equipment Deployment Request"
+                  isDirty={Boolean(formData.equipmentId || formData.purpose.trim())}
+                  onScopeDrift={setScopeDrifted}
+                />
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  <label style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Target Project * (Consolidated Scope)</label>
+                  <select 
+                    required
+                    value={formData.projectId}
+                    onChange={e => setFormData({...formData, projectId: e.target.value})}
+                    style={{ width: '100%', padding: '10px', background: 'var(--bg-primary)', border: '1px solid var(--glass-border)', borderRadius: '6px', color: 'var(--text-primary)' }}
+                  >
+                    <option value="">-- Choose Project --</option>
+                    {options.projects.map((p: any) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <label style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Assign Driver/Operator (Optional)</label>

@@ -2,18 +2,24 @@
 
 import { useState } from 'react';
 import { createPettyCashAccount } from '../actions/pettyCashActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 import { useRouter } from 'next/navigation';
 
-export default function CreatePCAccountModal({ onClose, projects, users }: { onClose: () => void, projects: any[], users: any[] }) {
+export default function CreatePCAccountModal({ onClose, projects, users, activeProject = null }: { onClose: () => void, projects: any[], users: any[], activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null }) {
   const router = useRouter();
   const [accountName, setAccountName] = useState('');
-  const [projectId, setProjectId] = useState('');
+  const [projectId, setProjectId] = useState(activeProject?.id || '');
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const [custodianId, setCustodianId] = useState('');
   const [fundLimit, setFundLimit] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async () => {
+    if (scopeDrifted) {
+      setError('Active project scope changed in another tab. Close and reopen before creating this account.');
+      return;
+    }
     if (!accountName || !custodianId || !fundLimit) {
       setError('Please fill in Account Name, Custodian, and Fund Limit.');
       return;
@@ -56,19 +62,34 @@ export default function CreatePCAccountModal({ onClose, projects, users }: { onC
         
         {error && <div style={{ background: 'rgba(255,50,50,0.1)', color: '#ff6b6b', padding: '10px', borderRadius: '6px', marginBottom: '15px' }}>{error}</div>}
 
+        {activeProject && (
+          <InheritedProjectField
+            projectId={activeProject.id}
+            projectName={activeProject.name}
+            projectStatus={activeProject.status}
+            contractNumber={activeProject.contractNumber}
+            formKey="petty-cash-create"
+            formLabel="Create Petty Cash Account"
+            isDirty={Boolean(accountName.trim() || fundLimit.trim())}
+            onScopeDrift={setScopeDrifted}
+          />
+        )}
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
           <div>
             <label style={{ display: 'block', marginBottom: '5px', color: '#aaa', fontSize: '0.85rem' }}>Account Name *</label>
             <input type="text" value={accountName} onChange={e => setAccountName(e.target.value)} placeholder="e.g. Site A Petty Cash" style={{ width: '100%', padding: '10px', borderRadius: '6px', backgroundColor: '#16213e', color: '#fff', border: '1px solid var(--glass-border)' }} />
           </div>
 
-          <div>
-            <label style={{ display: 'block', marginBottom: '5px', color: '#aaa', fontSize: '0.85rem' }}>Project (Optional)</label>
-            <select value={projectId} onChange={e => setProjectId(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '6px', backgroundColor: '#16213e', color: '#fff', border: '1px solid var(--glass-border)' }}>
-              <option value="">-- No specific project --</option>
-              {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </div>
+          {!activeProject && (
+            <div>
+              <label style={{ display: 'block', marginBottom: '5px', color: '#aaa', fontSize: '0.85rem' }}>Project (Optional — Consolidated Scope)</label>
+              <select value={projectId} onChange={e => setProjectId(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '6px', backgroundColor: '#16213e', color: '#fff', border: '1px solid var(--glass-border)' }}>
+                <option value="">-- No specific project --</option>
+                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </div>
+          )}
 
           <div>
             <label style={{ display: 'block', marginBottom: '5px', color: '#aaa', fontSize: '0.85rem' }}>Custodian *</label>
@@ -85,7 +106,7 @@ export default function CreatePCAccountModal({ onClose, projects, users }: { onC
 
           <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
             <button onClick={onClose} style={{ flex: 1, padding: '12px', background: 'transparent', border: '1px solid #444', color: '#fff', borderRadius: '6px', cursor: 'pointer' }}>Cancel</button>
-            <button onClick={handleSubmit} disabled={loading} style={{ flex: 1, padding: '12px', background: 'var(--accent-color)', border: 'none', color: '#000', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>
+            <button onClick={handleSubmit} disabled={loading || scopeDrifted} style={{ flex: 1, padding: '12px', background: 'var(--accent-color)', border: 'none', color: '#000', borderRadius: '6px', cursor: (loading || scopeDrifted) ? 'not-allowed' : 'pointer', fontWeight: 'bold', opacity: (loading || scopeDrifted) ? 0.65 : 1 }}>
               {loading ? 'Creating...' : 'Create Account'}
             </button>
           </div>

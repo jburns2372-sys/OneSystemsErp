@@ -1,35 +1,35 @@
 import styles from '../projects/page.module.css';
-import { cookies } from 'next/headers';
 import { verifySession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
-import Link from 'next/link';
-import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 import PettyCashClient from './PettyCashClient';
 import PCAccountRow from './PCAccountRow';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PettyCashPage() {
-  const [__session, cookieStore] = await Promise.all([
+  const [__session, resolvedScope] = await Promise.all([
     verifySession(),
-    cookies(),
+    resolveAuthoritativeProjectScope(),
   ]);
   if (!__session?.id) {
     return <div className={styles.container}><p role="alert">Please sign in to view Petty Cash Accounts.</p></div>;
   }
   const users = await prisma.user.findMany({ select: { id: true, name: true } });
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const activeProjectId = resolvedScope.activeProjectId;
   let accounts: any[] = [];
   let accessPendingDba = false;
   try {
-    const scope = await import('@/lib/uboq/module-scope').then((m) => m.getActiveProjectScope(activeProjectId));
-    if (scope) {
-      accounts = await scope.run(() =>
+    const res = await runAcrossAuthorizedProjectScope(
+      (pid) =>
         prisma.pettyCashAccount.findMany({
+          where: { projectId: pid },
           include: { project: true, custodian: true },
-        })
-      );
-    }
+        }),
+      activeProjectId
+    );
+    accounts = res.items;
   } catch (err: any) {
     if (String(err?.message || '').includes('permission denied') || err?.code === '42501') {
       accessPendingDba = true;
@@ -37,21 +37,24 @@ export default async function PettyCashPage() {
       throw err;
     }
   }
-  const discoveredProjects = await listAuthorizedProjectsBasic(
-    prisma,
-    { userId: __session?.id || '', sessionVersion: __session?.sessionVersion ?? 0 },
-    { fallbackActiveProjectId: activeProjectId, orderByName: true }
-  );
-  const projects = discoveredProjects.projects.map((p) => ({ id: p.id, name: p.name }));
+  const projects = resolvedScope.authorizedProjects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    status: p.status,
+    contractNumber: p.contractNumber,
+  }));
 
   return (
     <div className={styles.container}>
       <header className={styles.header}>
         <div>
           <h1>Petty Cash Accounts</h1>
-          <p>Manage project-level petty cash funds.</p>
+          <p>
+            Manage project-level petty cash funds · Scope:{' '}
+            <strong style={{ color: 'var(--accent-color)' }}>{resolvedScope.scopeLabel}</strong>
+          </p>
         </div>
-        <PettyCashClient projects={projects} users={users} />
+        <PettyCashClient projects={projects} users={users} activeProject={resolvedScope.activeProject} />
       </header>
       {accessPendingDba && (
         <div role="alert" style={{ marginBottom: '16px', padding: '12px 16px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.45)', color: '#fde68a', fontSize: '0.88rem' }}>

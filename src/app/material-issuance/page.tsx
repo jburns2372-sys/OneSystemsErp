@@ -3,20 +3,22 @@ import styles from '../projects/page.module.css';
 import { prisma } from '@/lib/prisma';
 import MaterialIssuanceClient from './MaterialIssuanceClient';
 import { getUserPermissions } from '@/lib/permissions';
-import { cookies } from 'next/headers';
 import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
 import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 
 export default async function MaterialIssuancePage() {
-  const cookieStore = await cookies();
-  const __session = await verifySession();
+  const [__session, resolvedScope] = await Promise.all([
+    verifySession(),
+    resolveAuthoritativeProjectScope(),
+  ]);
   const sessionId = __session?.id || '';
   let permissions: Record<string, any> = {};
   
   if (sessionId) {
     permissions = await getUserPermissions(sessionId);
   }
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || undefined;
+  const activeProjectId = resolvedScope.activeProjectId || undefined;
 
   const user = await prisma.user.findUnique({ where: { id: sessionId } });
   const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
@@ -25,7 +27,7 @@ export default async function MaterialIssuancePage() {
   if (!isSuperAdmin) {
     baseFilter.project = {
       userAssignments: {
-        some: { userId: sessionId, assignmentStatus: 'active' }
+        some: { userId: sessionId, assignmentStatus: { in: ['active', 'ACTIVE'] } }
       }
     };
   }
@@ -112,7 +114,14 @@ export default async function MaterialIssuancePage() {
 
   return (
     <div className={styles.pageContainer}>
-      <MaterialIssuanceClient issuances={issuances} projects={projects} users={users} returns={returns} permissions={permissions} />
+      <MaterialIssuanceClient
+        issuances={issuances}
+        projects={projects}
+        users={users}
+        returns={returns}
+        permissions={permissions}
+        activeProject={resolvedScope.activeProject}
+      />
     </div>
   );
 }

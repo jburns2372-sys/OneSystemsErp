@@ -4,28 +4,32 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { getAwardedBoqItemsByProjectId, createFullSubcontractPackage, updateFullSubcontractPackage } from '@/app/actions/subcontractingActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 
 export default function UnifiedSubcontractWizard({ 
   projects, 
   subcontractors, 
   initialData, 
-  isEdit = false 
+  isEdit = false,
+  activeProject = null
 }: { 
   projects: any[], 
   subcontractors: any[],
   initialData?: any,
-  isEdit?: boolean
+  isEdit?: boolean,
+  activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null
 }) {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const [isOneLot, setIsOneLot] = useState(false);
   const [lotPriceStr, setLotPriceStr] = useState(initialData?.contractAmount ? initialData.contractAmount.toString() : '');
 
   // --- STATE: Step 1 (Package Details) ---
   const [packageData, setPackageData] = useState({
-    projectId: initialData?.projectId || '',
+    projectId: initialData?.projectId || activeProject?.id || '',
     subcontractorId: initialData?.subcontractorId || '',
     workCategory: initialData?.workCategory || '',
     contractType: initialData?.contractType || 'SUPPLY_INSTALL',
@@ -171,6 +175,14 @@ export default function UnifiedSubcontractWizard({
   };
 
   const handleSubmit = async () => {
+    if (scopeDrifted) {
+      setError('Active project scope changed in another tab. Refresh this wizard before submitting.');
+      return;
+    }
+    if (!packageData.projectId) {
+      setError('Please select a target project before creating a subcontract package.');
+      return;
+    }
     setLoading(true);
     setError('');
 
@@ -239,13 +251,29 @@ export default function UnifiedSubcontractWizard({
       {/* STEP 1: Details */}
       {currentStep === 1 && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', color: '#374151' }}>Project</label>
-            <select name="projectId" value={packageData.projectId} onChange={handlePackageChange} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#ffffff', color: '#111827' }}>
-              <option value="">Select Project</option>
-              {projects.map(p => <option key={p.id} value={p.id}>{p.contractNumber} - {p.name}</option>)}
-            </select>
-          </div>
+          {!isEdit && activeProject ? (
+            <div style={{ gridColumn: '1 / -1' }}>
+              <InheritedProjectField
+                projectId={activeProject.id}
+                projectName={activeProject.name}
+                projectStatus={activeProject.status}
+                contractNumber={activeProject.contractNumber}
+                variant="light"
+                formKey="subcontract-create"
+                formLabel="Create Subcontract Package"
+                isDirty={Boolean(packageData.scopeOfWork.trim() || packageData.subcontractorId)}
+                onScopeDrift={setScopeDrifted}
+              />
+            </div>
+          ) : (
+            <div>
+              <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', color: '#374151' }}>Project</label>
+              <select name="projectId" value={packageData.projectId} onChange={handlePackageChange} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#ffffff', color: '#111827' }}>
+                <option value="">Select Project</option>
+                {projects.map(p => <option key={p.id} value={p.id}>{p.contractNumber ? `${p.contractNumber} - ` : ''}{p.name}</option>)}
+              </select>
+            </div>
+          )}
           <div>
             <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', color: '#374151' }}>Subcontractor</label>
             <select name="subcontractorId" value={packageData.subcontractorId} onChange={handlePackageChange} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', backgroundColor: '#ffffff', color: '#111827' }}>

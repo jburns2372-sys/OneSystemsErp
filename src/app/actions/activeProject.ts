@@ -1,25 +1,107 @@
 'use server';
 import { cookies } from 'next/headers';
+import { revalidatePath } from 'next/cache';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { prisma } from '@/lib/prisma';
+import { isGlobalTenantAdminRole } from '@/lib/uboq/project-ownership';
+import { discoverAuthorizedProjectIds } from '@/lib/uboq/project-discovery';
+import {
+  CONSOLIDATED_ASSIGNED_SCOPE,
+  CONSOLIDATED_COMPANY_SCOPE,
+  isConsolidatedScopeValue,
+  normalizeScopeToken,
+} from '@/lib/project-scope-constants';
 
-export async function setActiveProjectCookie(projectId: string | null) {
-  const cookieStore = await cookies();
-  if (projectId) {
-    // 7 days expiration
-    cookieStore.set('activeProjectId', projectId, { maxAge: 60 * 60 * 24 * 7, path: '/' });
-  } else {
-    cookieStore.delete('activeProjectId');
+const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days across sessions
+
+export async function setActiveProjectCookie(
+  projectIdOrScope: string | null
+): Promise<{ ok: boolean; scopeValue: string; error?: string }> {
+  const actor = await verifyOperationalSession();
+  if (!actor) {
+    return { ok: false, scopeValue: CONSOLIDATED_ASSIGNED_SCOPE, error: 'UNAUTHORIZED' };
   }
+
+  const isGlobalAdmin = isGlobalTenantAdminRole(actor.role);
+  const normalized = normalizeScopeToken(projectIdOrScope, isGlobalAdmin);
+  const cookieStore = await cookies();
+
+  if (isConsolidatedScopeValue(normalized)) {
+    const safeScope =
+      normalized === CONSOLIDATED_COMPANY_SCOPE && isGlobalAdmin
+        ? CONSOLIDATED_COMPANY_SCOPE
+        : CONSOLIDATED_ASSIGNED_SCOPE;
+    // Delete concrete activeProjectId so legacy modules never query projectId = 'ALL_COMPANY'
+    cookieStore.delete('activeProjectId');
+    cookieStore.set('projectScopeMode', safeScope, {
+      maxAge: COOKIE_MAX_AGE_SECONDS,
+      path: '/',
+      sameSite: 'lax',
+    });
+    // Reconcile legacy executive_projectId cookie cleanly
+    cookieStore.set('executive_projectId', 'ALL', {
+      maxAge: COOKIE_MAX_AGE_SECONDS,
+      path: '/',
+      sameSite: 'lax',
+    });
+    revalidatePath('/', 'layout');
+    revalidatePath('/executive', 'layout');
+    return { ok: true, scopeValue: safeScope };
+  }
+
+  // Validate specific project selection strictly against server-signed authorized project discovery
+  const disc = await discoverAuthorizedProjectIds(prisma, {
+    userId: actor.userId,
+    sessionVersion: actor.sessionVersion,
+  });
+  if (disc.status !== 'OK' || (disc.usedDiscoveryRpc && !disc.projectIds.includes(normalized))) {
+    return {
+      ok: false,
+      scopeValue: isGlobalAdmin ? CONSOLIDATED_COMPANY_SCOPE : CONSOLIDATED_ASSIGNED_SCOPE,
+      error: 'UNAUTHORIZED_PROJECT_SCOPE',
+    };
+  }
+
+  // Persist synchronized cookies for both Main ERP and Executive Command Center
+  cookieStore.set('activeProjectId', normalized, {
+    maxAge: COOKIE_MAX_AGE_SECONDS,
+    path: '/',
+    sameSite: 'lax',
+  });
+  cookieStore.set('projectScopeMode', 'PROJECT', {
+    maxAge: COOKIE_MAX_AGE_SECONDS,
+    path: '/',
+    sameSite: 'lax',
+  });
+  cookieStore.set('executive_projectId', normalized, {
+    maxAge: COOKIE_MAX_AGE_SECONDS,
+    path: '/',
+    sameSite: 'lax',
+  });
+
+  revalidatePath('/', 'layout');
+  revalidatePath('/executive', 'layout');
+  return { ok: true, scopeValue: normalized };
 }
 
 export async function getActiveProjectCookie(): Promise<string | null> {
   const cookieStore = await cookies();
-  return cookieStore.get('activeProjectId')?.value || null;
+  const raw =
+    (cookieStore.get('activeProjectId')?.value ||
+      cookieStore.get('executive_projectId')?.value ||
+      '').trim();
+  if (!raw || isConsolidatedScopeValue(raw)) {
+    return null;
+  }
+  return raw;
 }
 
 export async function requireActiveProject(): Promise<string> {
   const projectId = await getActiveProjectCookie();
   if (!projectId) {
-    throw new Error('No active project selected. Please select a project from the top navigation bar.');
+    throw new Error(
+      'No specific active project selected. Select one specific authorized project from the Project Scope Selector to perform this transaction.'
+    );
   }
   return projectId;
 }

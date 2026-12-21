@@ -107,19 +107,29 @@ export default function ProjectGovernancePanel() {
     setLoading(true);
     setAccessError(null);
     try {
-      const res = await fetch('/api/settings/project-governance/context', { cache: 'no-store' });
+      const [res, scopeRes] = await Promise.all([
+        fetch('/api/settings/project-governance/context', { cache: 'no-store' }),
+        fetch('/api/project-scope', { cache: 'no-store' }).catch(() => null),
+      ]);
       const data = await res.json();
+      const scopeData = scopeRes ? await scopeRes.json().catch(() => null) : null;
       if (!res.ok || !data.success) {
         setAccessError(data.error || 'Access restricted to assigned Project Directors and Super Administrators.');
         return;
       }
       setActor(data.actor);
       setEnvironment(data.environment || 'preview');
-      setProjects(Array.isArray(data.projects) ? data.projects : []);
+      const eligibleProjects = Array.isArray(data.projects) ? data.projects : [];
+      setProjects(eligibleProjects);
       setRequests(Array.isArray(data.requests) ? data.requests : []);
       setSnapshots(Array.isArray(data.snapshots) ? data.snapshots : []);
-      if (!selectedProjectId && data.projects?.[0]?.id) {
-        setSelectedProjectId(data.projects[0].id);
+      const inheritedActiveId = scopeData?.success ? scopeData.activeProjectId : null;
+      if (!selectedProjectId) {
+        if (inheritedActiveId && eligibleProjects.some((p: any) => p.id === inheritedActiveId)) {
+          setSelectedProjectId(inheritedActiveId);
+        } else if (eligibleProjects?.[0]?.id) {
+          setSelectedProjectId(eligibleProjects[0].id);
+        }
       }
     } catch (e: any) {
       setAccessError(e?.message || 'Failed to load Project Reset & Deletion Management.');

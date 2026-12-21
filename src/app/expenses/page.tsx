@@ -3,17 +3,18 @@ import styles from '../projects/page.module.css';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import LogExpenseClient from './LogExpenseClient';
-import { cookies } from 'next/headers';
-import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ExpensesPage() {
-  const cookieStore = await cookies();
-  const __session = await verifySession();
+  const [__session, resolvedScope] = await Promise.all([
+    verifySession(),
+    resolveAuthoritativeProjectScope(),
+  ]);
   const sessionId = __session?.id || '';
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const activeProjectId = resolvedScope.activeProjectId;
 
   const user = await prisma.user.findUnique({ where: { id: sessionId } });
   const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN';
@@ -21,7 +22,7 @@ export default async function ExpensesPage() {
   const baseProjectFilter: any = {};
   if (!isSuperAdmin) {
     baseProjectFilter.userAssignments = {
-      some: { userId: sessionId, assignmentStatus: 'active' }
+      some: { userId: sessionId, assignmentStatus: { in: ['active', 'ACTIVE'] } }
     };
   }
 
@@ -40,12 +41,12 @@ export default async function ExpensesPage() {
   );
   expenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-  const discoveredProjects = await listAuthorizedProjectsBasic(
-    prisma,
-    { userId: sessionId, sessionVersion: __session?.sessionVersion ?? 0 },
-    { fallbackActiveProjectId: activeProjectId, orderByName: true }
-  );
-  const projects = discoveredProjects.projects.map((p) => ({ id: p.id, name: p.name }));
+  const projects = resolvedScope.authorizedProjects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    status: p.status,
+    contractNumber: p.contractNumber,
+  }));
   const users = await prisma.user.findMany({ select: { id: true, name: true } });
 
   // Fetch corresponding payables to get the due date
@@ -78,9 +79,12 @@ export default async function ExpensesPage() {
       <header className={styles.header}>
         <div>
           <h1>Expenses</h1>
-          <p>Monitor project expenditures and operational costs.</p>
+          <p>
+            Monitor project expenditures and operational costs · Scope:{' '}
+            <strong style={{ color: 'var(--accent-color)' }}>{resolvedScope.scopeLabel}</strong>
+          </p>
         </div>
-        <LogExpenseClient projects={projects} users={users} />
+        <LogExpenseClient projects={projects} users={users} activeProject={resolvedScope.activeProject} />
       </header>
 
       <div className={styles.tableContainer}>

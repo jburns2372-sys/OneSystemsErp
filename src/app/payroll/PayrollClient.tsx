@@ -9,7 +9,7 @@ import { deletePayrollPeriod } from '../actions/payrollEngine';
 import ApplicableRulesPanel from '@/components/ApplicableRulesPanel';
 import PermissionGuard from '@/components/PermissionGuard';
 
-export default function PayrollClient({ periods, workers, projects, currentUserId, permissions }: { periods: any[], workers: any[], projects: any[], currentUserId: string, permissions?: any }) {
+export default function PayrollClient({ periods, workers, projects, currentUserId, permissions, activeProject = null }: { periods: any[], workers: any[], projects: any[], currentUserId: string, permissions?: any, activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState('PERIODS');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -299,6 +299,7 @@ export default function PayrollClient({ periods, workers, projects, currentUserI
           onClose={() => setIsCreateOpen(false)} 
           currentUserId={currentUserId}
           projects={projects}
+          activeProject={activeProject}
         />
       )}
       

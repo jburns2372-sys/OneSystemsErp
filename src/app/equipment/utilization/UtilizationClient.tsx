@@ -1,13 +1,14 @@
 // @ts-nocheck
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   getUtilizationLogs,
   createUtilizationLog,
   syncUtilizationFromFMS,
   deleteUtilizationLog,
 } from '@/app/actions/equipmentActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 
 interface UtilizationLog {
   id: string;
@@ -60,6 +61,8 @@ export default function UtilizationClient({
   const [logs, setLogs] = useState<UtilizationLog[]>(initialLogs);
   const [options] = useState(initialOptions);
   const [summary, setSummary] = useState(initialSummary);
+  const [activeProject, setActiveProject] = useState<{ id: string; name: string; status?: string | null; contractNumber?: string | null } | null>(null);
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -81,6 +84,18 @@ export default function UtilizationClient({
     fuelConsumed: 0,
     taskDescription: ''
   });
+
+  useEffect(() => {
+    fetch('/api/project-scope', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success && res.activeProject) {
+          setActiveProject(res.activeProject);
+          setFormData((prev) => (prev.projectId ? prev : { ...prev, projectId: res.activeProject.id }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Auto-fill project when equipment changes
   const handleEquipmentChange = (eqId: string) => {
@@ -406,20 +421,33 @@ export default function UtilizationClient({
                 </div>
               )}
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <label style={labelStyle}>Project * {selectedDeployedProject && <span style={{ fontSize: '0.8rem', color: '#22c55e' }}>(auto-filled)</span>}</label>
-                <select
-                  required
-                  value={formData.projectId}
-                  onChange={e => setFormData({ ...formData, projectId: e.target.value })}
-                  style={inputStyle}
-                >
-                  <option value="">-- Choose Project --</option>
-                  {options.projects.map(p => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
+              {activeProject && !selectedDeployedProject ? (
+                <InheritedProjectField
+                  projectId={activeProject.id}
+                  projectName={activeProject.name}
+                  projectStatus={activeProject.status}
+                  contractNumber={activeProject.contractNumber}
+                  formKey="equipment-utilization-create"
+                  formLabel="Log Equipment Utilization"
+                  isDirty={Boolean(formData.equipmentId || formData.hoursUsed > 0)}
+                  onScopeDrift={setScopeDrifted}
+                />
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  <label style={labelStyle}>Project * {selectedDeployedProject && <span style={{ fontSize: '0.8rem', color: '#22c55e' }}>(auto-filled from deployment)</span>}</label>
+                  <select
+                    required
+                    value={formData.projectId}
+                    onChange={e => setFormData({ ...formData, projectId: e.target.value })}
+                    style={inputStyle}
+                  >
+                    <option value="">-- Choose Project --</option>
+                    {options.projects.map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <label style={labelStyle}>Date *</label>

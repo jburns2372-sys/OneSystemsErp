@@ -5,7 +5,16 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 
 const router = Router();
-import { backendPrisma as prisma } from '../lib/prismaRls';
+import { backendPrisma as prisma, backendPrismaRaw, backendRlsStorage, mintBackendSignedRlsProof } from '../lib/prismaRls';
+
+const ACTIVE_ASSIGNMENT_STATUSES = ['active', 'ACTIVE'];
+const CONSOLIDATED_TOKENS = new Set(['', 'ALL', 'ALL_COMPANY', 'ALL_ASSIGNED']);
+function isConsolidatedToken(val?: string | null): boolean {
+  return CONSOLIDATED_TOKENS.has(String(val || '').trim().toUpperCase());
+}
+function isActiveAssignment(pa: any): boolean {
+  return typeof pa?.assignmentStatus === 'string' && pa.assignmentStatus.trim().toUpperCase() === 'ACTIVE';
+}
 
 async function findRoleExactThenAdminAlias(rawRole: string, includePermissions = true) {
   let rec = await prisma.role.findFirst({
@@ -110,7 +119,7 @@ async function resolveDashboardModuleAuthorization(
 
   // Resolve per-project role view grants when global roles do not already cover a module
   const activeAssignments = Array.isArray(user.projectAssignments)
-    ? user.projectAssignments.filter((pa: any) => pa.assignmentStatus === 'active')
+    ? user.projectAssignments.filter((pa: any) => isActiveAssignment(pa))
     : [];
   const projectRoleCache = new Map<string, Set<string>>();
   if (!simulationActive && !isRealGuest) {
@@ -157,7 +166,7 @@ async function resolveDashboardModuleAuthorization(
       effectiveGlobalModules.has('DASHBOARD') &&
       modules.some((m) => effectiveGlobalModules.has(m));
     if (isEffectiveAdmin && hasGlobalBoth) {
-      if (activePid && activePid !== 'ALL') {
+      if (activePid && !isConsolidatedToken(activePid)) {
         return { allowed: true, projectIdFilter: activePid };
       }
       return { allowed: true, projectIdFilter: undefined };
@@ -173,7 +182,7 @@ async function resolveDashboardModuleAuthorization(
       )
       .map((pa: any) => pa.projectId);
 
-    if (activePid && activePid !== 'ALL') {
+    if (activePid && !isConsolidatedToken(activePid)) {
       if (!permittedPids.includes(activePid)) {
         return { allowed: false, projectIdFilter: { in: [] } };
       }
@@ -226,7 +235,7 @@ router.get('/dashboard-stats', async (req, res) => {
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      include: { projectAssignments: { where: { assignmentStatus: 'active' } } }
+      include: { projectAssignments: { where: { assignmentStatus: { in: ACTIVE_ASSIGNMENT_STATUSES } } } }
     });
 
     if (!user) {
@@ -237,10 +246,14 @@ router.get('/dashboard-stats', async (req, res) => {
       return res.status(403).json({ error: 'Forbidden: Account inactive' });
     }
 
+    if (isConsolidatedToken(activeProjectId)) {
+      activeProjectId = undefined;
+    }
+
     const hasSignedPid =
       typeof (req as any).pbacContext?.activeProjectId === 'string' &&
       Boolean((req as any).pbacContext.activeProjectId) &&
-      (req as any).pbacContext.activeProjectId !== 'ALL';
+      !isConsolidatedToken((req as any).pbacContext.activeProjectId);
 
     const verifiedSimRoleForStats =
       typeof (req as any).pbacContext?.simulatedRole === 'string'
@@ -259,14 +272,406 @@ router.get('/dashboard-stats', async (req, res) => {
         hasSignedPid &&
         !precomputedModAuth.isEffectiveAdmin &&
         !(user.projectAssignments || []).some(
-          (pa: any) => pa.assignmentStatus === 'active' && pa.projectId === activeProjectId
+          (pa: any) => isActiveAssignment(pa) && pa.projectId === activeProjectId
         )
       ) {
         return res.status(403).json({ error: 'Forbidden: No active assignment for target project' });
       }
     }
 
-    if (activeProjectId && activeProjectId !== 'ALL') {
+    // FORCE-RLS-SAFE CONSOLIDATED & PROJECT-SCOPED PORTFOLIO AGGREGATION
+    // Fixes Owner-reported discrepancy where Project Selector showed authorized projects while
+    // Dashboard displayed 0 active projects & ₱0 contract budget due to bare queries under FORCE RLS.
+    const canUseRlsDiscovery =
+      Boolean(precomputedModAuth) &&
+      typeof (backendPrismaRaw as any)?.$queryRaw === 'function' &&
+      Boolean((process.env.UBOQ_RLS_CONTEXT_SECRET || '').trim());
+
+    if (canUseRlsDiscovery && precomputedModAuth) {
+      const sv = typeof (user as any).sessionVersion === 'number' ? (user as any).sessionVersion : 0;
+      const discoveryProof = mintBackendSignedRlsProof({
+        projectId: '__PROJECT_DISCOVERY__',
+        userId: user.id,
+        sessionVersion: sv,
+      });
+
+      let discoveredIds: string[] | null = null;
+      if (discoveryProof) {
+        try {
+          const rows = (await backendPrismaRaw.$queryRaw`
+            SELECT project_id
+            FROM public.phase9_list_authorized_project_ids(
+              ${user.id}::text,
+              ${String(sv)}::text,
+              ${discoveryProof}::text
+            )
+          `) as any[];
+          discoveredIds = rows.map((r: any) => r.project_id).filter(Boolean);
+        } catch {
+          discoveredIds = null;
+        }
+      }
+
+      if (discoveredIds !== null) {
+        const isEffAdmin = precomputedModAuth.isEffectiveAdmin;
+        const assignedIds = (user.projectAssignments || [])
+          .filter((pa: any) => isActiveAssignment(pa))
+          .map((pa: any) => pa.projectId);
+        // Role simulation is strictly narrowing: if an admin simulates an ordinary role, restrict to assignedIds.
+        const effectiveAuthorizedIds = isEffAdmin
+          ? discoveredIds
+          : discoveredIds.filter((id) => assignedIds.includes(id));
+
+        if (activeProjectId && !effectiveAuthorizedIds.includes(activeProjectId)) {
+          if (hasSignedPid) {
+            return res.status(403).json({ error: 'Forbidden: No active assignment for target project' });
+          }
+          activeProjectId = undefined;
+        }
+
+        const targetProjectIds = activeProjectId ? [activeProjectId] : effectiveAuthorizedIds;
+        const scopeMode = activeProjectId
+          ? 'PROJECT'
+          : isEffAdmin
+            ? 'ALL_COMPANY'
+            : 'ALL_ASSIGNED';
+
+        const restrictedMetrics: string[] = [];
+        const unavailableMetrics: string[] = [];
+        const incompleteMetrics: string[] = [];
+
+        function runInProjectRls<T>(pid: string, fn: () => Promise<T>): Promise<T> {
+          return backendRlsStorage.run({ userId: user.id, sessionVersion: sv, projectId: pid }, fn);
+        }
+
+        const isPgDenied = (err: unknown): boolean => {
+          const e = err as Record<string, any> | null;
+          if (e?.code === '42501' || e?.meta?.code === '42501') return true;
+          return /\b42501\b|permission denied for (?:table|relation)/i.test(String(e?.message || ''));
+        };
+
+        const ACTIVE_PORTFOLIO_STATUSES = new Set(['ACTIVE', 'ONGOING', 'STARTED', 'PLANNING']);
+
+        let totalProjects = 0;
+        let totalBudget = 0;
+        let totalApprovedVOs = 0;
+        let pendingMRs = 0;
+        let totalExpenses = 0;
+        let totalPayables = 0;
+        let totalBilled = 0;
+        let totalCollected = 0;
+        let totalReceivables = 0;
+        let totalLaborCost = 0;
+        let delayedSchedules = 0;
+        let weightedAccompNumerator = 0;
+        let weightedAccompDenominator = 0;
+        let pendingPettyCash: number | null = 0;
+        let activePayrollPeriods = 0;
+        let activePurchaseOrders = 0;
+        let expectedDeliveries = 0;
+        let openCanvassing = 0;
+        let totalWorkers: number | null = 0;
+        let totalAccomplishments = 0;
+        let totalIssuances = 0;
+        let totalDailyLogs = 0;
+        let totalDocuments = 0;
+        let totalJobOrders = 0;
+        let totalVariationOrders = 0;
+        let singleProjectName: string | null = null;
+        const supplierIdSet = new Set<string>();
+
+        const canProj = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PROJECT_MANAGEMENT').allowed;
+        const canFin = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'FINANCE').allowed;
+        const canProc = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'MATERIALS_REQUEST', 'PROCUREMENT').allowed;
+        const canExp = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'EXPENSES', 'FINANCE').allowed;
+        const canAp = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PAYMENT_ISSUANCE', 'FINANCE').allowed;
+        const canSub = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'SUBCONTRACTING', 'FINANCE').allowed;
+        const canBoq = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'BOQ', 'ACCOMPLISHMENTS').allowed;
+        const canPc = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PETTY_CASH', 'FINANCE').allowed;
+        const canPay = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PAYROLL').allowed;
+        const canPo = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'PURCHASE_ORDER', 'PROCUREMENT').allowed;
+        const canDel = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'DELIVERY_RECEIVING').allowed;
+        const canWrk = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'WORKER_DATABASE').allowed;
+        const canAcc = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'ACCOMPLISHMENTS').allowed;
+        const canIss = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'MATERIAL_ISSUANCE').allowed;
+        const canDoc = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'DOCUMENTS').allowed;
+        const canJo = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'SUBCONTRACTING', 'JOB_ORDERS').allowed;
+        const canVo = precomputedModAuth.scopedProjectFilterForModules(activeProjectId, effectiveAuthorizedIds, 'VARIATION_ORDERS').allowed;
+
+        if (!canFin) restrictedMetrics.push('totalBudget', 'totalPayables', 'totalBilled', 'totalCollected');
+        if (!canProc) restrictedMetrics.push('pendingMRs', 'openCanvassing');
+        if (!canPay) restrictedMetrics.push('activePayrollPeriods', 'totalLaborCost');
+
+        let cursor = 0;
+        const concurrency = 6;
+        const workerFn = async () => {
+          while (cursor < targetProjectIds.length) {
+            const pid = targetProjectIds[cursor++];
+            try {
+              await runInProjectRls(pid, async () => {
+                const proj = await prisma.project.findUnique({
+                  where: { id: pid },
+                  select: { id: true, name: true, status: true, contractAmount: true },
+                });
+                if (!proj) return;
+                if (activeProjectId && proj.id === activeProjectId) {
+                  singleProjectName = proj.name;
+                }
+                const st = String(proj.status || '').toUpperCase();
+                if (!activeProjectId && !ACTIVE_PORTFOLIO_STATUSES.has(st)) {
+                  return;
+                }
+
+                if (canProj && ACTIVE_PORTFOLIO_STATUSES.has(st)) {
+                  totalProjects += 1;
+                }
+                if (canFin) {
+                  totalBudget += Number(proj.contractAmount || 0);
+                }
+
+                const [
+                  voSum,
+                  mrCnt,
+                  canvCnt,
+                  poCnt,
+                  delCnt,
+                  expSum,
+                  apList,
+                  sbList,
+                  boqAgg,
+                  billList,
+                  paySum,
+                  ppCnt,
+                  accCnt,
+                  issCnt,
+                  dtrCnt,
+                  docCnt,
+                  uboqDocCnt,
+                  joCnt,
+                  voCnt,
+                  schedDelayCnt,
+                ] = await Promise.all([
+                  canFin || canVo
+                    ? prisma.variationOrder.aggregate({ where: { projectId: pid, currentStatus: 'APPROVED' }, _sum: { netVariationAmount: true } })
+                    : null,
+                  canProc ? prisma.materialRequest.count({ where: { projectId: pid, status: { in: ['PENDING', 'SUBMITTED', 'FOR_REVIEW'] } } }) : 0,
+                  canProc ? prisma.canvassForm.count({ where: { projectId: pid, status: { in: ['DRAFT', 'PENDING', 'OPEN', 'FOR_REVIEW'] } } }) : 0,
+                  canPo ? prisma.purchaseOrder.count({ where: { mr: { projectId: pid }, status: { in: ['PENDING', 'APPROVED', 'PARTIAL_DELIVERY'] } } }) : 0,
+                  canDel ? prisma.purchaseOrder.count({ where: { mr: { projectId: pid }, status: { in: ['APPROVED', 'PARTIAL_DELIVERY'] } } }) : 0,
+                  canExp ? prisma.expense.aggregate({ where: { projectId: pid, status: { in: ['APPROVED', 'PAID'] } }, _sum: { amount: true } }) : null,
+                  canAp
+                    ? prisma.accountsPayable.findMany({
+                        where: { po: { mr: { projectId: pid } }, status: { not: 'PAID' } },
+                        select: { amount: true, paidAmount: true, status: true, supplierId: true },
+                      })
+                    : [],
+                  canSub
+                    ? prisma.subcontractBilling.aggregate({
+                        where: { projectId: pid, paymentStatus: { not: 'PAID' } },
+                        _sum: { remainingBalance: true },
+                      })
+                    : null,
+                  canBoq
+                    ? prisma.awardedBOQItem.aggregate({
+                        where: { projectId: pid },
+                        _sum: { amountAccomplished: true, totalCost: true },
+                      })
+                    : null,
+                  canFin
+                    ? prisma.billing.findMany({
+                        where: { projectId: pid, status: { in: ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'] } },
+                        select: {
+                          billingType: true,
+                          currentBillingAmount: true,
+                          deductions: { select: { netAmountDue: true } },
+                          payments: { select: { amountPaid: true, paymentStatus: true } },
+                        },
+                      })
+                    : [],
+                  canPay ? prisma.payroll.aggregate({ where: { projectId: pid, paymentStatus: 'PAID' }, _sum: { netPay: true } }) : null,
+                  canPay ? prisma.payrollPeriod.count({ where: { projectId: pid, status: { in: ['DRAFT', 'PROCESSING', 'PENDING_APPROVAL'] } } }) : 0,
+                  canAcc ? prisma.accomplishment.count({ where: { projectId: pid } }) : 0,
+                  canIss ? prisma.materialIssuance.count({ where: { projectId: pid } }) : 0,
+                  canPay ? prisma.dailyTimeRecord.count({ where: { projectId: pid } }) : 0,
+                  canDoc ? prisma.document.count({ where: { projectId: pid } }) : 0,
+                  canDoc ? prisma.uboqSourceDocument.count({ where: { projectId: pid } }) : 0,
+                  canJo ? prisma.jobOrder.count({ where: { projectId: pid } }) : 0,
+                  canVo ? prisma.variationOrder.count({ where: { projectId: pid } }) : 0,
+                  canProj ? prisma.scheduleDelayRecord.count({ where: { schedule: { projectId: pid } } }) : 0,
+                ]);
+
+                if (voSum?._sum?.netVariationAmount) totalApprovedVOs += Number(voSum._sum.netVariationAmount || 0);
+                pendingMRs += Number(mrCnt || 0);
+                openCanvassing += Number(canvCnt || 0);
+                activePurchaseOrders += Number(poCnt || 0);
+                expectedDeliveries += Number(delCnt || 0);
+                if (expSum?._sum?.amount) totalExpenses += Number(expSum._sum.amount || 0);
+
+                for (const ap of apList) {
+                  if (ap.supplierId) supplierIdSet.add(ap.supplierId);
+                  if (String(ap.status || '').toUpperCase() === 'ACCRUED') {
+                    totalPayables += Number(ap.amount || 0);
+                  } else {
+                    totalPayables += Math.max(0, Number(ap.amount || 0) - Number(ap.paidAmount || 0));
+                  }
+                }
+                if (sbList?._sum?.remainingBalance) {
+                  totalPayables += Number(sbList._sum.remainingBalance || 0);
+                }
+
+                if (boqAgg?._sum) {
+                  weightedAccompNumerator += Number(boqAgg._sum.amountAccomplished || 0);
+                  weightedAccompDenominator += Number(boqAgg._sum.totalCost || 0);
+                }
+
+                for (const b of billList) {
+                  const bType = String(b.billingType || 'PROGRESS').trim().toUpperCase().replace(/[\s-]+/g, '_');
+                  const isRevenue = !['DOWNPAYMENT', 'DOWN_PAYMENT', 'MOBILIZATION_ADVANCE', 'MOBILIZATION', 'ADVANCE_PAYMENT', 'RETENTION_RELEASE', 'RETENTION'].includes(bType);
+                  if (isRevenue) totalBilled += Number(b.currentBillingAmount || 0);
+                  const netCollectible = Number(b.deductions?.[0]?.netAmountDue ?? b.currentBillingAmount ?? 0);
+                  const paid = (b.payments || []).reduce((acc, pmt) => {
+                    const ps = String(pmt.paymentStatus || '').toUpperCase();
+                    if (['REVERSED', 'VOID', 'CANCELLED', 'BOUNCED', 'DRAFT', 'FOR_VERIFICATION', 'PENDING'].includes(ps)) return acc;
+                    return acc + Number(pmt.amountPaid || 0);
+                  }, 0);
+                  totalCollected += paid;
+                  if (bType !== 'RETENTION_RELEASE') {
+                    totalReceivables += Math.max(0, netCollectible - paid);
+                  }
+                }
+
+                if (paySum?._sum?.netPay) totalLaborCost += Number(paySum._sum.netPay || 0);
+                activePayrollPeriods += Number(ppCnt || 0);
+                totalAccomplishments += Number(accCnt || 0);
+                totalIssuances += Number(issCnt || 0);
+                totalDailyLogs += Number(dtrCnt || 0);
+                totalDocuments += Number(docCnt || 0) + Number(uboqDocCnt || 0);
+                totalJobOrders += Number(joCnt || 0);
+                totalVariationOrders += Number(voCnt || 0);
+                delayedSchedules += Number(schedDelayCnt || 0);
+
+                if (canPc && pendingPettyCash !== null) {
+                  try {
+                    pendingPettyCash += await prisma.pettyCashAccount.count({
+                      where: { projectId: pid, currentBalance: { lt: 5000 } },
+                    });
+                  } catch (err) {
+                    if (isPgDenied(err)) {
+                      pendingPettyCash = null;
+                      if (!unavailableMetrics.includes('pendingPettyCash')) unavailableMetrics.push('pendingPettyCash');
+                    }
+                  }
+                }
+
+                if (canWrk && totalWorkers !== null) {
+                  try {
+                    totalWorkers += await prisma.worker.count({ where: { projectId: pid } });
+                  } catch (err) {
+                    if (isPgDenied(err)) {
+                      totalWorkers = null;
+                      if (!unavailableMetrics.includes('totalWorkers')) unavailableMetrics.push('totalWorkers');
+                    }
+                  }
+                }
+              });
+            } catch {
+              // Skip any project that fails per-project RLS boundary cleanly
+            }
+          }
+        };
+
+        await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, targetProjectIds.length)) }, () => workerFn()));
+
+        const totalUsers =
+          isEffAdmin && precomputedModAuth.canViewModule('USERS')
+            ? await prisma.user.count({ where: { status: 'ACTIVE' } })
+            : 0;
+        const pendingAIOverrides =
+          isEffAdmin && precomputedModAuth.canViewModule('AI_VALIDATION', 'AI_COMMAND_CENTER')
+            ? await prisma.aIValidationOverride.count({ where: { approvedBy: null } })
+            : 0;
+        const totalAuditLogs =
+          isEffAdmin && precomputedModAuth.canViewModule('SYSTEM_ROLES')
+            ? await prisma.auditLog.count()
+            : 0;
+
+        let totalSubcontractors: number | null = 0;
+        if (isEffAdmin && precomputedModAuth.canViewModule('SUBCONTRACTING')) {
+          try {
+            totalSubcontractors = await prisma.subcontractor.count();
+          } catch (err) {
+            if (isPgDenied(err)) {
+              totalSubcontractors = null;
+              unavailableMetrics.push('totalSubcontractors');
+            }
+          }
+        }
+        const totalSuppliers =
+          isEffAdmin && canProc && !activeProjectId
+            ? await prisma.supplier.count()
+            : supplierIdSet.size;
+
+        let accomplishmentPercentage: number | null = 0;
+        if (canBoq) {
+          if (weightedAccompDenominator > 0) {
+            accomplishmentPercentage = Number(((weightedAccompNumerator / weightedAccompDenominator) * 100).toFixed(2));
+          } else {
+            accomplishmentPercentage = null;
+            unavailableMetrics.push('accomplishmentPercentage');
+            incompleteMetrics.push('Weighted physical accomplishment unavailable (no priced Awarded BOQ baseline yet)');
+          }
+        }
+
+        const scopeLabel =
+          scopeMode === 'PROJECT'
+            ? singleProjectName || activeProjectId || 'Selected Project'
+            : scopeMode === 'ALL_COMPANY'
+              ? `All Authorized Company Projects (${totalProjects} active/planning)`
+              : `All My Assigned Projects (${totalProjects} active/planning)`;
+
+        return res.json({
+          totalProjects,
+          scopedProjectCount: targetProjectIds.length,
+          scopeMode,
+          scopeLabel,
+          pendingMRs,
+          pendingMRFs: pendingMRs,
+          totalBudget: Number(totalBudget.toFixed(2)),
+          totalApprovedVOs: Number(totalApprovedVOs.toFixed(2)),
+          revisedContractAmount: Number((totalBudget + totalApprovedVOs).toFixed(2)),
+          totalUsers,
+          totalExpenses: Number(totalExpenses.toFixed(2)),
+          totalPayables: Number(totalPayables.toFixed(2)),
+          totalBilled: Number(totalBilled.toFixed(2)),
+          totalCollected: Number(totalCollected.toFixed(2)),
+          totalReceivables: Number(totalReceivables.toFixed(2)),
+          totalLaborCost: Number(totalLaborCost.toFixed(2)),
+          delayedSchedules,
+          accomplishmentPercentage,
+          pendingAIOverrides,
+          pendingPettyCash,
+          activePayrollPeriods,
+          activePurchaseOrders,
+          expectedDeliveries,
+          openCanvassing,
+          totalWorkers,
+          totalSubcontractors,
+          totalSuppliers,
+          totalAccomplishments,
+          totalIssuances,
+          totalAuditLogs,
+          totalDailyLogs,
+          totalDocuments,
+          totalJobOrders,
+          totalVariationOrders,
+          ...(unavailableMetrics.length > 0 ? { unavailableMetrics } : {}),
+          ...(restrictedMetrics.length > 0 ? { restrictedMetrics } : {}),
+          ...(incompleteMetrics.length > 0 ? { incompleteMetrics } : {}),
+        });
+      }
+    }
+
+    if (activeProjectId && !isConsolidatedToken(activeProjectId)) {
       const projectExists = await prisma.project.findUnique({ where: { id: activeProjectId } });
       if (!projectExists) {
         if (hasSignedPid) {
@@ -778,69 +1183,59 @@ router.post('/:id/assign-manager', async (req, res) => {
 });
 
 router.delete('/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-    if (!id || id.toLowerCase() === 'dashboard-stats') {
-      return res.status(400).json({ success: false, error: 'Invalid project identifier' });
+  // PERMANENTLY RETIRED — Direct Ungoverned Project Deletion Bypass.
+  // All project deletion, transaction reset, archive, and recovery operations MUST flow through
+  // dual-control Project Director request + independent SUPER_ADMIN step-up approval under
+  // /api/settings/project-governance/**.
+  const { id } = req.params;
+  const { userId } = getPbacContext(req);
+  const ipAddress = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
+  if (userId) {
+    try {
+      await prisma.auditLog.create({
+        data: {
+          userId,
+          userRole: req.user?.role || 'UNKNOWN',
+          moduleName: 'PROJECT_MANAGEMENT',
+          transactionId: id || null,
+          actionType: 'UNGOVERNED_PROJECT_DELETE_BLOCKED',
+          remarks: `Blocked direct DELETE /api/projects/${id} bypassing governed ProjectLifecycleRequest workflow.`,
+        },
+      });
+    } catch {
+      // Best-effort audit record; always fail closed
     }
-    const { userId } = getPbacContext(req);
-
-    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized: Please log in' });
-
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) return res.status(401).json({ success: false, error: 'Unauthorized: User not found' });
-    if ((user.status && user.status !== 'ACTIVE') || (user.lockedUntil && user.lockedUntil > new Date())) {
-      return res.status(403).json({ success: false, error: 'Forbidden: Account inactive' });
-    }
-    const verifiedDeleteSimRole =
-      typeof (req as any).pbacContext?.simulatedRole === 'string'
-        ? (req as any).pbacContext.simulatedRole
-        : undefined;
-
-    // Authoritative DB role governs destructive actions; x-simulated-role cannot grant delete authority.
-    if (
-      (user.role !== 'SUPER_ADMIN' && user.role !== 'SYSTEM_ADMIN') ||
-      (verifiedDeleteSimRole && verifiedDeleteSimRole !== 'SUPER_ADMIN' && verifiedDeleteSimRole !== 'SYSTEM_ADMIN')
-    ) {
-      return res.status(403).json({ success: false, error: 'Unauthorized: Only SUPER_ADMIN can delete projects' });
-    }
-    const [deletePrimaryRole, deleteAssignedRoles]: [any, any[]] = await Promise.all([
-      findRoleExactThenAdminAlias(user.role, false),
-      prisma.userRole.findMany({
-        where: { userId: user.id },
-        include: { role: true },
-      }),
-    ]);
-    const deleteHasGuest =
-      GUEST_ROLE_CODES.has(user.role) ||
-      GUEST_ROLE_CODES.has(deletePrimaryRole?.roleCode) ||
-      GUEST_ROLE_CODES.has(deletePrimaryRole?.roleName) ||
-      deleteAssignedRoles.some(
-        ({ role }: any) =>
-          role?.isActive && (GUEST_ROLE_CODES.has(role.roleCode) || GUEST_ROLE_CODES.has(role.roleName))
-      );
-    if (!deletePrimaryRole?.isActive || deleteHasGuest) {
-      return res.status(403).json({ success: false, error: 'Unauthorized: Active SUPER_ADMIN role required' });
-    }
-    if (verifiedDeleteSimRole) {
-      const simDeleteRole: any = await findRoleExactThenAdminAlias(verifiedDeleteSimRole, false);
-      if (
-        !simDeleteRole?.isActive ||
-        GUEST_ROLE_CODES.has(verifiedDeleteSimRole) ||
-        GUEST_ROLE_CODES.has(simDeleteRole.roleCode) ||
-        GUEST_ROLE_CODES.has(simDeleteRole.roleName)
-      ) {
-        return res.status(403).json({ success: false, error: 'Unauthorized: Active simulated SUPER_ADMIN role required' });
-      }
-    }
-
-    await invokeH02ProjectMutation(req, 'DELETE_EMPTY_PROJECT', id);
-
-    res.json({ success: true });
-  } catch {
-    console.error('Error deleting project');
-    res.status(500).json({ success: false, error: 'Failed to delete project' });
   }
+  try {
+    await prisma.securityEvent.createMany({
+      data: [{
+        category: 'GOVERNANCE_POLICY_VIOLATION',
+        threatType: 'UNGOVERNED_PROJECT_DELETE_ATTEMPT',
+        severity: 'HIGH',
+        riskScore: 80,
+        sourceIp: ipAddress,
+        userId: userId || null,
+        userEmail: req.user?.email || null,
+        userRole: req.user?.role || 'UNKNOWN',
+        projectId: id && !isConsolidatedToken(id) ? id : null,
+        module: 'PROJECT_MANAGEMENT',
+        endpoint: `/api/projects/${id}`,
+        method: 'DELETE',
+        actionAttempted: 'DIRECT_PROJECT_DELETE',
+        status: 'BLOCKED',
+        blocked: true,
+        message: `Blocked direct DELETE /api/projects/${id}; governed dual-control workflow in Settings is mandatory.`,
+      }],
+    });
+  } catch {
+    // Best-effort SOC telemetry; always fail closed
+  }
+  return res.status(410).json({
+    success: false,
+    code: 'GOVERNED_PROJECT_DELETE_REQUIRED',
+    error:
+      'Direct project deletion has been retired. An assigned Project Director must submit a justified request under Settings -> Project Reset, Deletion & Recovery Management for separate Super Administrator step-up approval.',
+  });
 });
 
 const GUEST_ROLE_CODES = new Set(['GUEST USER', 'GUEST_USER']);

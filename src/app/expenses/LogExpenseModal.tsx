@@ -2,21 +2,24 @@
 
 import React, { useState, useTransition, useEffect } from 'react';
 import { logDirectExpense, getConsolidatedItemsForProject } from '@/app/actions/financeActions';
+import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 import { useRouter } from 'next/navigation';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 
 interface Props {
-  projects: { id: string; name: string }[];
+  projects: { id: string; name: string; status?: string | null; contractNumber?: string | null }[];
   users: { id: string; name: string | null }[];
+  activeProject?: { id: string; name: string; status?: string | null; contractNumber?: string | null } | null;
   onClose: () => void;
 }
 
-export default function LogExpenseModal({ projects, users, onClose }: Props) {
+export default function LogExpenseModal({ projects, users, activeProject = null, onClose }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const [projectId, setProjectId] = useState(projects[0]?.id || '');
+  const [projectId, setProjectId] = useState(activeProject?.id || '');
+  const [scopeDrifted, setScopeDrifted] = useState(false);
   const [boqItems, setBoqItems] = useState<any[]>([]);
   const [selectedBoqItemId, setSelectedBoqItemId] = useState('');
   const [isBoqDropdownOpen, setIsBoqDropdownOpen] = useState(false);
@@ -99,6 +102,16 @@ export default function LogExpenseModal({ projects, users, onClose }: Props) {
 
   function handleSubmit() {
     setError('');
+
+    if (scopeDrifted) {
+      setError('Active project scope changed in another tab. Close and reopen this form to prevent a wrong-project expense.');
+      return;
+    }
+
+    if (!projectId) {
+      setError('Please select a target project before logging this expense.');
+      return;
+    }
 
     if (!voucherNo || !date || !description || (loggingMode === 'SINGLE' && !supplierName) || (loggingMode === 'SINGLE' && netAmount === '')) {
       setError('Please fill out all required fields.');
@@ -183,13 +196,28 @@ export default function LogExpenseModal({ projects, users, onClose }: Props) {
         </div>
 
         <div style={{ padding: '20px 30px', overflowY: 'auto', flex: 1 }}>
+          {activeProject && (
+            <InheritedProjectField
+              projectId={activeProject.id}
+              projectName={activeProject.name}
+              projectStatus={activeProject.status}
+              contractNumber={activeProject.contractNumber}
+              formKey="expense-log"
+              formLabel="Log Direct Expense"
+              isDirty={Boolean(voucherNo.trim() || description.trim() || netAmount !== '')}
+              onScopeDrift={setScopeDrifted}
+            />
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '20px' }}>
-            <div>
-              <label style={{ display: 'block', marginBottom: '5px', fontSize: '0.85rem', color: '#aaa' }}>Project *</label>
-              <select value={projectId} onChange={e => setProjectId(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '6px', backgroundColor: '#16213e', color: '#fff', border: '1px solid var(--glass-border)' }}>
-                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </div>
+            {!activeProject && (
+              <div>
+                <label style={{ display: 'block', marginBottom: '5px', fontSize: '0.85rem', color: '#aaa' }}>Project * (Consolidated Scope — Choose One)</label>
+                <select value={projectId} onChange={e => setProjectId(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '6px', backgroundColor: '#16213e', color: '#fff', border: '1px solid var(--glass-border)' }}>
+                  <option value="">-- Select Target Project --</option>
+                  {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+            )}
             <div style={{ position: 'relative' }}>
               <label style={{ display: 'block', marginBottom: '5px', fontSize: '0.85rem', color: '#aaa' }}>Link to BOQ Item (Optional)</label>
               <div style={{ display: 'flex', gap: '8px' }}>
@@ -484,7 +512,7 @@ export default function LogExpenseModal({ projects, users, onClose }: Props) {
             <button type="button" onClick={onClose} disabled={isPending} style={{ padding: '10px 20px', borderRadius: '8px', border: '1px solid var(--glass-border)', backgroundColor: 'transparent', color: '#fff', cursor: 'pointer' }}>
               Cancel
             </button>
-            <button type="button" onClick={handleSubmit} disabled={isPending} style={{ padding: '10px 24px', borderRadius: '8px', border: 'none', backgroundColor: 'var(--accent-color)', color: '#000', fontWeight: 'bold', cursor: 'pointer' }}>
+            <button type="button" onClick={handleSubmit} disabled={isPending || !projectId || scopeDrifted} style={{ padding: '10px 24px', borderRadius: '8px', border: 'none', backgroundColor: 'var(--accent-color)', color: '#000', fontWeight: 'bold', cursor: (isPending || !projectId || scopeDrifted) ? 'not-allowed' : 'pointer', opacity: (isPending || !projectId || scopeDrifted) ? 0.65 : 1 }}>
               {isPending ? 'Saving...' : 'Log Expense'}
             </button>
           </div>
