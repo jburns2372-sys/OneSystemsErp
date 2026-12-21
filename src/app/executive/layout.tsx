@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import ExecutiveChatbot from './ExecutiveChatbot';
 import GlobalProjectSelector from './GlobalProjectSelector';
+import TrainingEnvironmentBanner from '@/components/layout/TrainingEnvironmentBanner';
 import { logout } from '@/app/actions/auth';
 import { getGlobalProjectsAndContext } from '@/app/actions/executiveContextActions';
 
@@ -42,7 +43,9 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
   ];
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f3f4f6' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', backgroundColor: '#f3f4f6' }}>
+      <TrainingEnvironmentBanner />
+      <div style={{ display: 'flex', flex: 1, minHeight: 0, backgroundColor: '#f3f4f6' }}>
 
       {isMobile && isMobileMenuOpen && (
         <div
@@ -200,7 +203,7 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
         {/* Global Executive AI Chatbot */}
         <ExecutiveChatbot />
       </main>
-
+      </div>
     </div>
   );
 }

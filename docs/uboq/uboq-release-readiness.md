@@ -86,3 +86,12 @@
 - **Build Safety:** `package.json` `scripts.build` verified strictly as `"prisma generate && next build"` with zero `prisma db push`, `--accept-data-loss`, or `migrate reset` invocations.
 - **Logical Backup & Restore Readiness:** Verified PostgreSQL 18 `pg_dump` plain-SQL and custom (`-Fc`) schema archives plus `pg_restore --list` TOC validation across all `252` public base tables, RLS policies, and security functions.
 - **Rollback Model:** In-place `_prisma_migrations` row deletion or `checksum`/`finished_at` mutation is permanently blocked (`42501`) by `trg_uboq_guard_prisma_migration_ledger` (Migrations `#37`/`#38`). Failed DDL transactions roll back atomically before `finished_at` is set; post-apply recovery uses pre-deployment logical backup / PITR snapshot restore or a forward-only compensating migration.
+
+---
+
+## 6. Carried Non-Blocking Release Register Items (Section 58–59 Security Reviews)
+
+| ID | Severity | Source Receipt | Exact Description | Disposition | Training Exercise Impact |
+|---|---|---|---|---|---|
+| **`S59-L03`** | `LOW` | Independent Delta Security Review (`50d0921..4923d12`, `7ed010f7`, verdict `PASS WITH MINOR NOTES`) | Server-side cross-tab drift guard `assertProjectMutationContext` is wired on `generateMRFFromConsolidated`, `logDirectExpense`, and `createIssuanceSlip`; remaining creation modals (Subcontracting, Job Orders, Equipment, Variation Orders, Payroll, Petty Cash) rely on client-side `scopeDrifted` (`useProjectScopeGuard`) plus backend `requireAuth`/PBAC/`FORCE RLS` (no unauthorized or consolidated-scope writes possible). | `NON_BLOCKING_LOW_CARRIED_FOR_HYGIENE` (schedule harmonization in post-training hygiene pass before G11–G15 Production cutover if desired) | **Non-blocking** for Dual-Project Training V1.1 (client-side cross-tab guard + backend PBAC/FORCE RLS prevent wrong-project and consolidated-scope mutations). |
+| **`M55-L02`** | `LOW` | Independent Delta Security Review (`309a60d9..50d0921`, `7ed010f7`, verdict `PASS WITH MINOR NOTES`) | Project governance lifecycle cleanup hygiene note carried from Section 58 (`[M55-L01]` closed in `4923d12`). | `NON_BLOCKING_LOW_CARRIED_FOR_HYGIENE` | **Non-blocking** for Dual-Project Training V1.1. |

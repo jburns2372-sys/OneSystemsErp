@@ -8,6 +8,7 @@ import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
 import MainContentWrapper from '@/components/layout/MainContentWrapper';
 import Topbar from '@/components/layout/Topbar';
+import TrainingEnvironmentBanner from '@/components/layout/TrainingEnvironmentBanner';
 import { Toaster } from 'sonner';
 import FloatingAIAssistant from '@/components/FloatingAIAssistant';
 
@@ -73,6 +74,7 @@ export default async function RootLayout({
   return (
     <html lang="en">
       <body className={`${inter.className} ${permissions?.IS_GUEST_USER ? 'is-guest-user' : ''}`}>
+        <TrainingEnvironmentBanner />
         <OfflineSyncProvider>
           <DatePickerEnforcer />
           <MainContentWrapper permissions={permissions} user={user} topbar={userId ? <Topbar /> : null}>

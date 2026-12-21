@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { get, put } from '@vercel/blob';
 
 const RECOVERY_MAGIC = Buffer.from('OSERPRV1', 'ascii'); // 8-byte header
@@ -52,7 +54,70 @@ async function streamToBuffer(stream: ReadableStream<Uint8Array> | null): Promis
   return Buffer.concat(chunks);
 }
 
+function createLocalDurableTransport(baseDir: string): RecoveryVaultTransport {
+  const root = path.resolve(baseDir);
+  return {
+    async putEncrypted(pathname: string, envelope: Buffer) {
+      const target = path.resolve(root, pathname);
+      if (!target.startsWith(root + path.sep) && target !== root) {
+        throw new Error('RECOVERY_VAULT_PATH_TRAVERSAL_BLOCKED');
+      }
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, envelope, { flag: 'wx' });
+    },
+    async getEncrypted(pathname: string) {
+      const target = path.resolve(root, pathname);
+      if (!target.startsWith(root + path.sep) && target !== root) {
+        throw new Error('RECOVERY_VAULT_PATH_TRAVERSAL_BLOCKED');
+      }
+      return fs.readFile(target);
+    },
+  };
+}
+
 function resolveVaultConfig() {
+  const backendMode = (process.env.UBOQ_VAULT_BACKEND || '').trim().toLowerCase();
+  const isProd = process.env.NODE_ENV === 'production';
+
+  // Unconditional production fail-closed guard matching vault-storage.ts
+  if (isProd && backendMode === 'local_durable') {
+    throw new Error('RECOVERY_VAULT_PROD_LOCAL_FORBIDDEN: local_durable recovery storage is prohibited in production');
+  }
+
+  const keyHex = (process.env.UBOQ_VAULT_ENCRYPTION_KEY || '').trim();
+  if (!/^[0-9a-fA-F]{64}$/.test(keyHex)) {
+    throw new Error('RECOVERY_VAULT_KEY_MISSING: 64-hex UBOQ_VAULT_ENCRYPTION_KEY required');
+  }
+
+  const envNamespace = sanitizeSegment(
+    (process.env.UBOQ_VAULT_ENV_NAMESPACE || process.env.VERCEL_ENV || 'preview').trim().toLowerCase(),
+    'ENV_NAMESPACE'
+  );
+
+  if (backendMode === 'local_durable') {
+    const localDir = (process.env.UBOQ_LOCAL_VAULT_DIR || '').trim();
+    if (!localDir) {
+      throw new Error('RECOVERY_VAULT_LOCAL_DIR_REQUIRED: UBOQ_LOCAL_VAULT_DIR required for local_durable mode');
+    }
+    const storeId = 'store_localdurable';
+    const derivedKey = Buffer.from(
+      crypto.hkdfSync(
+        'sha256',
+        Buffer.from(keyHex, 'hex'),
+        Buffer.from(storeId, 'utf8'),
+        Buffer.from(`OSERP_PROJECT_RECOVERY_V1|${envNamespace}`, 'utf8'),
+        32
+      )
+    );
+    return {
+      storeId,
+      envNamespace,
+      derivedKey,
+      authOpts: {} as { token?: string; oidcToken?: string; storeId?: string },
+      localDir,
+    };
+  }
+
   const rwToken = (
     process.env.UBOQ_VAULT_BLOB_READ_WRITE_TOKEN ||
     process.env.BLOB_READ_WRITE_TOKEN ||
@@ -75,16 +140,6 @@ function resolveVaultConfig() {
     throw new Error('RECOVERY_VAULT_STORAGE_UNAVAILABLE: Private Vercel Blob credentials required');
   }
 
-  const keyHex = (process.env.UBOQ_VAULT_ENCRYPTION_KEY || '').trim();
-  if (!/^[0-9a-fA-F]{64}$/.test(keyHex)) {
-    throw new Error('RECOVERY_VAULT_KEY_MISSING: 64-hex UBOQ_VAULT_ENCRYPTION_KEY required');
-  }
-
-  const envNamespace = sanitizeSegment(
-    (process.env.UBOQ_VAULT_ENV_NAMESPACE || process.env.VERCEL_ENV || 'preview').trim().toLowerCase(),
-    'ENV_NAMESPACE'
-  );
-
   const derivedKey = Buffer.from(
     crypto.hkdfSync(
       'sha256',
@@ -99,7 +154,7 @@ function resolveVaultConfig() {
     ? { token: rwToken }
     : { oidcToken, storeId: rawStoreEnv || undefined };
 
-  return { storeId, envNamespace, derivedKey, authOpts };
+  return { storeId, envNamespace, derivedKey, authOpts, localDir: null as string | null };
 }
 
 function createVercelBlobTransport(authOpts: { token?: string; oidcToken?: string; storeId?: string }): RecoveryVaultTransport {
@@ -182,7 +237,9 @@ export async function writeAndVerifyRecoverySnapshot(
   const aad = buildAad(cfg.storeId, cfg.envNamespace, projectId, snapshotId, plaintextSha256);
 
   const envelope = encryptRecoveryEnvelope(plaintext, cfg.derivedKey, aad);
-  const transport = transportOverride ?? createVercelBlobTransport(cfg.authOpts);
+  const transport =
+    transportOverride ??
+    (cfg.localDir ? createLocalDurableTransport(cfg.localDir) : createVercelBlobTransport(cfg.authOpts));
 
   await transport.putEncrypted(pathname, envelope);
 
@@ -234,7 +291,9 @@ export async function readAndVerifyRecoverySnapshotRaw(
   }
 
   const aad = buildAad(cfg.storeId, cfg.envNamespace, projectId, snapshotId, expectedSha256);
-  const transport = transportOverride ?? createVercelBlobTransport(cfg.authOpts);
+  const transport =
+    transportOverride ??
+    (cfg.localDir ? createLocalDurableTransport(cfg.localDir) : createVercelBlobTransport(cfg.authOpts));
   const envelope = await transport.getEncrypted(pathname);
   const decrypted = decryptRecoveryEnvelope(envelope, cfg.derivedKey, aad);
   const actualSha256 = crypto.createHash('sha256').update(decrypted).digest('hex');
