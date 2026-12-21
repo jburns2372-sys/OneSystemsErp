@@ -42,9 +42,16 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       }
     );
   } catch (error: any) {
-    if (error.message === 'SCHEDULE_VERSION_CONFLICT') {
+    const msg = String(error?.message || '');
+    if (msg.includes('Access Denied') || msg.includes('DENIED') || msg.includes('Unauthorized')) {
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
+    if (msg === 'SCHEDULE_VERSION_CONFLICT') {
       return NextResponse.json({ error: 'SCHEDULE_VERSION_CONFLICT' }, { status: 409 });
     }
-    return NextResponse.json({ error: error.message || 'Failed to create schedule revision' }, { status: 500 });
+    if (msg === 'REVISION_REASON_REQUIRED') {
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
+    return NextResponse.json({ error: msg || 'Failed to create schedule revision' }, { status: 500 });
   }
 }

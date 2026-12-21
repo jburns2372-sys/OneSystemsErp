@@ -50,8 +50,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     if (msg === 'REASON_REQUIRED') {
       return NextResponse.json({ error: 'A clear reason is required to return the schedule for correction.' }, { status: 400 });
     }
-    if (msg === 'SCHEDULE_VERSION_CONFLICT') {
-      return NextResponse.json({ error: 'SCHEDULE_VERSION_CONFLICT' }, { status: 409 });
+    if (msg === 'SCHEDULE_VERSION_CONFLICT' || msg.includes('INVALID_WORKFLOW_TRANSITION')) {
+      return NextResponse.json({ error: msg }, { status: 409 });
     }
     return NextResponse.json({ error: msg || 'Failed to return schedule' }, { status: 500 });
   }

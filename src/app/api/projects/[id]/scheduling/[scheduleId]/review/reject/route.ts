@@ -42,9 +42,13 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       }
     );
   } catch (error: any) {
-    if (error.message === 'SCHEDULE_VERSION_CONFLICT') {
-      return NextResponse.json({ error: 'SCHEDULE_VERSION_CONFLICT' }, { status: 409 });
+    const msg = String(error?.message || '');
+    if (msg.includes('Access Denied') || msg.includes('DENIED') || msg.includes('Unauthorized')) {
+      return NextResponse.json({ error: msg }, { status: 403 });
     }
-    return NextResponse.json({ error: error.message || 'Failed to reject schedule' }, { status: 500 });
+    if (msg === 'SCHEDULE_VERSION_CONFLICT' || msg.includes('INVALID_WORKFLOW_TRANSITION')) {
+      return NextResponse.json({ error: msg }, { status: 409 });
+    }
+    return NextResponse.json({ error: msg || 'Failed to reject schedule' }, { status: 500 });
   }
 }

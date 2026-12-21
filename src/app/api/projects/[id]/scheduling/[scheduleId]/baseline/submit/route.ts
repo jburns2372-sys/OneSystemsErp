@@ -44,8 +44,8 @@ async function _rls_POST(req: Request, { params }: { params: Promise<{ id: strin
     if (msg.includes('Unauthorized') || msg.includes('SELF_APPROVAL_DENIED')) {
       return NextResponse.json({ error: msg }, { status: 403 });
     }
-    if (msg === 'SCHEDULE_VERSION_CONFLICT' || msg.includes('Concurrency')) {
-      return NextResponse.json({ error: 'SCHEDULE_VERSION_CONFLICT' }, { status: 409 });
+    if (msg === 'SCHEDULE_VERSION_CONFLICT' || msg.includes('Concurrency') || msg.includes('Missing prerequisite approvals') || msg.includes('Invalid status')) {
+      return NextResponse.json({ error: msg }, { status: 409 });
     }
     console.error('Error submitting for baseline approval:', error);
     return NextResponse.json({ error: msg }, { status: 500 });
