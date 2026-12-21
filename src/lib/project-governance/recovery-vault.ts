@@ -206,7 +206,7 @@ export async function writeAndVerifyRecoverySnapshot(
   };
 }
 
-export async function readAndVerifyRecoverySnapshot(
+export async function readAndVerifyRecoverySnapshotRaw(
   params: {
     projectId: string;
     snapshotId: string;
@@ -214,7 +214,7 @@ export async function readAndVerifyRecoverySnapshot(
     expectedSha256: string;
   },
   transportOverride?: RecoveryVaultTransport
-): Promise<Record<string, unknown>> {
+): Promise<{ rawJsonText: string; payload: Record<string, unknown>; sha256: string }> {
   const cfg = resolveVaultConfig();
   const projectId = sanitizeSegment(params.projectId, 'PROJECT_ID');
   const snapshotId = sanitizeSegment(params.snapshotId, 'SNAPSHOT_ID');
@@ -243,9 +243,23 @@ export async function readAndVerifyRecoverySnapshot(
     throw new Error('RECOVERY_BACKUP_INTEGRITY_MISMATCH');
   }
 
-  const parsed = JSON.parse(decrypted.toString('utf8'));
+  const rawJsonText = decrypted.toString('utf8');
+  const parsed = JSON.parse(rawJsonText);
   if (!parsed || typeof parsed !== 'object' || (parsed as Record<string, unknown>).projectId !== projectId) {
     throw new Error('RECOVERY_BACKUP_PROJECT_SCOPE_MISMATCH');
   }
-  return parsed as Record<string, unknown>;
+  return { rawJsonText, payload: parsed as Record<string, unknown>, sha256: actualSha256 };
+}
+
+export async function readAndVerifyRecoverySnapshot(
+  params: {
+    projectId: string;
+    snapshotId: string;
+    storageUri: string;
+    expectedSha256: string;
+  },
+  transportOverride?: RecoveryVaultTransport
+): Promise<Record<string, unknown>> {
+  const { payload } = await readAndVerifyRecoverySnapshotRaw(params, transportOverride);
+  return payload;
 }

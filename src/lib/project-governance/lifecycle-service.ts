@@ -13,7 +13,7 @@ import {
   type ProjectGovernanceOperation,
 } from './impact-assessment';
 import {
-  readAndVerifyRecoverySnapshot,
+  readAndVerifyRecoverySnapshotRaw,
   writeAndVerifyRecoverySnapshot,
   type RecoveryVaultTransport,
 } from './recovery-vault';
@@ -427,6 +427,29 @@ export async function createOrResubmitLifecycleRequest(params: {
     ? params.supportingDocumentIds.map((d) => String(d).trim()).filter(Boolean).slice(0, 20)
     : [];
 
+  // G-09: Reject foreign-project document IDs referenced in supportingDocumentIds via boolean SECURITY DEFINER helper
+  if (cleanDocs.length > 0) {
+    const foreignRows = await prisma.$queryRaw<Array<{ has_foreign: boolean }>>`
+      SELECT public.phase9_has_foreign_supporting_doc(${params.projectId}::text, ${cleanDocs}::text[]) AS has_foreign
+    `;
+    if (foreignRows[0]?.has_foreign === true) {
+      await emitGovernanceSocEvent({
+        actor,
+        projectId: params.projectId,
+        actionAttempted: 'CREATE_REQUEST_FOREIGN_SUPPORTING_DOC',
+        threatType: 'CROSS_PROJECT_DOCUMENT_REFERENCE',
+        severity: 'HIGH',
+        status: 'BLOCKED',
+        message: `Rejected supportingDocumentIds referencing document(s) owned by another project.`,
+      });
+      throw new GovernanceError(
+        'FOREIGN_SUPPORTING_DOCUMENT_DENIED',
+        'One or more supporting document IDs belong to a different project and cannot be attached.',
+        403
+      );
+    }
+  }
+
   const saved = await withUboqRlsContext(
     { userId: actor.id, sessionVersion: actor.sessionVersion, projectId: params.projectId },
     async () => {
@@ -713,7 +736,22 @@ export async function reviewOrExecuteLifecycleRequest(
       }
 
       // --- APPROVE AND EXECUTE ---
-      // 1. Step-Up Password Authentication
+      // 1. Step-Up Password Authentication with per-actor rate-limit cooldown (G-08)
+      const recentStepUpFailures = await prisma.securityEvent.count({
+        where: {
+          userId: actor.id,
+          threatType: 'GOVERNANCE_STEPUP_AUTH_FAILED',
+          timestamp: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+        },
+      });
+      if (recentStepUpFailures >= 5) {
+        throw new GovernanceError(
+          'STEP_UP_RATE_LIMITED',
+          'Too many failed step-up authentication attempts. Please wait 15 minutes before retrying.',
+          429
+        );
+      }
+
       const stepUpPassword = String(params.stepUpPassword || '');
       if (!stepUpPassword || !actor.passwordHash || !(await bcrypt.compare(stepUpPassword, actor.passwordHash))) {
         await emitGovernanceSocEvent({
@@ -733,7 +771,7 @@ export async function reviewOrExecuteLifecycleRequest(
         );
       }
 
-      // 2. Explicit Project-Specific Confirmation Phrase
+      // 2. Explicit Project-Specific Confirmation Phrase & Mandatory 64-hex Manifest Hash (G-05)
       const expectedPhrase = expectedConfirmationPhrase(
         reqRow.operationType as ProjectGovernanceOperation,
         reqRow.projectNameSnapshot
@@ -746,12 +784,21 @@ export async function reviewOrExecuteLifecycleRequest(
         );
       }
 
+      const expectedManifestHash = String(params.expectedManifestHash || '').trim().toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(expectedManifestHash)) {
+        throw new GovernanceError(
+          'MANIFEST_HASH_REQUIRED',
+          'A valid 64-hex expectedManifestHash binding the reviewed impact assessment is required for execution.',
+          400
+        );
+      }
+
       const idempotencyKey = String(params.idempotencyKey || '').trim();
       if (!idempotencyKey || idempotencyKey.length < 8) {
         throw new GovernanceError('IDEMPOTENCY_KEY_REQUIRED', 'A unique idempotencyKey is required for governed execution.', 400);
       }
 
-      // 3. Recompute Live Impact Assessment & Invalidate Stale Approvals!
+      // 3. Recompute Live Impact Assessment & Strictly Invalidate Stale Approvals -> RETURNED_FOR_CLARIFICATION (G-05)
       const liveImpact = await computeProjectImpactAssessment({
         projectId: reqRow.projectId,
         operationType: reqRow.operationType as ProjectGovernanceOperation,
@@ -762,11 +809,19 @@ export async function reviewOrExecuteLifecycleRequest(
 
       if (
         liveImpact.manifestHash !== reqRow.impactManifestHash ||
-        (params.expectedManifestHash && liveImpact.manifestHash !== params.expectedManifestHash)
+        liveImpact.manifestHash !== expectedManifestHash
       ) {
+        const staleReason =
+          'Stale impact manifest invalidated because project records changed prior to execution. Project Director must review the updated impact and explicitly resubmit.';
         await prisma.projectLifecycleRequest.update({
           where: { id: reqRow.id },
           data: {
+            status: 'RETURNED_FOR_CLARIFICATION',
+            reviewedById: actor.id,
+            reviewedByName: actor.name,
+            reviewedAt: new Date(),
+            reviewDecision: 'RETURN',
+            reviewComment: staleReason,
             impactManifestJson: liveImpact as unknown as object,
             impactManifestHash: liveImpact.manifestHash,
             blockingDependenciesJson: liveImpact.blockingDependencies as unknown as object[],
@@ -781,13 +836,18 @@ export async function reviewOrExecuteLifecycleRequest(
           severity: 'MEDIUM',
           status: 'BLOCKED',
           resourceId: reqRow.id,
-          message: `Stale impact manifest rejected on ${reqRow.requestRef}: expected ${reqRow.impactManifestHash.slice(0, 12)}, live ${liveImpact.manifestHash.slice(0, 12)}.`,
+          message: `Stale impact manifest rejected on ${reqRow.requestRef}: expected ${expectedManifestHash.slice(0, 12)}, stored ${reqRow.impactManifestHash.slice(0, 12)}, live ${liveImpact.manifestHash.slice(0, 12)}. Returned to Project Director for re-confirmation.`,
         });
+        await notifyUsers(
+          [reqRow.requestedById],
+          'PROJECT_DIRECTOR',
+          `Governance request ${reqRow.requestRef} was automatically returned because project data changed before execution. Please review the updated impact assessment and resubmit.`
+        );
         throw new GovernanceError(
           'STALE_IMPACT_MANIFEST',
-          'Project records changed since this request was reviewed. Impact assessment has been refreshed; review the updated impact before approving.',
+          'Project records changed since this request was reviewed. Request has been returned to the Project Director for explicit re-review and resubmission.',
           409,
-          { refreshedImpact: liveImpact }
+          { refreshedImpact: liveImpact, returnedForClarification: true }
         );
       }
 
@@ -857,7 +917,7 @@ export async function reviewOrExecuteLifecycleRequest(
           if (!snap || snap.projectId !== reqRow.projectId) {
             throw new GovernanceError('RECOVERY_SNAPSHOT_NOT_FOUND', 'Recovery snapshot not found for this project.', 404);
           }
-          const payload = await readAndVerifyRecoverySnapshot(
+          const { rawJsonText } = await readAndVerifyRecoverySnapshotRaw(
             {
               projectId: reqRow.projectId,
               snapshotId: snap.id,
@@ -872,7 +932,7 @@ export async function reviewOrExecuteLifecycleRequest(
                 ${reqRow.id}::text,
                 ${reqRow.projectId}::text,
                 ${snap.id}::text,
-                ${JSON.stringify(payload)}::jsonb,
+                ${rawJsonText}::text,
                 ${liveImpact.manifestHash}::text
               ) AS res
             `,

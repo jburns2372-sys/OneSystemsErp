@@ -13,6 +13,8 @@ const router = Router();
 router.post('/resetTransactionData', async (req: any, res) => {
   const actorId = req.user?.id || null;
   const actorRole = req.user?.role || 'UNKNOWN';
+  const ipAddress =
+    String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
   if (actorId) {
     try {
       await prisma.auditLog.create({
@@ -27,6 +29,29 @@ router.post('/resetTransactionData', async (req: any, res) => {
     } catch {
       // Best-effort audit record; always fail closed
     }
+  }
+  try {
+    await prisma.securityEvent.create({
+      data: {
+        category: 'GOVERNANCE_POLICY_VIOLATION',
+        threatType: 'LEGACY_SYSTEM_RESET_BLOCKED',
+        severity: 'HIGH',
+        riskScore: 80,
+        sourceIp: ipAddress,
+        userId: actorId,
+        userEmail: req.user?.email || null,
+        userRole: actorRole,
+        module: 'SYSTEM_SETTINGS',
+        endpoint: '/api/systemResetActions/resetTransactionData',
+        method: 'POST',
+        actionAttempted: 'LEGACY_SYSTEM_WIDE_RESET',
+        status: 'BLOCKED',
+        blocked: true,
+        message: 'Blocked direct backend invocation of permanently retired system-wide Master Reset route.',
+      },
+    });
+  } catch {
+    // Best-effort SOC telemetry; always fail closed
   }
   return res.status(410).json({
     success: false,

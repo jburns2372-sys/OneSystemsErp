@@ -285,10 +285,18 @@ export async function computeProjectImpactAssessment(params: {
       const unsettledApList = apRows.filter((ap) => {
         const st = String(ap.status || '').toUpperCase();
         const rem = Number(ap.amount || 0) - Number(ap.paidAmount || 0);
-        return ['UNPAID', 'PENDING', 'PARTIAL'].includes(st) && rem > 0.01;
+        // G-03: Block uncleared PDCs ('ACCRUED') unconditionally and partially paid / pending payables with remaining balance
+        if (st === 'ACCRUED') return true;
+        return ['UNPAID', 'PENDING', 'PARTIAL', 'PARTIALLY_PAID'].includes(st) && rem > 0.01;
       });
       const unsettledApBalance = Number(
-        unsettledApList.reduce((acc, ap) => acc + Math.max(0, Number(ap.amount || 0) - Number(ap.paidAmount || 0)), 0).toFixed(2)
+        unsettledApList
+          .reduce((acc, ap) => {
+            const st = String(ap.status || '').toUpperCase();
+            const rem = Math.max(0, Number(ap.amount || 0) - Number(ap.paidAmount || 0));
+            return acc + (st === 'ACCRUED' && rem <= 0.01 ? Number(ap.amount || 0) : rem);
+          }, 0)
+          .toFixed(2)
       );
 
       const counts: ProjectImpactAssessment['counts'] = {
