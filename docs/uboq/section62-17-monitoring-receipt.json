@@ -1,0 +1,102 @@
+{
+  "executedAt": "2026-12-21T23:50:22.360Z",
+  "completedAt": "2026-12-21T23:50:29.169Z",
+  "verdict": "PASS",
+  "nonDestructive": true,
+  "paidAiUsed": false,
+  "additionalCloudCostUsd": 0,
+  "lifecycleStatus": {
+    "implemented": true,
+    "configured": true,
+    "scheduledInCiWorkflow": ".github/workflows/continuous-functional-monitoring.yml (daily 22:00 UTC / 06:00 PHT + workflow_dispatch)",
+    "scheduledOnWorkstationPreviewSync": "OneSystemsERP-Preview-ScheduleSync (Windows Scheduled Task, Ready — non-Production only)",
+    "executedLocallyWithReceipt": true,
+    "productionActivationPending": "G12 (requires explicit Owner Production authorization; Production untouched)"
+  },
+  "frozenBaselineIntegrity": {
+    "ok": 13,
+    "total": 13,
+    "fail": 0
+  },
+  "localReferenceDbHealth": {
+    "dbContainer": "oserp-training-v11-pg18",
+    "dbName": "oserp_training_v11_reference",
+    "verdict": "PASS",
+    "passed": 11,
+    "total": 11,
+    "checks": [
+      {
+        "check": "DB_MIGRATIONS_PARITY",
+        "status": "PASS",
+        "detail": "56/56 migrations"
+      },
+      {
+        "check": "DB_FORCE_RLS_PARITY",
+        "status": "PASS",
+        "detail": "182 FORCE RLS tables, 551 policies, 431 FKs"
+      },
+      {
+        "check": "DB_LEAST_PRIVILEGE_INTERNAL_LOCK",
+        "status": "PASS",
+        "detail": "0/9 internal tables readable by runtime role"
+      },
+      {
+        "check": "PROJECT_DISCOVERY_AND_VISIBILITY",
+        "status": "PASS",
+        "detail": "2 projects, 22 active assignments"
+      },
+      {
+        "check": "DOCUMENT_STORAGE_AVAILABILITY",
+        "status": "PASS",
+        "detail": "95 vault docs, 0 broken URIs/hashes"
+      },
+      {
+        "check": "ROLE_AND_PERMISSION_DRIFT_GUARD",
+        "status": "PASS",
+        "detail": "0 OBS-PERM-01..04 policy drift violations"
+      },
+      {
+        "check": "SCHEDULING_BASELINE_INTEGRITY",
+        "status": "PASS",
+        "detail": "2/2 projects with locked baseline schedules"
+      },
+      {
+        "check": "SECURITY_AND_AUDIT_PRESERVATION",
+        "status": "PASS",
+        "detail": "311 audit logs, 13 security events"
+      },
+      {
+        "check": "FINANCIAL_AND_INVENTORY_RECONCILIATION",
+        "status": "PASS",
+        "detail": "9/9 checks, findings=0, unexplainedVariance=PHP 0"
+      },
+      {
+        "check": "TRANSACTION_HANDOFF_AND_STALLED_WORKFLOWS",
+        "status": "PASS",
+        "detail": "13 transitions (5 terminal, 8 valid waiting, 0 stalled/broken)"
+      },
+      {
+        "check": "ACCEPTANCE_EVIDENCE_AND_FROZEN_BASELINE",
+        "status": "PASS",
+        "detail": "frozen=13/13, registerPresent=true, qualificationReceiptPresent=true"
+      }
+    ],
+    "unexplainedFinancialVariancePhp": 0,
+    "stalledTransitions": 0
+  },
+  "hostedTrainingAvailabilityProbes": {
+    "frontend": {
+      "url": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app/api/health",
+      "status": 200,
+      "ok": true,
+      "latencyMs": 2636
+    },
+    "backend": {
+      "url": "https://one-systems-erp-backend-preview-7wememcj3.vercel.app/health",
+      "status": 200,
+      "ok": true,
+      "latencyMs": 2565
+    },
+    "ok": true
+  }
+}

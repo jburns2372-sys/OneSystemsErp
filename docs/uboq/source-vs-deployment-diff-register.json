@@ -1,0 +1,43 @@
+{
+  "generatedAt": "2026-12-22T07:47:00+08:00",
+  "purpose": "Authoritative source-versus-deployment difference register (Section 62.17 Sec 4)",
+  "environments": [
+    {
+      "environment": "PRODUCTION",
+      "branch": "main",
+      "deployedSha": "c9240741d0dcd1dc836647fd58f68c22807bb5ab",
+      "frontendDeploymentId": "dpl_2PXpnX99qcw4guR9GYJ32LRc2LDB",
+      "database": "Production Neon (untouched)",
+      "status": "UNTOUCHED_PROTECTED",
+      "deltaFromReleaseCandidate": "Full UBOQ Phase 9 + PR #32/#35/#36 + Sections 47-62.17 (Migrations #14-#56; cutover strictly held for G11-G15)."
+    },
+    {
+      "environment": "RECOVERED_PREVIEW",
+      "branch": "candidate/oserp-p9-combined-32-35-36 (remote)",
+      "deployedSha": "4923d124cc9f7867617d0843e2a8ba0c21c18d02",
+      "frontendDeploymentId": "dpl_76PRFUeCAcR9nYCiKEYxy9BLtHo1",
+      "database": "little-dust-61510840 (onesystemserp-recovered-preview, 20 genuine projects, 22 recovered vault docs)",
+      "status": "PRESERVED_UNTOUCHED",
+      "deltaFromReleaseCandidate": "Sections 60-62.17 (Dual-project training scripts/banner, Migration #56 OBS-PERM-01..04, direct tx-docs, hydration fix, Section 62.16 assurance/CI, Section 62.17 PLANNING->ACTIVE sync & Production prep)."
+    },
+    {
+      "environment": "HOSTED_TRAINING_PREVIEW_ACTIVE_OWNER_WALKTHROUGH",
+      "branch": "training-v11",
+      "deployedSha": "c304f1a7252f3dc50aea6f44a31d1f0d451238cb",
+      "frontendDeploymentId": "dpl_Ensr7oqwsGniNiur4VJNaCJoja4C",
+      "backendDeploymentId": "dpl_4VGTHtaeTKWLnJLnmRcWBSsB21pV",
+      "stableUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+      "database": "bitter-wave-87411914 (onesystemserp-training-v11, TRN-A & TRN-B ACTIVE, 99 hosted docs)",
+      "status": "ACTIVE_OWNER_WALKTHROUGH_PROTECTED",
+      "deltaFromReleaseCandidate": "Only non-disruptive post-c304f1a additions: Section 62.16 assurance/CI scripts (cd8ef1d), BL-001 PLANNING->ACTIVE code sync (42f6e5d — live TRN-A & TRN-B already promoted to ACTIVE via PUT /api/projects/[id] with zero downtime!), payment-polling CRON_SECRET fail-closed hardening, Migration #14 provenance rollbacks/ skip fix, and Section 62.17 monitoring/scheduler/DR/DBA prep scripts & runbooks. Intentionally NOT redeployed to avoid interrupting active Owner walkthrough sessions."
+    },
+    {
+      "environment": "LOCAL_DEPLOYABLE_RELEASE_CANDIDATE",
+      "branch": "candidate/oserp-p9-combined-32-35-36 (local HEAD)",
+      "deployedSha": "AUTHORITATIVE_LOCAL_CANDIDATE_HEAD",
+      "database": "Local PG18 oserp_training_v11_reference (56/56 migrations, 182 FORCE RLS, TRN-A & TRN-B ACTIVE)",
+      "status": "READY_FOR_G11_REVIEW",
+      "deltaFromReleaseCandidate": "0 (Authoritative candidate HEAD; zero Production/Preview/Walkthrough mutations)"
+    }
+  ]
+}

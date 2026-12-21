@@ -1,0 +1,18 @@
+{
+  "executedAt": "2026-12-21T23:49:36.541Z",
+  "sandboxDatabase": "oserp_sec62_17_bl_sandbox",
+  "sandboxDroppedCleanly": true,
+  "verdict": "PASS",
+  "result": {
+    "beforeStatus": "PLANNING",
+    "afterStatus": "ACTIVE",
+    "contractPreserved": true,
+    "snapshotPreserved": true,
+    "selfApprovalRejected": true,
+    "activationStatus": "SUCCESS",
+    "baselineCode": "BL-002",
+    "workflowStatus": "ACTIVE_BASELINE",
+    "retryStatus": "IDEMPOTENT_SUCCESS",
+    "activationCount": 1
+  }
+}

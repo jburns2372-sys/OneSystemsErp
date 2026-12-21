@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "1.0",
+  "directive": "ONESYSTEMSERP — SECTION 62.17 (Autonomous Completion of All Non-Dependent Work & Active Owner Walkthrough Protection)",
+  "startedAt": "2026-12-22T07:46:00+08:00",
+  "updatedAt": "2026-12-22T07:59:00+08:00",
+  "startingCandidateSha": "42f6e5d0b57fb8e7a5d80cb69c64ac34509ed501",
+  "finalStatus": "ALL_AUTHORIZED_NON_DEPENDENT_WORK_COMPLETE",
+  "activeHostedTrainingDeployment": {
+    "url": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+    "branch": "training-v11",
+    "sha": "c304f1a7252f3dc50aea6f44a31d1f0d451238cb",
+    "neonProjectId": "bitter-wave-87411914",
+    "protectedUndisturbed": true
+  },
+  "taskClassificationRegister": [
+    { "id": "S62.17-T01", "title": "Isolated BL-001 PLANNING->ACTIVE lifecycle validation & source-vs-deploy diff register", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "docs/uboq/section62-17-baseline-activation-receipt.json" },
+    { "id": "S62.17-T02", "title": "Recurring continuous functional monitoring runner, GitHub scheduled workflow & live execution receipt", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "docs/uboq/section62-17-monitoring-receipt.json" },
+    { "id": "S62.17-T03", "title": "GitHub mandatory required-status-check (G11) exact configuration payload & admin activation runbook", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "docs/uboq/github-branch-protection-g11-payload.json" },
+    { "id": "S62.17-T04", "title": "Always-on least-privilege hosted scheduler runner, overlap/retry protection, CI template & validation", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "scripts/scheduling/always-on-schedule-sync-runner.mjs" },
+    { "id": "S62.17-T05", "title": "Disposable isolated V1.1 project lifecycle final closeout execution & completed_closeout_reference.dump", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "docs/uboq/section62-17-project-closeout-receipt.json" },
+    { "id": "S62.17-T06", "title": "Production Migrations #46-#56 DBA manifest, SHA-256 checksums, disposable 56-mig verification & DBA package update", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "docs/uboq/migrations-46-to-56-dba-manifest.json" },
+    { "id": "S62.17-T07", "title": "Off-host independent encrypted DR vault key escrow utility (AES-256-GCM + scrypt) & synthetic round-trip test", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "scripts/security/offhost-key-escrow-utility.mjs" },
+    { "id": "S62.17-T08", "title": "Cron payment-polling CRON_SECRET fail-closed hardening", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "src/app/api/cron/payment-polling/route.ts" },
+    { "id": "S62.17-T09", "title": "Consolidated Production Cutover & DR Runbook + Training ZIP/Manifest/Master Ledger update", "category": "A_AUTOMATICALLY_EXECUTABLE", "status": "DONE", "receipt": "docs/uboq/production-cutover-and-dr-runbook.md" },
+    { "id": "S62.17-T10", "title": "Section 62.16 30/30 controlled failure qualification & A/B/C/D release gate rehearsal", "category": "B_COMPLETED_WITH_VALID_EVIDENCE", "status": "DONE", "receipt": "docs/uboq/section62-16-qualification-receipt.json" },
+    { "id": "S62.17-T11", "title": "Owner practical walkthrough & UAT sign-off on Hosted Vercel Training Preview (G11)", "category": "C_OWNER_BUSINESS_ACCEPTANCE_REQUIRED", "status": "AWAITING_OWNER" },
+    { "id": "S62.17-T12", "title": "Off-host DR vault key custody relocation by Owner outside Windows profile (G10)", "category": "C_OWNER_BUSINESS_ACCEPTANCE_REQUIRED", "status": "AWAITING_OWNER" },
+    { "id": "S62.17-T13", "title": "GitHub main branch-protection required status check activation & PR merge authorization (G11)", "category": "D_EXTERNAL_AUTHORIZATION_REQUIRED", "status": "AWAITING_OWNER" },
+    { "id": "S62.17-T14", "title": "Production Employer bank transfer payroll authority (FN-022)", "category": "D_EXTERNAL_AUTHORIZATION_REQUIRED", "status": "EXTERNAL_DEPENDENCY" },
+    { "id": "S62.17-T15", "title": "Always-on Production scheduler activation, DBA Migrations #46-#56 cutover, Production deploy, smoke & freeze (G12-G15)", "category": "E_PRODUCTION_AUTHORIZATION_REQUIRED", "status": "HELD_FOR_OWNER_AUTHORIZATION" }
+  ],
+  "incrementalBudgetControl": {
+    "approvedNeonBudgetUsd": 10.0,
+    "priorCombinedNeonEstUsd": 0.4403,
+    "section62_17ActualAdditionalSpendUsd": 0.0
+  }
+}

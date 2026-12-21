@@ -1,17 +1,26 @@
 import { NextResponse } from 'next/server';
+import crypto from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { UnionBankApiService } from '@/services/unionBankApiService';
 import { PaymentReconciliationService } from '@/services/paymentReconciliationService';
 
 export const maxDuration = 60; // Next.js edge/serverless execution timeout
 
+function isAuthorizedCronRequest(req: Request): boolean {
+  const expectedSecret = process.env.CRON_SECRET?.trim();
+  if (!expectedSecret) return false;
+  const authHeader = req.headers.get('authorization') || '';
+  const expectedHeader = `Bearer ${expectedSecret}`;
+  const a = Buffer.from(authHeader, 'utf8');
+  const b = Buffer.from(expectedHeader, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 export async function GET(req: Request) {
   try {
-    // Basic auth/secret check for cron security
-    const authHeader = req.headers.get('authorization');
-    if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-      // return new NextResponse('Unauthorized', { status: 401 });
-      // Bypassing for dev/demo purposes
+    // Fail-closed cron secret validation (zero demo bypass in any runtime)
+    if (!isAuthorizedCronRequest(req)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     // Find all payment lines that are currently Processing or Awaiting Settlement

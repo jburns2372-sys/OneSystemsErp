@@ -1,0 +1,35 @@
+{
+  "purpose": "Exact GitHub Branch Protection API payload for Owner/Repo-Admin G11 activation on main (Section 62.17 Sec 6)",
+  "status": "PREPARED_NOT_ACTIVATED_PENDING_OWNER_G11_AUTHORIZATION",
+  "repository": "jburns2372-sys/OneSystemsErp",
+  "protectedBranch": "main",
+  "requiredWorkflowFile": ".github/workflows/continuous-functional-assurance.yml",
+  "requiredStatusCheckContexts": [
+    "Mandatory G10 Assurance, Frozen Baseline & Release Gate Enforcement"
+  ],
+  "githubApiEndpoint": "PUT /repos/jburns2372-sys/OneSystemsErp/branches/main/protection",
+  "ghCliCommand": "node -e \"console.log(JSON.stringify(require('./docs/uboq/github-branch-protection-g11-payload.json').apiPayload))\" | gh api --method PUT -H \"Accept: application/vnd.github+json\" repos/jburns2372-sys/OneSystemsErp/branches/main/protection --input -",
+  "apiPayload": {
+    "required_status_checks": {
+      "strict": true,
+      "contexts": [
+        "Mandatory G10 Assurance, Frozen Baseline & Release Gate Enforcement"
+      ]
+    },
+    "enforce_admins": true,
+    "required_pull_request_reviews": {
+      "dismiss_stale_reviews": true,
+      "require_code_owner_reviews": false,
+      "required_approving_review_count": 1
+    },
+    "restrictions": null,
+    "allow_force_pushes": false,
+    "allow_deletions": false,
+    "block_creations": false,
+    "required_conversation_resolution": true
+  },
+  "notes": [
+    "Do NOT execute until Owner authorizes G11 and merges the combined candidate PR so the workflow file exists on main.",
+    "Ensures missing, skipped, cancelled, or failed G10 assurance checks physically block merges to main."
+  ]
+}

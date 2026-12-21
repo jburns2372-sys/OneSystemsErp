@@ -1,0 +1,58 @@
+{
+  "executedAt": "2026-12-21T23:52:23.324Z",
+  "sandboxDatabase": "oserp_sec62_17_closeout_sandbox",
+  "sandboxDroppedCleanly": true,
+  "activeWalkthroughUntouched": true,
+  "simulatedTransactionsOnly": true,
+  "externalDependenciesPreserved": [
+    "FN-022: Production Employer bank-transfer payroll disbursement authority remains intentionally external (payroll totals reconciled honestly without fabricating bank rails).",
+    "Defects Liability Period (DLP) Retention Release: calculated accurately (TRN-A PHP 1,120,000; TRN-B PHP 1,680,000) and held for contractual DLP expiry."
+  ],
+  "financialReconciliationVerdict": "PASS",
+  "financialReconciliationScore": "9/9",
+  "unexplainedFinancialVariancePhp": 0,
+  "allBalancesSettledAndTurnoverDocsVerified": true,
+  "completedCloseoutCheckpoint": {
+    "path": "C:\\Users\\user\\Documents\\JD SOFTWARE PROJECTS\\OneSystemsERP-UBOQ-001\\training-package-v1.1\\OneSystemsERP_Dual_Project_Training_v1.1\\06_Admin_Reset\\completed_closeout_reference.dump",
+    "bytes": 2019070,
+    "sha256": "a395a91ddb977f6b1cae9ddc592d8becd6ad948eee9038674a4d1c459e21ec2a",
+    "headerMagic": "PGDMP"
+  },
+  "projectCloseoutSummary": [
+    {
+      "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+      "name": "Northpoint Training Commercial Building",
+      "status": "COMPLETED",
+      "contractAmount": 11200000,
+      "approved_vo": 560000,
+      "total_accomplished": 11200000,
+      "total_billed_gross": 11200000,
+      "retention_held_for_dlp_release": 1120000,
+      "total_wht": 224000,
+      "total_net_receivable": 9856000,
+      "total_collected": 9856000,
+      "unpaid_ap_count": 0,
+      "total_recognized_expenses": 101200,
+      "total_payroll_approved_pending_bank_rail": 8000,
+      "turnover_docs_count": 2
+    },
+    {
+      "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+      "name": "Rivergate Training Drainage & Road Works",
+      "status": "COMPLETED",
+      "contractAmount": 16800000,
+      "approved_vo": 280000,
+      "total_accomplished": 16800000,
+      "total_billed_gross": 16800000,
+      "retention_held_for_dlp_release": 1680000,
+      "total_wht": 336000,
+      "total_net_receivable": 14784000,
+      "total_collected": 14784000,
+      "unpaid_ap_count": 0,
+      "total_recognized_expenses": 162500,
+      "total_payroll_approved_pending_bank_rail": 11200,
+      "turnover_docs_count": 2
+    }
+  ],
+  "verdict": "PASS"
+}

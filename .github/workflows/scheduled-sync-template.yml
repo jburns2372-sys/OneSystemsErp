@@ -1,0 +1,51 @@
+name: Always-On Schedule Sync Runner (G12 Activation Template)
+
+# PRODUCTION ACTIVATION GUARD (Section 62.17 Sec 7):
+# `schedule:` cron trigger is intentionally commented out until Owner authorizes G12.
+# Uncomment `schedule:` ONLY after G12 secrets (OSERP_SCHED_*) and svc_prod_schedule_sync
+# are provisioned and approved. Cost: $0.00/mo on GitHub Actions.
+on:
+  # schedule:
+  #   - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment (preview only until G12)'
+        required: true
+        default: 'preview'
+        type: choice
+        options:
+          - preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: always-on-schedule-sync-${{ github.event.inputs.environment || 'preview' }}
+  cancel-in-progress: false
+
+jobs:
+  schedule-sync:
+    name: Least-Privilege Schedule Freshness Reconciliation
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Execute Hardened Schedule Sync Runner
+        env:
+          SCHEDULE_SYNC_ENV: ${{ github.event.inputs.environment || 'preview' }}
+          PRODUCTION_SCHEDULE_SYNC_ENABLED: 'false'
+          SCHEDULE_SYNC_HOST: ${{ secrets.OSERP_SCHED_HOST }}
+          SCHEDULE_SYNC_ACTOR_ID: ${{ secrets.OSERP_SCHED_ACTOR_ID }}
+          SCHEDULE_SYNC_ACTOR_ROLE: 'PROJECT_ENGINEER'
+          SCHEDULE_SYNC_PROJECT_IDS: ${{ secrets.OSERP_SCHED_PROJECT_IDS }}
+          SCHEDULE_SYNC_COOKIE: ${{ secrets.OSERP_SCHED_COOKIE }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.OSERP_SCHED_VERCEL_BYPASS }}
+        run: node scripts/scheduling/always-on-schedule-sync-runner.mjs

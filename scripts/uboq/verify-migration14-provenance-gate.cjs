@@ -36,7 +36,7 @@ function sha256(buf) {
 function loadDiskMigrations() {
   const dirs = fs
     .readdirSync('prisma/migrations', { withFileTypes: true })
-    .filter((d) => d.isDirectory())
+    .filter((d) => d.isDirectory() && fs.existsSync(path.join('prisma/migrations', d.name, 'migration.sql')))
     .map((d) => d.name)
     .sort();
   return dirs.map((name, idx) => {

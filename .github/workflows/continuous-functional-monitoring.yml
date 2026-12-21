@@ -1,0 +1,56 @@
+name: Continuous Non-Destructive Functional Monitoring
+
+on:
+  schedule:
+    # Low-frequency daily check (22:00 UTC = 06:00 AM PHT) — avoids unnecessary DB wakeups & $0.00 cost
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: continuous-functional-monitoring
+  cancel-in-progress: false
+
+jobs:
+  non-destructive-monitoring:
+    name: Daily Non-Destructive Frozen Baseline, Evidence & Endpoint Health Monitor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install lockfile dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Verify 13/13 Frozen R2 Baseline Integrity & Acceptance Evidence Validity
+        run: |
+          node scripts/assurance/change-impact-and-health.mjs
+          node --import tsx --test tests/uboq/section62-16-assurance-qualification.test.ts
+
+      - name: Optional Non-Production Endpoint Availability Probe (Non-Destructive Read-Only)
+        env:
+          MONITOR_FE_URL: ${{ secrets.OSERP_MONITOR_PREVIEW_FE_URL }}
+          MONITOR_BE_URL: ${{ secrets.OSERP_MONITOR_PREVIEW_BE_URL }}
+          VERCEL_FE_BYPASS: ${{ secrets.OSERP_MONITOR_FE_BYPASS }}
+          VERCEL_BE_BYPASS: ${{ secrets.OSERP_MONITOR_BE_BYPASS }}
+        run: |
+          if [ -n "$MONITOR_FE_URL" ]; then
+            curl -fsS --max-time 15 -H "x-vercel-protection-bypass: $VERCEL_FE_BYPASS" "${MONITOR_FE_URL}/api/health" >/dev/null
+            echo "Frontend health probe PASS"
+          else
+            echo "Non-Production endpoint secrets not configured yet (G12); skipped endpoint probe cleanly"
+          fi
+          if [ -n "$MONITOR_BE_URL" ]; then
+            curl -fsS --max-time 15 -H "x-vercel-protection-bypass: $VERCEL_BE_BYPASS" "${MONITOR_BE_URL}/health" >/dev/null
+            echo "Backend health probe PASS"
+          fi

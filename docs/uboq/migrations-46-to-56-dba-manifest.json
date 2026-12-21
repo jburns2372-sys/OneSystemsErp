@@ -1,0 +1,145 @@
+{
+  "generatedAt": "2026-12-21T23:54:21.355Z",
+  "totalMigrationsInRepo": 56,
+  "productionBaselineMigrationsOnMain": 13,
+  "migration14ProvenancePreflight": {
+    "migrationName": "20261104193000_add_uboq_engine_and_g01_exc_01",
+    "canonicalLfSha256": "a4accf399ceeccd246e98f659dd1057805583e61af247a1a88f6e060a8b2016e",
+    "preflightGateScript": "scripts/uboq/verify-migration14-provenance-gate.cjs",
+    "preflightSelfTestPassed": true,
+    "preflightSelfTestChecks": {
+      "diskMigrationsLoadedCleanlySkippingRollbacks": true,
+      "canonicalM14HashMatch": true,
+      "preUboq13Eligible": true,
+      "canonicalM14Eligible": true,
+      "divergentM14Blocked": true,
+      "incompleteM14Blocked": true,
+      "emptyBaselineBlockedByDefault": true
+    },
+    "dbLedgerChecksumMatchesCanonical": true
+  },
+  "migrations46To56Count": 11,
+  "migrations46To56": [
+    {
+      "sequenceNumber": 46,
+      "migrationName": "20261221043000_phase9_project_payroll_verifier_signed_scope",
+      "relativePath": "prisma/migrations/20261221043000_phase9_project_payroll_verifier_signed_scope/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 1562,
+      "lfSha256": "07c8b9fc828d5e749d713bd07874eb0ffb619cd56046a952bf578e9a1f367a7f",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 47,
+      "migrationName": "20261221044000_phase9_project_payroll_verifier_ordinary_scope",
+      "relativePath": "prisma/migrations/20261221044000_phase9_project_payroll_verifier_ordinary_scope/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 965,
+      "lfSha256": "fda2414150c6be07b7ffd51762748802e5984f6666c775fcf6a7aeeebf15d97f",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 48,
+      "migrationName": "20261221050000_phase9_h02_workflow_transition_rpcs",
+      "relativePath": "prisma/migrations/20261221050000_phase9_h02_workflow_transition_rpcs/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 22871,
+      "lfSha256": "f7bd0b8d256dc385700a6b980015fce31b2f3d704ac93a8083c531c9f8d9f21d",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 49,
+      "migrationName": "20261221062000_phase9_soc_session_revocation_rpc",
+      "relativePath": "prisma/migrations/20261221062000_phase9_soc_session_revocation_rpc/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 3634,
+      "lfSha256": "5afa5d98f9ebe8ee051fc469a0a3e1ce9debc31405d4ce034831e469db8f7352",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 50,
+      "migrationName": "20261221064500_phase9_h02_and_soc_rpc_hardening",
+      "relativePath": "prisma/migrations/20261221064500_phase9_h02_and_soc_rpc_hardening/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 22602,
+      "lfSha256": "aff607157b788f8c2c48cc48893db1f5b45ff9970bd009883e03a05ef783b40b",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 51,
+      "migrationName": "20261221070500_phase9_subcontract_rpc_audit_attribution",
+      "relativePath": "prisma/migrations/20261221070500_phase9_subcontract_rpc_audit_attribution/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 6447,
+      "lfSha256": "5c7da22230e8ba4933f2b88a198bc1eed56638fc29879b8be9ca41096d8b5a42",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 52,
+      "migrationName": "20261221140000_phase9_scheduling_four_role_permissions",
+      "relativePath": "prisma/migrations/20261221140000_phase9_scheduling_four_role_permissions/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 3662,
+      "lfSha256": "8df4c3f747238f0be46ad112b5803607c2ee107c007ddc6a8e2c936b62f5a88b",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 53,
+      "migrationName": "20261221160000_phase9_project_governance_reset_delete_recovery",
+      "relativePath": "prisma/migrations/20261221160000_phase9_project_governance_reset_delete_recovery/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 89344,
+      "lfSha256": "87e9c6fa741428a646e90ca9544ee04ae14c6266c7aeca5853c364686515aad8",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 54,
+      "migrationName": "20261221170000_phase9_governance_deleted_project_recovery_rls",
+      "relativePath": "prisma/migrations/20261221170000_phase9_governance_deleted_project_recovery_rls/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 10109,
+      "lfSha256": "8fdba558815c10e01dc8a89045fd9b25878ff6307452d5afa144f7b26ce56c75",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 55,
+      "migrationName": "20261221180000_phase9_governance_security_hardening",
+      "relativePath": "prisma/migrations/20261221180000_phase9_governance_security_hardening/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 84639,
+      "lfSha256": "538d01b86b3027678fed7823f6fad71468ac70ba063d010112933a4bf1a1ef0f",
+      "rollbackStrategy": "Pre-cutover verified PITR + pg_dump -Fc snapshot restore (forward-only compensating migration model per Migrations #37/#38 ledger guard)",
+      "hasDedicatedRollbackScript": false
+    },
+    {
+      "sequenceNumber": 56,
+      "migrationName": "20261222010000_section62_approved_permission_policy",
+      "relativePath": "prisma/migrations/20261222010000_section62_approved_permission_policy/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 9558,
+      "lfSha256": "583c081ba51ba34d40c7a89cbb32b039a53c39a3ad8e6449aaf3b1e719c2e104",
+      "rollbackStrategy": "Dedicated rollback script: prisma/migrations/rollbacks/20261222010000_section62_approved_permission_policy.rollback.sql + pre-cutover PITR/pg_dump",
+      "hasDedicatedRollbackScript": true
+    }
+  ],
+  "isolatedLocalPg18Parity": {
+    "appliedMigrationsCount": 56,
+    "failedOrRolledBackCount": 0,
+    "forceRlsTables": 182,
+    "rlsPolicies": 551,
+    "validatedFks": 431,
+    "m14ChecksumInDb": "a4accf399ceeccd246e98f659dd1057805583e61af247a1a88f6e060a8b2016e"
+  },
+  "productionExecutionStatus": "PREPARED_AND_REHEARSED_ONLY_HELD_FOR_G13_DBA_WINDOW",
+  "trainingDataTransferProhibited": true,
+  "verdict": "PASS"
+}
