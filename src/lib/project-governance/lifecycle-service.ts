@@ -866,26 +866,32 @@ export async function reviewOrExecuteLifecycleRequest(
             },
             vaultTransportOverride
           );
-          const rows = await prisma.$queryRaw<Array<{ res: unknown }>>`
-            SELECT public.phase9_execute_project_recovery(
-              ${reqRow.id}::text,
-              ${reqRow.projectId}::text,
-              ${snap.id}::text,
-              ${JSON.stringify(payload)}::jsonb,
-              ${liveImpact.manifestHash}::text
-            ) AS res
-          `;
+          const rows = await prisma.$transaction(
+            (tx) => tx.$queryRaw<Array<{ res: unknown }>>`
+              SELECT public.phase9_execute_project_recovery(
+                ${reqRow.id}::text,
+                ${reqRow.projectId}::text,
+                ${snap.id}::text,
+                ${JSON.stringify(payload)}::jsonb,
+                ${liveImpact.manifestHash}::text
+              ) AS res
+            `,
+            { maxWait: 15000, timeout: 60000 }
+          );
           rpcReceipt = rows[0]?.res;
           createdSnapshotId = snap.id;
         } else {
-          // Export deterministic project backup payload via DB RPC
-          const expRows = await prisma.$queryRaw<Array<{ payload: unknown }>>`
-            SELECT public.phase9_export_project_recovery_payload(
-              ${reqRow.id}::text,
-              ${reqRow.projectId}::text,
-              ${reqRow.operationType}::text
-            ) AS payload
-          `;
+          // Export deterministic project backup payload via DB RPC inside signed RLS transaction
+          const expRows = await prisma.$transaction(
+            (tx) => tx.$queryRaw<Array<{ payload: unknown }>>`
+              SELECT public.phase9_export_project_recovery_payload(
+                ${reqRow.id}::text,
+                ${reqRow.projectId}::text,
+                ${reqRow.operationType}::text
+              ) AS payload
+            `,
+            { maxWait: 15000, timeout: 60000 }
+          );
           const backupPayload = expRows[0]?.payload;
           if (!backupPayload) {
             throw new Error('RECOVERY_BACKUP_EXPORT_EMPTY');
@@ -925,36 +931,45 @@ export async function reviewOrExecuteLifecycleRequest(
           });
           createdSnapshotId = snapshotId;
 
-          // Execute the exact approved project-scoped maintenance RPC
+          // Execute the exact approved project-scoped maintenance RPC inside signed RLS transaction
           if (reqRow.operationType === 'RESET_TRANSACTIONS') {
-            const rows = await prisma.$queryRaw<Array<{ res: unknown }>>`
-              SELECT public.phase9_execute_project_transaction_reset(
-                ${reqRow.id}::text,
-                ${reqRow.projectId}::text,
-                ${liveImpact.manifestHash}::text,
-                ${snapshotId}::text
-              ) AS res
-            `;
+            const rows = await prisma.$transaction(
+              (tx) => tx.$queryRaw<Array<{ res: unknown }>>`
+                SELECT public.phase9_execute_project_transaction_reset(
+                  ${reqRow.id}::text,
+                  ${reqRow.projectId}::text,
+                  ${liveImpact.manifestHash}::text,
+                  ${snapshotId}::text
+                ) AS res
+              `,
+              { maxWait: 15000, timeout: 60000 }
+            );
             rpcReceipt = rows[0]?.res;
           } else if (reqRow.operationType === 'DELETE_PROJECT') {
-            const rows = await prisma.$queryRaw<Array<{ res: unknown }>>`
-              SELECT public.phase9_execute_project_delete(
-                ${reqRow.id}::text,
-                ${reqRow.projectId}::text,
-                ${liveImpact.manifestHash}::text,
-                ${snapshotId}::text
-              ) AS res
-            `;
+            const rows = await prisma.$transaction(
+              (tx) => tx.$queryRaw<Array<{ res: unknown }>>`
+                SELECT public.phase9_execute_project_delete(
+                  ${reqRow.id}::text,
+                  ${reqRow.projectId}::text,
+                  ${liveImpact.manifestHash}::text,
+                  ${snapshotId}::text
+                ) AS res
+              `,
+              { maxWait: 15000, timeout: 60000 }
+            );
             rpcReceipt = rows[0]?.res;
           } else if (reqRow.operationType === 'ARCHIVE_PROJECT') {
-            const rows = await prisma.$queryRaw<Array<{ res: unknown }>>`
-              SELECT public.phase9_execute_project_archive(
-                ${reqRow.id}::text,
-                ${reqRow.projectId}::text,
-                ${liveImpact.manifestHash}::text,
-                ${snapshotId}::text
-              ) AS res
-            `;
+            const rows = await prisma.$transaction(
+              (tx) => tx.$queryRaw<Array<{ res: unknown }>>`
+                SELECT public.phase9_execute_project_archive(
+                  ${reqRow.id}::text,
+                  ${reqRow.projectId}::text,
+                  ${liveImpact.manifestHash}::text,
+                  ${snapshotId}::text
+                ) AS res
+              `,
+              { maxWait: 15000, timeout: 60000 }
+            );
             rpcReceipt = rows[0]?.res;
           }
         }
