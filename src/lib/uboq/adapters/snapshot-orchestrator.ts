@@ -1485,9 +1485,22 @@ export async function approveOperationalSnapshotAndPrrs(
         },
       });
 
+      const currentProj = await tx.project.findUnique({
+        where: { id: snap.projectId },
+        select: { contractAmount: true },
+      });
+      const snapshotAwardedTotal = round4(
+        snap.phaseLines.reduce((acc, l) => acc + Number(l.contractLineAmount || 0), 0)
+      );
       await tx.project.update({
         where: { id: snap.projectId },
-        data: { uboqGovernanceEnabled: true },
+        data: {
+          uboqGovernanceEnabled: true,
+          boqLocked: true,
+          ...((!currentProj?.contractAmount || currentProj.contractAmount <= 0) && snapshotAwardedTotal > 0
+            ? { contractAmount: snapshotAwardedTotal }
+            : {}),
+        },
       });
 
       // Materialize / update operative AwardedBOQItem rows for each staged UboqAwardedPhaseLine

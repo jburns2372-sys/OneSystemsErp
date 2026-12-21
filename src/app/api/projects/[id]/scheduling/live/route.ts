@@ -51,7 +51,10 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   if (req.headers.get('x-schedule-reconcile') === '1') {
     const actor = await verifyOperationalSession();
-    if (!actor || process.env.VERCEL_ENV !== 'preview' ||
+    const allowReconcileEnv =
+      process.env.VERCEL_ENV === 'preview' ||
+      (process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_TRAINING_MODE === 'true');
+    if (!actor || !allowReconcileEnv ||
         actor.userId !== process.env.SCHEDULE_SYNC_ACTOR_ID ||
         (await cookies()).get('simulatedRole')?.value) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

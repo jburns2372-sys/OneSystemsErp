@@ -236,13 +236,22 @@ export async function getPermissionsForRole(roleCode: string) {
   return aggregatedPermissions;
 }
 
+const BACKEND_ACTION_ALIAS: Readonly<Record<string, string>> = {
+  canEdit: 'canEditDraft',
+  canUpdate: 'canEditDraft',
+  canDelete: 'canDeleteDraft',
+};
+
 export async function hasPermission(userId: string, moduleName: string, action: string, simulatedRole?: string): Promise<boolean> {
   const permissions = await getUserPermissions(userId, simulatedRole);
   if (permissions.IS_ADMIN) return true;
+  if (permissions.IS_GUEST_USER && action !== 'canView') return false;
   const modulePerms = permissions[moduleName];
   if (!modulePerms) return false;
-  
-  return !!modulePerms[action];
+
+  if (modulePerms[action] === true) return true;
+  const alias = BACKEND_ACTION_ALIAS[action];
+  return alias ? modulePerms[alias] === true : false;
 }
 
 export async function requirePermission(userId: string, moduleName: string, action: string, simulatedRole?: string) {

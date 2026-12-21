@@ -120,7 +120,7 @@ export default async function BOQConsolidationTab({
         totalAmount={totalAmount}
         users={users}
         canCreateMRF={!isPurchasingOfficer && !mixed}
-        canLock={!cookieStore.get('simulatedRole')?.value && (isConsolidatedLocked ? !!isSuperAdmin : (isBenchmarkLocked || !links.length) && !mixed && (!isPurchasingOfficer || !!isSuperAdmin))}
+        canLock={!cookieStore.get('simulatedRole')?.value && (isConsolidatedLocked ? !!isSuperAdmin : (isBenchmarkLocked || !original.length) && !mixed && (!isPurchasingOfficer || !!isSuperAdmin))}
         isSuperAdmin={isSuperAdmin}
       />
     </div>

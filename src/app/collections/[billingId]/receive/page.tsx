@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 import ReceivePaymentForm from './ReceivePaymentForm';
 
 export const dynamic = 'force-dynamic';
@@ -16,10 +17,17 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
 
   const { billingId } = await params;
 
-  const billingHeader = await prisma.billing.findUnique({
-    where: { id: billingId },
-    select: { id: true, projectId: true },
-  });
+  const { items: matchedHeaders } = await runAcrossAuthorizedProjectScope(
+    async (pid) => {
+      const row = await prisma.billing.findFirst({
+        where: { id: billingId, projectId: pid },
+        select: { id: true, projectId: true },
+      });
+      return row ? [row] : [];
+    },
+    null
+  );
+  const billingHeader = matchedHeaders[0] ?? null;
 
   if (!billingHeader) {
     return <div className="p-6 text-gray-500">Billing record not found.</div>;

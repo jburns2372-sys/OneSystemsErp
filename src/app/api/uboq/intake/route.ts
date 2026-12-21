@@ -23,6 +23,7 @@ import {
 import type { ReconcilerWorksheetInput } from '@/lib/uboq/awarded-boq-reconciler';
 import {
   approveOperationalSnapshotAndPrrs,
+  forkApprovedSourceReviewRevision,
   ingestAndStageProjectUboqPackage,
   regenerateDraftSnapshotFromVerifiedDocument,
   resolveExtractionCandidateHumanReview,
@@ -241,7 +242,7 @@ export async function POST(request: NextRequest) {
 
             // Global Cross-Project Approved-Document Ownership Guard (Req 1A/1D/1E/1F — complete scan, NEVER overridable!)
             if (scan.sha256Hash && incomingFingerprint) {
-              const { decision: ownershipDecision } = await scanAndEvaluateCrossProjectDocumentOwnership(prisma, {
+              const ownershipScanInput = {
                 selectedProjectId: projectId,
                 selectedEmployerId: project.employerId ?? null,
                 actorUserId: actor.userId,
@@ -250,7 +251,13 @@ export async function POST(request: NextRequest) {
                 incomingRole: documentRole,
                 incomingFingerprint,
                 allowDuplicateNewRevision,
-              });
+              };
+              const { decision: ownershipDecision } =
+                typeof (prisma as { $transaction?: unknown }).$transaction === 'function'
+                  ? await prisma.$transaction((tx) =>
+                      scanAndEvaluateCrossProjectDocumentOwnership(tx, ownershipScanInput)
+                    )
+                  : await scanAndEvaluateCrossProjectDocumentOwnership(prisma, ownershipScanInput);
 
               if (
                 ownershipDecision.decision === 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE' ||
@@ -412,6 +419,29 @@ export async function POST(request: NextRequest) {
         }
       );
       return NextResponse.json(redactUboqPayloadForRole(approved, actor.role), {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
+
+    if (action === 'FORK_REVIEW_REVISION') {
+      const sourceDocumentId = String(body.sourceDocumentId || '').trim();
+      const revision = await withUboqRlsContext(
+        { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId },
+        async () => {
+          await assertUboqStageAuthorization(prisma, {
+            userId: actor.userId,
+            projectId,
+            capability: 'UBOQ_INTAKE_STAGE',
+          });
+          return forkApprovedSourceReviewRevision(prisma as never, {
+            projectId,
+            sourceDocumentId,
+            preparedByUserId: actor.userId,
+          });
+        }
+      );
+      return NextResponse.json(redactUboqPayloadForRole(revision, actor.role), {
+        status: 201,
         headers: { 'Cache-Control': 'private, no-store' },
       });
     }
