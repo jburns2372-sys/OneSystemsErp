@@ -311,6 +311,10 @@ export async function executeAddFinanceReviewCommentMutation({
       where: { id: scheduleId, projectId },
     });
 
+    if (actorRoleSnapshot !== 'FINANCE_OFFICER') {
+      throw new Error('Unauthorized role');
+    }
+
     if (!currentSchedule) {
       throw new Error('Schedule not found');
     }
@@ -321,10 +325,6 @@ export async function executeAddFinanceReviewCommentMutation({
 
     if (currentSchedule.rowVersion !== expectedRowVersion) {
       throw new Error('Concurrency error: Expected row version mismatch.');
-    }
-
-    if (actorRoleSnapshot !== 'FINANCE_OFFICER') {
-      throw new Error('Unauthorized role');
     }
 
     // Check if FINANCIAL comment already exists
@@ -395,15 +395,15 @@ export async function executeTechnicalApprovalMutation({
       where: { id: scheduleId, projectId },
     });
 
+    if (actorRoleSnapshot !== 'PROJECT_MANAGER') {
+      throw new Error('Unauthorized role for technical approval: Project Manager required');
+    }
+
     if (!currentSchedule) throw new Error('Schedule not found');
     if (currentSchedule.workflowStatus !== 'UNDER_TECHNICAL_REVIEW') {
       throw new Error(`Invalid status: ${currentSchedule.workflowStatus}`);
     }
     if (currentSchedule.rowVersion !== expectedRowVersion) throw new Error('Concurrency error');
-    
-    if (actorRoleSnapshot !== 'PROJECT_MANAGER') {
-      throw new Error('Unauthorized role for technical approval: Project Manager required');
-    }
 
     // Separation of Duties: Project Manager cannot self-approve a schedule they submitted/authored
     const latestSubmit = await tx.scheduleWorkflowTransition.findFirst({
@@ -475,15 +475,15 @@ export async function executeFinanceApprovalMutation({
       where: { id: scheduleId, projectId },
     });
 
+    if (actorRoleSnapshot !== 'FINANCE_OFFICER') {
+      throw new Error('Unauthorized role for finance approval');
+    }
+
     if (!currentSchedule) throw new Error('Schedule not found');
     if (currentSchedule.workflowStatus !== 'TECHNICALLY_APPROVED') {
       throw new Error(`Invalid status: ${currentSchedule.workflowStatus}`);
     }
     if (currentSchedule.rowVersion !== expectedRowVersion) throw new Error('Concurrency error');
-    
-    if (actorRoleSnapshot !== 'FINANCE_OFFICER') {
-      throw new Error('Unauthorized role for finance approval');
-    }
 
     const existingApprovals = await tx.scheduleApproval.findMany({
       where: { scheduleId, reviewRound: currentSchedule.reviewRound }
@@ -564,15 +564,15 @@ export async function executeFinalBaselineRecommendationMutation({
       where: { id: scheduleId, projectId },
     });
 
+    if (actorRoleSnapshot !== 'DIRECTORS' && actorRoleSnapshot !== 'PROJECT_DIRECTOR') {
+      throw new Error('Unauthorized role for final recommendation');
+    }
+
     if (!currentSchedule) throw new Error('Schedule not found');
     if (currentSchedule.workflowStatus !== 'TECHNICALLY_APPROVED') {
       throw new Error(`Invalid status: ${currentSchedule.workflowStatus}`);
     }
     if (currentSchedule.rowVersion !== expectedRowVersion) throw new Error('Concurrency error');
-    
-    if (actorRoleSnapshot !== 'DIRECTORS' && actorRoleSnapshot !== 'PROJECT_DIRECTOR') {
-      throw new Error('Unauthorized role for final recommendation');
-    }
 
     const approvals = await tx.scheduleApproval.findMany({
       where: { scheduleId, reviewRound: currentSchedule.reviewRound }
@@ -670,6 +670,10 @@ export async function executeBaselineActivationMutation({
       }
     });
 
+    if (actorRoleSnapshot !== 'DIRECTORS' && actorRoleSnapshot !== 'PROJECT_DIRECTOR') {
+      throw new Error('Unauthorized role for baseline activation');
+    }
+
     if (!schedule) throw new Error('Schedule not found');
     if (schedule.workflowStatus === 'ACTIVE_BASELINE') {
       throw new Error('SCHEDULE_ALREADY_ACTIVE');
@@ -678,10 +682,6 @@ export async function executeBaselineActivationMutation({
       throw new Error(`Invalid status transition from ${schedule.workflowStatus}`);
     }
     if (schedule.rowVersion !== expectedRowVersion) throw new Error('Concurrency error: Expected row version mismatch.');
-    
-    if (actorRoleSnapshot !== 'DIRECTORS' && actorRoleSnapshot !== 'PROJECT_DIRECTOR') {
-      throw new Error('Unauthorized role for baseline activation');
-    }
 
     // 3. Verify no authoritative activation exists
     const existingAuth = await tx.baselineActivation.findFirst({
