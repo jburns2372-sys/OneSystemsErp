@@ -19,6 +19,13 @@ async function requireRealSuperAdminSession() {
   return actor;
 }
 
+async function resolveAssignmentProjectId(assignmentId: string): Promise<string | null> {
+  const rows = await prisma.$queryRaw<Array<{ projectId: string | null }>>`
+    SELECT public.uboq_h02_record_project('ASSIGNMENT'::text, ${assignmentId}::text) AS "projectId"
+  `;
+  return rows[0]?.projectId ?? null;
+}
+
 async function runH02AssignmentRpc(
   actor: { userId: string; role: string; sessionVersion: number },
   projectId: string,
@@ -105,24 +112,17 @@ export async function updateProjectAssignment(assignmentId: string, data: {
       return { success: false, error: 'UNAUTHORIZED' };
     }
 
-    const existing = await withUboqRlsContext(
-      { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: '' },
-      () =>
-        prisma.projectUserAssignment.findUnique({
-          where: { id: assignmentId },
-          select: { projectId: true },
-        })
-    );
-    if (!existing?.projectId) {
+    const projectId = await resolveAssignmentProjectId(assignmentId);
+    if (!projectId) {
       return { success: false, error: 'ASSIGNMENT_NOT_FOUND' };
     }
 
     const result = await runH02AssignmentRpc(
       actor,
-      existing.projectId,
+      projectId,
       'ASSIGNMENT_UPDATE',
       assignmentId,
-      { ...data, projectId: existing.projectId }
+      { ...data, projectId }
     );
 
     revalidatePath('/users/[id]', 'page');
@@ -141,24 +141,17 @@ export async function deleteProjectAssignment(assignmentId: string) {
       return { success: false, error: 'UNAUTHORIZED' };
     }
 
-    const existing = await withUboqRlsContext(
-      { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: '' },
-      () =>
-        prisma.projectUserAssignment.findUnique({
-          where: { id: assignmentId },
-          select: { projectId: true },
-        })
-    );
-    if (!existing?.projectId) {
+    const projectId = await resolveAssignmentProjectId(assignmentId);
+    if (!projectId) {
       return { success: false, error: 'ASSIGNMENT_NOT_FOUND' };
     }
 
     const result = await runH02AssignmentRpc(
       actor,
-      existing.projectId,
+      projectId,
       'ASSIGNMENT_DELETE',
       assignmentId,
-      { projectId: existing.projectId }
+      { projectId }
     );
 
     revalidatePath('/users/[id]', 'page');
@@ -190,8 +183,12 @@ export async function updateProjectUserRoleAction(data: {
       return { success: false, error: 'REASON_REQUIRED' };
     }
 
+    const projectId = await resolveAssignmentProjectId(data.assignmentId);
+    if (!projectId) {
+      return { success: false, error: 'ASSIGNMENT_NOT_FOUND' };
+    }
     const existing = await withUboqRlsContext(
-      { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: '' },
+      { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId },
       () =>
         prisma.projectUserAssignment.findUnique({
           where: { id: data.assignmentId },

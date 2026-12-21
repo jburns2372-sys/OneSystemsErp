@@ -58,6 +58,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
         await requireProjectDocumentPermission(actor.role, 'canUploadAttachment');
         const confirmProjectAssociation = String(form.get('confirmProjectAssociation') ?? '').trim().toLowerCase() === 'true';
+        const sanitizeMeta = (key: string, maxLen = 120): string | null => {
+          const raw = String(form.get(key) ?? '').replace(/[\r\n\t\0]/g, ' ').trim();
+          return raw ? raw.slice(0, maxLen) : null;
+        };
+        const traceabilityMeta = {
+          documentRef: sanitizeMeta('documentRef', 80),
+          moduleName: sanitizeMeta('moduleName', 80),
+          transactionRef: sanitizeMeta('transactionRef', 120),
+          revisionLabel: sanitizeMeta('revisionLabel', 40),
+        };
+        const hasTraceability = Object.values(traceabilityMeta).some(Boolean);
         const buffer = Buffer.from(await file.arrayBuffer());
         const scan = scanUploadedDocumentSecurity(file.name, buffer, file.type);
         if (!scan.safe || scan.findings.length > 0) {
@@ -228,7 +239,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
           // Shared Cross-Project Approved-Document Ownership Guard (Req 1A/1D/1E/1F — complete scan, NEVER overridable!)
           if (scan.sha256Hash && incomingFingerprint) {
-            const { decision: ownershipDecision } = await scanAndEvaluateCrossProjectDocumentOwnership(prisma, {
+            const ownershipScanInput = {
               selectedProjectId: projectId,
               selectedEmployerId: projectRecord.employerId ?? null,
               actorUserId: actor.userId,
@@ -236,7 +247,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
               incomingSha256: scan.sha256Hash,
               incomingRole: documentRole,
               incomingFingerprint,
-              deriveLegacyFromVault: async (legacyDoc) => {
+              deriveLegacyFromVault: async (legacyDoc: { storageUri: string; projectId: string; sha256Hash: string; fileName?: string | null }) => {
                 const verified = await vault.getAndVerify({
                   storageUri: legacyDoc.storageUri,
                   expectedProjectId: legacyDoc.projectId,
@@ -253,7 +264,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
                   extractionVerified: true,
                 });
               },
-            });
+            };
+            const { decision: ownershipDecision } =
+              typeof (prisma as { $transaction?: unknown }).$transaction === 'function'
+                ? await prisma.$transaction((tx) =>
+                    scanAndEvaluateCrossProjectDocumentOwnership(tx, ownershipScanInput)
+                  )
+                : await scanAndEvaluateCrossProjectDocumentOwnership(prisma, ownershipScanInput);
 
             if (
               ownershipDecision.decision === 'HARD_BLOCK_CROSS_PROJECT_DUPLICATE' ||
@@ -343,6 +360,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
                   ...(fieldRelevance ? { fieldRelevance } : {}),
                   ...(projectRelevance ? { projectRelevance } : {}),
                   ...(incomingFingerprint ? { documentOwnership: incomingFingerprint } : {}),
+                  ...(hasTraceability ? { traceability: traceabilityMeta } : {}),
                 } as unknown as Prisma.InputJsonValue,
               },
               select: { id: true },

@@ -21,10 +21,15 @@ function usePrivateVercelBlobFallback(): boolean {
 }
 
 function useLocalDurableAttachmentFallback(): boolean {
-  if (process.env.NODE_ENV === 'production') return false;
+  const mode = (process.env.UBOQ_VAULT_BACKEND || '').trim().toLowerCase();
+  if (process.env.NODE_ENV === 'production') {
+    if (mode === 'local_durable') {
+      throw new Error('LOCAL_ATTACHMENT_STORAGE_FORBIDDEN_IN_PRODUCTION');
+    }
+    return false;
+  }
   const hasAws = Boolean((process.env.AWS_ACCESS_KEY_ID || '').trim() && (process.env.AWS_SECRET_ACCESS_KEY || '').trim());
   const hasBlob = Boolean((process.env.BLOB_READ_WRITE_TOKEN || '').trim());
-  const mode = (process.env.UBOQ_VAULT_BACKEND || '').trim().toLowerCase();
   const dir = (process.env.UBOQ_LOCAL_VAULT_DIR || '').trim();
   return !hasAws && !hasBlob && mode === 'local_durable' && Boolean(dir);
 }
@@ -36,7 +41,7 @@ function resolveLocalAttachmentPath(key: string): string {
     throw new Error('INVALID_ATTACHMENT_KEY');
   }
   const full = path.resolve(root, cleanKey);
-  if (full !== root && !full.startsWith(`${root}${path.sep}`)) {
+  if (full === root || !full.startsWith(`${root}${path.sep}`)) {
     throw new Error('INVALID_ATTACHMENT_PATH');
   }
   return full;

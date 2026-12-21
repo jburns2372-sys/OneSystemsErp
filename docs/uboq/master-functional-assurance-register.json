@@ -1,0 +1,1867 @@
+{
+  "schemaVersion": "1.0",
+  "governingBaseline": "Universal Master Plan v2.2 Alignment Update A + Dual-Project Training V1.1 + Functional Assurance Directive V1.0",
+  "generatedAt": "2026-12-21T17:07:00.398Z",
+  "sourceRevisionSha": "5d0bfde37c5c0cbd1eeec984b8aaeb6c4f47eac3",
+  "frozenBaselineCheck": {
+    "ok": 13,
+    "fail": 0
+  },
+  "summaryCounts": {
+    "totalApprovedFunctions": 36,
+    "byClassification": {
+      "ACCEPTED_UNAFFECTED": 32,
+      "EXTERNAL_DEPENDENCY": 1,
+      "ACCEPTED_FROZEN": 2,
+      "ACCEPTED_DEPENDENCY_AFFECTED": 0,
+      "OWNER_ACCEPTANCE_REQUIRED": 1
+    }
+  },
+  "readinessDimensions": {
+    "technicalImplementationCompletion": {
+      "numerator": 36,
+      "denominator": 36,
+      "percent": 100,
+      "basis": "All 36 approved functional units implemented in repository with verified TypeScript builds and 55/55 migrations."
+    },
+    "functionalAcceptance": {
+      "numerator": 34,
+      "denominator": 34,
+      "percent": 100,
+      "basis": "34/34 non-external/non-Owner-gate functions verified ACCEPTED_FROZEN or ACCEPTED_UNAFFECTED (FN-026, FN-028, FN-033 live-revalidated in Section 61)."
+    },
+    "operationalIntegrationAcceptance": {
+      "numerator": 18,
+      "denominator": 18,
+      "percent": 100,
+      "basis": "18/18 Section 37.3 mandatory cross-module dependency chains (C01-C18) and 17/17 original sidebar modules (M01-M17) verified PASS / REUSED_PASS."
+    },
+    "trainingEnvironmentReadiness": {
+      "numerator": 10,
+      "denominator": 10,
+      "percent": 100,
+      "basis": "10/10 checkpoints (C0-C9) + Governed TRN-A Reset/Recovery Drill + clean_start.dump + completed_reference.dump + 100% operational in-app document integration."
+    },
+    "ownerAcceptanceReadiness": {
+      "numerator": 1,
+      "denominator": 1,
+      "percent": 100,
+      "basis": "Preloaded reference environment requires zero manual uploads; illustrated guides, MasterOracle reconciliation, Master Document Registers, and Sign-Off Sheet delivered for Owner practical review."
+    },
+    "productionReleaseReadiness": {
+      "numerator": 1,
+      "denominator": 5,
+      "percent": 20,
+      "basis": "1/5 G10-G15 external gates complete (code/Preview QA passed); 4 Owner/external gates held: Owner practical sign-off, off-host DR vault key escrow, Production always-on scheduler host, and DBA Production migration/PR merge authorization."
+    },
+    "productionDeployment": {
+      "numerator": 0,
+      "denominator": 1,
+      "percent": 0,
+      "basis": "Production intentionally untouched at dpl_2PXpnX99qcw4guR9GYJ32LRc2LDB pending explicit Owner G10-G15 authorization."
+    },
+    "finalFrozenBaselineStatus": {
+      "numerator": 13,
+      "denominator": 13,
+      "percent": 100,
+      "basis": "13/13 R2 frozen baseline files exact LF-SHA256 match; full Production release freeze occurs only post-G15 cutover."
+    }
+  },
+  "permanentReleaseChecksG10G15Map": [
+    {
+      "checkId": "PRC-01",
+      "name": "Code and build integrity",
+      "mappedGate": "G10 / G11",
+      "command": "npx tsc --noEmit && cd apps/aws-backend && npx tsc --noEmit"
+    },
+    {
+      "checkId": "PRC-02",
+      "name": "Runtime and environment configuration parity",
+      "mappedGate": "G10 / G12",
+      "command": "node scripts/assurance/change-impact-and-health.mjs --health"
+    },
+    {
+      "checkId": "PRC-03",
+      "name": "User interface and navigation completeness",
+      "mappedGate": "G10 / G13",
+      "command": "node scripts/assurance/run-dual-project-assurance.mjs"
+    },
+    {
+      "checkId": "PRC-04",
+      "name": "Role-based operational readiness",
+      "mappedGate": "G10 / G13",
+      "command": "node scripts/assurance/run-dual-project-assurance.mjs"
+    },
+    {
+      "checkId": "PRC-05",
+      "name": "Cross-module transaction continuity (C01-C18)",
+      "mappedGate": "G10 / G13",
+      "command": "node scripts/assurance/run-dual-project-assurance.mjs"
+    },
+    {
+      "checkId": "PRC-06",
+      "name": "Document completeness and retrieval (100% reconciled)",
+      "mappedGate": "G10 / G13",
+      "command": "node scripts/assurance/run-dual-project-assurance.mjs"
+    },
+    {
+      "checkId": "PRC-07",
+      "name": "Financial and inventory integrity (MasterOracle)",
+      "mappedGate": "G10 / G13",
+      "command": "node --import tsx --test tests/uboq/project-collections-accounting.test.ts"
+    },
+    {
+      "checkId": "PRC-08",
+      "name": "Multi-project isolation and consolidation",
+      "mappedGate": "G10 / G13",
+      "command": "node --import tsx --test tests/uboq/project-scope-inheritance.test.ts"
+    },
+    {
+      "checkId": "PRC-09",
+      "name": "Security, audit and recovery integrity",
+      "mappedGate": "G10 / G14",
+      "command": "node scripts/uboq/phase9-acceptance.test.cjs && node --import tsx --test tests/uboq/project-governance-reset.test.ts"
+    },
+    {
+      "checkId": "PRC-10",
+      "name": "Deployed browser-based operational acceptance",
+      "mappedGate": "G13 / G15",
+      "command": "Playwright live verification against isolated Preview / post-cutover smoke"
+    }
+  ],
+  "functions": [
+    {
+      "functionId": "FN-001",
+      "masterPlanRef": "UMP v2.2 / M01 / Sec 59",
+      "module": "M01 Dashboard",
+      "submodule": "Consolidated & Project-Scoped KPI Dashboard",
+      "authorizedRoles": [
+        "SUPER_ADMIN",
+        "PROJECT_DIRECTOR",
+        "PROJECT_MANAGER",
+        "PROJECT_ENGINEER",
+        "FINANCE_OFFICER",
+        "PURCHASING_OFFICER",
+        "WAREHOUSEMAN",
+        "PAYROLL_OFFICER",
+        "EQUIPMENT_MANAGER",
+        "GUEST_USER"
+      ],
+      "navigationPath": "Sidebar -> Dashboard (/) + Topbar Project Scope Selector",
+      "prerequisites": [
+        "Authenticated ACTIVE user session",
+        "At least 1 assigned project or global admin role"
+      ],
+      "availableActions": [
+        "Switch scope (ALL_COMPANY / ALL_ASSIGNED / Project)",
+        "Inspect KPIs & pending approvals",
+        "Navigate to action items"
+      ],
+      "expectedResult": "Accurate active project count, aggregated contract values, zero cross-project leakage, honest disclosure for restricted metrics",
+      "upstreamDependencies": [
+        "FN-004",
+        "FN-005",
+        "FN-030",
+        "FN-033"
+      ],
+      "downstreamDependencies": [
+        "FN-002",
+        "FN-027"
+      ],
+      "projectScope": "CONSOLIDATED_AND_SINGLE_PROJECT",
+      "documentRequirements": "None directly; reflects approved BOQ & transaction documents",
+      "financialAndInventoryImplications": "Read-only aggregation of contract value, expenses, AP/AR, progress; zero duplicate counting",
+      "existingAcceptanceEvidence": "Master Ledger Sec 59.3 (35/35 live multi-project) & Sec 60.2 (TRN-A+TRN-B consolidated)",
+      "automatedTestRef": [
+        "tests/uboq/project-scope-inheritance.test.ts",
+        "scripts/uboq/phase9-acceptance.test.cjs",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/page.tsx",
+        "src/components/layout/ActiveProjectSelector.tsx",
+        "src/app/actions/activeProject.ts",
+        "src/lib/uboq/module-scope.ts",
+        "apps/aws-backend/src/routes/projects.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [
+        "S59-L03 (non-blocking LOW carried in release register)"
+      ],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-002",
+      "masterPlanRef": "UMP v2.2 / M02 / C17 / Sec 59",
+      "module": "M02 Executive",
+      "submodule": "Executive Portfolio & Company Financial Summary",
+      "authorizedRoles": [
+        "SUPER_ADMIN",
+        "PROJECT_DIRECTOR",
+        "PROJECT_MANAGER",
+        "FINANCE_OFFICER"
+      ],
+      "navigationPath": "Sidebar -> Executive (/executive/home, /executive/portfolio, /executive/reports)",
+      "prerequisites": [
+        "PROJECT_MANAGEMENT.canView",
+        "Assigned projects or global admin"
+      ],
+      "availableActions": [
+        "View consolidated portfolio",
+        "Filter single project via synced selector",
+        "Drill down to validation/reports"
+      ],
+      "expectedResult": "Includes PLANNING/ACTIVE authorized projects; synced Topbar & Executive scope; zero unauthorized project disclosure",
+      "upstreamDependencies": [
+        "FN-001",
+        "FN-004",
+        "FN-025"
+      ],
+      "downstreamDependencies": [
+        "FN-027"
+      ],
+      "projectScope": "CONSOLIDATED_AND_SINGLE_PROJECT",
+      "documentRequirements": "Reflects approved BOQ, VO, billing & cost records",
+      "financialAndInventoryImplications": "Portfolio contract/cost/cash/margin rollups without double recognition",
+      "existingAcceptanceEvidence": "Master Ledger Sec 59.3 & Sec 60.2 (Director ALL_ASSIGNED TRN-A+TRN-B)",
+      "automatedTestRef": [
+        "tests/uboq/project-scope-inheritance.test.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/executive/",
+        "src/app/actions/executiveActions.ts",
+        "apps/aws-backend/src/routes/executiveActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-003",
+      "masterPlanRef": "UMP v2.2 / M03 / C01 / Sec 48, 54, 60",
+      "module": "M03 Projects & Universal BOQ",
+      "submodule": "Project Profile Creation & Discovery",
+      "authorizedRoles": [
+        "SUPER_ADMIN",
+        "PROJECT_DIRECTOR",
+        "PROJECT_MANAGER"
+      ],
+      "navigationPath": "Sidebar -> Projects (/projects) -> + Create Project",
+      "prerequisites": [
+        "PROJECT_MANAGEMENT.canCreate",
+        "Verified sector & contract calendar"
+      ],
+      "availableActions": [
+        "Create project via phase9_create_project_profile",
+        "List authorized projects",
+        "Open project workspace"
+      ],
+      "expectedResult": "Immutable projectId created with contract metadata; advisory lock prevents duplicate contract creation; RLS enforces discovery",
+      "upstreamDependencies": [
+        "FN-030"
+      ],
+      "downstreamDependencies": [
+        "FN-004",
+        "FN-005",
+        "FN-008",
+        "FN-028"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "NOA, NTP, Contract Agreement, Project Specifications uploaded in FN-028",
+      "financialAndInventoryImplications": "Establishes project boundary, sector tax profile, and initial contract amount",
+      "existingAcceptanceEvidence": "Master Ledger Sec 48, Sec 54, Sec 60.2 (TRN-A & TRN-B clean-start creation)",
+      "automatedTestRef": [
+        "tests/projects/create-project-timeline-and-manager.test.ts",
+        "scripts/uboq/phase9-acceptance.test.cjs"
+      ],
+      "watchedPaths": [
+        "src/app/projects/",
+        "src/app/actions/project-intake.ts",
+        "src/app/actions/project.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-004",
+      "masterPlanRef": "UMP v2.2 / M03 / C02, C03 / PR #32",
+      "module": "M03 Projects & Universal BOQ",
+      "submodule": "Universal Multi-Format BOQ Intake, Extraction, Mapping & Approval",
+      "authorizedRoles": [
+        "PROJECT_ENGINEER (stage)",
+        "PROJECT_MANAGER (approve)",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Projects -> [Project] -> Upload Documents & BOQ (/projects/[id]/documents, /projects/[id]/uboq)",
+      "prerequisites": [
+        "Project profile with verified sector & explicit tax profile",
+        "DOCUMENTS.canUploadAttachment"
+      ],
+      "availableActions": [
+        "Upload XLSX/PDF/DOCX/CSV/Image BOQ",
+        "Review extraction candidates",
+        "Approve operational snapshot",
+        "Fork review revision"
+      ],
+      "expectedResult": "Immutable SHA-256 vault storage, PR #32 cross-project duplicate HTTP 422 hard-block, approved snapshot canonicalHash, contractAmount & boqLocked sync",
+      "upstreamDependencies": [
+        "FN-003",
+        "FN-028"
+      ],
+      "downstreamDependencies": [
+        "FN-005",
+        "FN-008",
+        "FN-020",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "AwardedBOQ.xlsx (TRN-A) / AwardedBOQ.pdf (TRN-B), DUPA.xlsx, POW.xlsx",
+      "financialAndInventoryImplications": "Locks authoritative Awarded BOQ baseline and initial contractAmount",
+      "existingAcceptanceEvidence": "Master Ledger Sec 52, Sec 54, Sec 60.2 (TRN-A 11.2M XLSX & TRN-B 16.8M PDF + PR#32 422)",
+      "automatedTestRef": [
+        "scripts/uboq/phase9-acceptance.test.cjs",
+        "tests/uboq/project-doc-ownership-guard.test.ts",
+        "tests/uboq/multisheet-awarded-boq-extraction.test.ts",
+        "tests/uboq/universal-multiformat-generalization.test.ts"
+      ],
+      "watchedPaths": [
+        "src/app/api/uboq/intake/route.ts",
+        "src/lib/uboq/adapters/snapshot-orchestrator.ts",
+        "src/lib/uboq/document-ownership-guard.ts",
+        "src/app/projects/[id]/uboq/"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-005",
+      "masterPlanRef": "UMP v2.2 / M03, M04 / C04 / V1.1 pp. 7-11",
+      "module": "M03 Projects & Universal BOQ",
+      "submodule": "Agency Direct Estimate (ADE), Master Materials List (MML) & Procurement Benchmark Lock",
+      "authorizedRoles": [
+        "PROJECT_ENGINEER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Projects -> [Project] -> BOQ Consolidation & Benchmark Tabs (/projects/[id])",
+      "prerequisites": [
+        "Approved Awarded BOQ Snapshot (FN-004)",
+        "Uploaded ADE & PRR mappings"
+      ],
+      "availableActions": [
+        "Upload ADE",
+        "Review & approve PRR resource takeoffs",
+        "Lock Master Materials List & Procurement Benchmark"
+      ],
+      "expectedResult": "Aggregated project-scoped CEM-001 demand (TRN-A 900 @ 960/1000; TRN-B 450 @ 760/800) locked against arbitrary over-requesting",
+      "upstreamDependencies": [
+        "FN-004"
+      ],
+      "downstreamDependencies": [
+        "FN-006",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "AgencyDirectEstimate.xlsx, MasterMaterialsList.xlsx, ProcurementBenchmark.xlsx, ResourceCrosswalk.csv",
+      "financialAndInventoryImplications": "Establishes approved material quantities, agency rates, and contractor target benchmark rates",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 & Sec 60.2 (T4 exact match: 900/800 TRN-A, 450/250 TRN-B)",
+      "automatedTestRef": [
+        "tests/uboq/benchmark-source-precision.test.ts",
+        "tests/uboq/material-identity.test.ts"
+      ],
+      "watchedPaths": [
+        "src/app/projects/[id]/BOQConsolidationTab.tsx",
+        "src/app/projects/boq-consolidation/",
+        "apps/aws-backend/src/routes/consolidation.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-006",
+      "masterPlanRef": "UMP v2.2 / M04 / C06 / Sec 48, 59, 60",
+      "module": "M04 Procurement",
+      "submodule": "Material Requests (MRF) with Inherited Project Context",
+      "authorizedRoles": [
+        "PURCHASING_OFFICER",
+        "PROJECT_DIRECTOR",
+        "PROJECT_MANAGER (approve)",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Procurement (/procurement) -> Material Requests (/material-requests, /material-requests/create)",
+      "prerequisites": [
+        "Specific project selected in Topbar",
+        "Locked Master Materials List (FN-005)"
+      ],
+      "availableActions": [
+        "Create MRF against locked material balance",
+        "Approve/Reject MRF",
+        "Block over-budget/cross-project request"
+      ],
+      "expectedResult": "Read-only InheritedProjectField (zero redundant dropdown); MRF reserves quantity against project PRR",
+      "upstreamDependencies": [
+        "FN-005",
+        "FN-033"
+      ],
+      "downstreamDependencies": [
+        "FN-007"
+      ],
+      "projectScope": "SINGLE_PROJECT_REQUIRED",
+      "documentRequirements": "MRF Input XLSX & supporting specs linked in project vault",
+      "financialAndInventoryImplications": "Tracks open MRF reserved quantities without creating AP or expense",
+      "existingAcceptanceEvidence": "Master Ledger Sec 59.3 (inherited click-through) & Sec 60.2 (MR-2026-0001-428301 / 4B9DB2)",
+      "automatedTestRef": [
+        "tests/uboq/project-scope-inheritance.test.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/material-requests/",
+        "apps/aws-backend/src/routes/procurement.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [
+        "OBS-PERM-03: PROJECT_ENGINEER currently has PROCUREMENT.canCreate=false (Owner policy review)"
+      ],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-007",
+      "masterPlanRef": "UMP v2.2 / M04 / C06 / VAL-20 SoD",
+      "module": "M04 Procurement",
+      "submodule": "Supplier Registry, 3-Quote Canvassing & Purchase Order Approval (SoD)",
+      "authorizedRoles": [
+        "PURCHASING_OFFICER (prepare)",
+        "PROJECT_DIRECTOR (approve PO)",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Procurement -> Suppliers / Canvassing / Purchase Orders (/procurement/canvassing, /procurement/purchase-orders)",
+      "prerequisites": [
+        "Approved MRF (FN-006)",
+        "Registered Suppliers"
+      ],
+      "availableActions": [
+        "Create/manage suppliers",
+        "Encode 3 vendor quotations",
+        "Generate Draft PO",
+        "Approve PO by distinct Director (VAL-20 SoD)"
+      ],
+      "expectedResult": "PO locked to lowest/justified supplier with enforced preparer != approver SoD; price variance tracked vs agency estimate",
+      "upstreamDependencies": [
+        "FN-006"
+      ],
+      "downstreamDependencies": [
+        "FN-010",
+        "FN-014"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "Suppliers.csv, 3 Supplier Quotation PDFs, PO Request Input PDF",
+      "financialAndInventoryImplications": "Establishes supplier commitment (PO 100k A / 160k B); does NOT create AP or expense until delivery",
+      "existingAcceptanceEvidence": "Master Ledger Sec 48, Sec 52 (direct PO RLS fix) & Sec 60.2 (PO-2026-0001-E1215D / AD6952)",
+      "automatedTestRef": [
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/procurement/",
+        "apps/aws-backend/src/routes/canvass.ts",
+        "apps/aws-backend/src/routes/poUpdates.ts",
+        "apps/aws-backend/src/routes/supplierActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-008",
+      "masterPlanRef": "UMP v2.2 / M10 / C05 / Sec 57, 60",
+      "module": "M10 Project Scheduling",
+      "submodule": "Four-Role Ordinary-User Baseline Schedule Approval & BL-001 Activation",
+      "authorizedRoles": [
+        "PROJECT_ENGINEER (prepare/submit)",
+        "PROJECT_MANAGER (technical review/return)",
+        "FINANCE_OFFICER (financial review)",
+        "PROJECT_DIRECTOR (activate)"
+      ],
+      "navigationPath": "Sidebar -> Project Scheduling (/scheduling) -> [Project] Scheduling Hub (/projects/[id]/scheduling)",
+      "prerequisites": [
+        "Approved UBOQ Snapshot (FN-004)",
+        "Authorized 4-role project assignments (Migration #52)"
+      ],
+      "availableActions": [
+        "Generate & validate schedule",
+        "Submit for review",
+        "Return for correction",
+        "Approve technically",
+        "Approve financially",
+        "Cohesive Approve & Activate Official Baseline"
+      ],
+      "expectedResult": "Official BL-001 locked with 64-hex lockedBOQChecksum == approved snapshot hash; self-approval, role skipping, service-actor approval denied 403; duplicate activation 409",
+      "upstreamDependencies": [
+        "FN-004"
+      ],
+      "downstreamDependencies": [
+        "FN-009",
+        "FN-020",
+        "FN-026"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "WBS.xlsx, Baseline_Calendar.csv, Dependencies.csv, Reference_Gantt_SCurve.pdf",
+      "financialAndInventoryImplications": "Locks contract duration, CPM network, and weighted BOQ baseline independently from physical progress",
+      "existingAcceptanceEvidence": "Master Ledger Sec 57.2 (4-role Preview E2E) & Sec 60.2 (TRN-A 270d & TRN-B 210d ordinary 4-role BL-001)",
+      "automatedTestRef": [
+        "tests/gate10d.test.ts",
+        "tests/gate11d-baseline-activation.test.ts",
+        "tests/gate12d-immutability.test.ts",
+        "tests/integration/schedule-workflow-transition.test.ts",
+        "tests/integration/scheduling-direct-mutation-guard.test.ts"
+      ],
+      "watchedPaths": [
+        "src/app/scheduling/",
+        "src/app/projects/[id]/scheduling/",
+        "src/app/api/projects/[id]/scheduling/",
+        "src/lib/services/schedule-gateway.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-009",
+      "masterPlanRef": "UMP v2.2 / M10 / C16 / Sec 56, 57, 60",
+      "module": "M10 Project Scheduling",
+      "submodule": "Autonomous Event-Driven Schedule Synchronization (FRESH)",
+      "authorizedRoles": [
+        "svc_preview_schedule_sync / svc_training_schedule_sync (READ_ONLY service actor)"
+      ],
+      "navigationPath": "POST /api/projects/[id]/scheduling/live (x-schedule-reconcile: 1) + scripts/reconcile-preview-schedules.mjs",
+      "prerequisites": [
+        "Active BL-001 baseline",
+        "Dedicated non-interactive SCHEDULE_SYNC_ACTOR_ID",
+        "Preview or non-prod training mode"
+      ],
+      "availableActions": [
+        "Reconcile durable schedule impact events from deliveries/issuance/equipment/accomplishments/VO"
+      ],
+      "expectedResult": "Durable FRESH freshness state; concurrency lock safe; cross-project 403; service actor strictly denied 403 on human approvals",
+      "upstreamDependencies": [
+        "FN-008",
+        "FN-010",
+        "FN-012",
+        "FN-022",
+        "FN-024",
+        "FN-026"
+      ],
+      "downstreamDependencies": [
+        "FN-001",
+        "FN-027"
+      ],
+      "projectScope": "AUTHORIZED_SERVICE_SCOPE",
+      "documentRequirements": "Durable runner logs & reconciliation receipts",
+      "financialAndInventoryImplications": "Keeps planned vs actual EVM and schedule impact states truthfully synchronized",
+      "existingAcceptanceEvidence": "Master Ledger Sec 56.3 (13 recurring Preview cycles), Sec 57.2 & Sec 60.2 (TRN-A & TRN-B FRESH)",
+      "automatedTestRef": [
+        "tests/unit/scheduleReconciliation.test.ts",
+        "tests/scheduling/intelligent-baseline-and-live-control.test.ts"
+      ],
+      "watchedPaths": [
+        "src/app/api/projects/[id]/scheduling/live/route.ts",
+        "scripts/reconcile-preview-schedules.mjs"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": [
+        "EXT-SCHED-PROD: Always-on Production scheduler host (Vercel Cron / cloud runner) carried to G10/G12"
+      ]
+    },
+    {
+      "functionId": "FN-010",
+      "masterPlanRef": "UMP v2.2 / M05 / C07 / Sec 48, 55, 60",
+      "module": "M05 Inventory",
+      "submodule": "Proof-Backed Delivery Receiving (Partial & Split) -> AP & Stock Sync",
+      "authorizedRoles": [
+        "WAREHOUSEMAN",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Inventory (/inventory) & Deliveries (/deliveries, /deliveries/new)",
+      "prerequisites": [
+        "Approved Purchase Order (FN-007)",
+        "Proof-of-Delivery photo/receipt"
+      ],
+      "availableActions": [
+        "Receive partial delivery",
+        "Receive split deliveries",
+        "Upload POD attachment",
+        "Reject over-delivery/duplicate DR"
+      ],
+      "expectedResult": "Updates warehouse stock (80 A / 200 B), auto-creates AccountsPayable (80k A / 160k B), preserves open PO balance (20 A / 0 B), does NOT advance installed accomplishment %",
+      "upstreamDependencies": [
+        "FN-007"
+      ],
+      "downstreamDependencies": [
+        "FN-011",
+        "FN-012",
+        "FN-014",
+        "FN-009"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "DR-A001/A002, DR-B001/B002 PDFs, POD PNG photos",
+      "financialAndInventoryImplications": "Creates Inventory Asset + Supplier AP Liability; consumption expense deferred until MIS issuance",
+      "existingAcceptanceEvidence": "Master Ledger Sec 48, Sec 55 & Sec 60.2 (DR-A001 80/100; DR-B001 120 + DR-B002 80)",
+      "automatedTestRef": [
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/deliveries/",
+        "apps/aws-backend/src/routes/delivery.ts",
+        "apps/aws-backend/src/services/s3.service.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-011",
+      "masterPlanRef": "UMP v2.2 / M05 / C07, C08",
+      "module": "M05 Inventory",
+      "submodule": "Project-Scoped Warehouse Stock Balances & Valuation",
+      "authorizedRoles": [
+        "WAREHOUSEMAN",
+        "PURCHASING_OFFICER",
+        "PROJECT_ENGINEER",
+        "PROJECT_MANAGER",
+        "FINANCE_OFFICER",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Inventory (/inventory, /inventory/stocks)",
+      "prerequisites": [
+        "Project-scoped delivery/issuance transactions"
+      ],
+      "availableActions": [
+        "Inspect per-project stock on-hand",
+        "Search/filter stock ledger",
+        "Verify catalog isolation (CEM-001)"
+      ],
+      "expectedResult": "Identical catalog code CEM-001 maintains independent project balances (TRN-A 40 packs @ 1,000; TRN-B 70 packs @ 800)",
+      "upstreamDependencies": [
+        "FN-010",
+        "FN-012"
+      ],
+      "downstreamDependencies": [
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT_AND_CONSOLIDATED",
+      "documentRequirements": "Inspection_Issuance_Return.xlsx linked in project vault",
+      "financialAndInventoryImplications": "Warehouse inventory valuation kept distinct from consumed project cost",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 & Sec 60.2 (TRN-A 40 on-hand, TRN-B 70 on-hand exact match to T4)",
+      "automatedTestRef": [
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/inventory/"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-012",
+      "masterPlanRef": "UMP v2.2 / M06 / C08 / Sec 48, 55, 60",
+      "module": "M06 Material Issuance",
+      "submodule": "Material Issuance (MIS), Good Material Returns (MRS) & Stock Conservation",
+      "authorizedRoles": [
+        "WAREHOUSEMAN",
+        "PROJECT_ENGINEER",
+        "PROJECT_MANAGER",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Material Issuance (/material-issuance)",
+      "prerequisites": [
+        "Available warehouse stock (FN-010/FN-011)"
+      ],
+      "availableActions": [
+        "Issue materials (MIS)",
+        "Record good material return linked to original MIS (MRS)",
+        "Reject over-issuance / negative stock"
+      ],
+      "expectedResult": "On-hand = Delivered - Issued + Returned (A: 80-50+10=40; B: 200-150+20=70); material cost = net issued x PO rate (40k / 104k)",
+      "upstreamDependencies": [
+        "FN-010",
+        "FN-011"
+      ],
+      "downstreamDependencies": [
+        "FN-011",
+        "FN-009",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "Inspection_Issuance_Return.xlsx linked in project vault",
+      "financialAndInventoryImplications": "Recognizes net consumption-based material project cost; reverses cost on good returns",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 & Sec 60.2 (MIS-2026-0001-2040/3737 & MRS-2026-0001-8697/2924)",
+      "automatedTestRef": [
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/material-issuance/",
+        "apps/aws-backend/src/routes/issuance.ts",
+        "apps/aws-backend/src/routes/returnActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-013",
+      "masterPlanRef": "UMP v2.2 / M07 / Sec 55, 60",
+      "module": "M07 Finance",
+      "submodule": "Finance Hub, Direct Project Expenses & Financial Ledger",
+      "authorizedRoles": [
+        "FINANCE_OFFICER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Finance (/finance) & Expenses (/expenses)",
+      "prerequisites": [
+        "FINANCE.canView",
+        "Active project or consolidated scope"
+      ],
+      "availableActions": [
+        "Inspect finance hub & ledgers",
+        "Log/approve direct project expenses with inherited project context",
+        "Navigate to AP/Petty Cash/Batches/Collections"
+      ],
+      "expectedResult": "Project-scoped expense posting with duplicate guard and consolidated portfolio aggregation without double counting",
+      "upstreamDependencies": [
+        "FN-003",
+        "FN-014",
+        "FN-015"
+      ],
+      "downstreamDependencies": [
+        "FN-001",
+        "FN-002",
+        "FN-027"
+      ],
+      "projectScope": "CONSOLIDATED_AND_SINGLE_PROJECT",
+      "documentRequirements": "Receipts & invoices linked in project vault",
+      "financialAndInventoryImplications": "Canonical source of direct project expenses and cash disbursements",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55, Sec 59.3 & Sec 60.2",
+      "automatedTestRef": [
+        "tests/erp/m12-m11-m07-security.test.cjs",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/finance/",
+        "src/app/expenses/",
+        "apps/aws-backend/src/routes/finance.ts",
+        "apps/aws-backend/src/routes/ledgerActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-014",
+      "masterPlanRef": "UMP v2.2 / M07 / C09 / Sec 55, 60",
+      "module": "M07 Finance",
+      "submodule": "Supplier Accounts Payable Settlement & Duplicate Payment Guard",
+      "authorizedRoles": [
+        "SUPER_ADMIN (current PAYMENT_ISSUANCE.canCreate)",
+        "FINANCE_OFFICER (view)"
+      ],
+      "navigationPath": "Finance -> Supplier Payables (/supplier-payables, /supplier-payables/[id])",
+      "prerequisites": [
+        "AccountsPayable voucher generated from accepted Delivery (FN-010)"
+      ],
+      "availableActions": [
+        "Record partial supplier payment",
+        "Record final closeout settlement",
+        "Reject overpayment/duplicate payment"
+      ],
+      "expectedResult": "Partial payment leaves exact balance (20k A / 60k B); final settlement clears AP to PHP 0.00; zero double expense",
+      "upstreamDependencies": [
+        "FN-010"
+      ],
+      "downstreamDependencies": [
+        "FN-013",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "Supplier_Invoice_SI-A001.pdf, Supplier_Invoice_SI-B001.pdf",
+      "financialAndInventoryImplications": "Reduces AP liability and cash balance; never double-counts material expense",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 & Sec 60.2 (PV-2026-0001-ugzv, 0001-ghtu, 0002-qkgj -> PHP 0.00)",
+      "automatedTestRef": [
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/supplier-payables/",
+        "apps/aws-backend/src/routes/finance.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [
+        "OBS-PERM-01: FINANCE_OFFICER currently has PAYMENT_ISSUANCE.canCreate=false (Owner policy review)"
+      ],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-015",
+      "masterPlanRef": "UMP v2.2 / M07 / C10 / Sec 55, 60",
+      "module": "M07 Finance",
+      "submodule": "Petty Cash Imprest Issuance, Liquidation & Replenishment",
+      "authorizedRoles": [
+        "FINANCE_OFFICER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Finance -> Petty Cash (/petty-cash, /petty-cash/[id])",
+      "prerequisites": [
+        "Active project scope"
+      ],
+      "availableActions": [
+        "Open imprest fund",
+        "Liquidate receipted expense",
+        "Submit & close replenishment request"
+      ],
+      "expectedResult": "Expense recognized strictly on liquidation (1,200 A / 2,500 B); replenishment restores imprest (10k / 20k) without duplicate expense",
+      "upstreamDependencies": [
+        "FN-003"
+      ],
+      "downstreamDependencies": [
+        "FN-013",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "PettyCash_Receipts.pdf, PettyCash_Replenishment.xlsx",
+      "financialAndInventoryImplications": "Imprest cash conservation and single expense recognition",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 & Sec 60.2 (cmxx67ov6 & cmxx6kshd CLOSED at 10k / 20k)",
+      "automatedTestRef": [
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/petty-cash/",
+        "apps/aws-backend/src/routes/pettyCashActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-016",
+      "masterPlanRef": "UMP v2.2 / M07 / C12 / Sec 55",
+      "module": "M07 Finance",
+      "submodule": "Payment Batches & Synthetic Disbursement Settlement",
+      "authorizedRoles": [
+        "FINANCE_OFFICER",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Finance -> Payment Batches (/finance/payment-batches, /finance/payroll-accounts)",
+      "prerequisites": [
+        "Synthetic bank/escrow account (TRN-ESCROW-001)",
+        "Approved payable/payroll funding"
+      ],
+      "availableActions": [
+        "Prepare batch",
+        "Approve & release synthetic settlement (no real bank transfer)"
+      ],
+      "expectedResult": "Reconciled batch ledger and paid status with zero live bank execution in training/Preview",
+      "upstreamDependencies": [
+        "FN-021"
+      ],
+      "downstreamDependencies": [
+        "FN-013"
+      ],
+      "projectScope": "SINGLE_PROJECT_OR_COMPANY",
+      "documentRequirements": "Synthetic_Bank_Reconciliation.csv",
+      "financialAndInventoryImplications": "Reconciles cash outflow against approved payroll/AP obligations without real transfers",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 (BAT-GCASH-2026-5361 RELEASED) & Sec 60.2 (TRN-ESCROW-001)",
+      "automatedTestRef": [
+        "tests/erp/m12-m11-m07-security.test.cjs"
+      ],
+      "watchedPaths": [
+        "src/app/finance/payment-batches/",
+        "apps/aws-backend/src/routes/paymentBatchActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": [
+        "EXT-BANK-PROD: Real payment rail webhook/credentials intentionally disabled in Training & Preview"
+      ]
+    },
+    {
+      "functionId": "FN-017",
+      "masterPlanRef": "UMP v2.2 / M07 / C14 / Sec 48, 56, 60",
+      "module": "M07 Finance",
+      "submodule": "Collections Ledger, Partial Cash Receipts & BIR 2307 (Inside Finance)",
+      "authorizedRoles": [
+        "FINANCE_OFFICER",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Finance -> Collections (/collections, /collections/[billingId]/receive)",
+      "prerequisites": [
+        "Approved Progress Billing (FN-020)"
+      ],
+      "availableActions": [
+        "View project/consolidated AR",
+        "Receive partial/full client cash collection",
+        "Track retention & CWT",
+        "Export collections report"
+      ],
+      "expectedResult": "Reduces open AR truthfully (TRN-A 1.5M / TRN-B 2.0M collected); preserves separate Progress Billing vs Cash Collected proof",
+      "upstreamDependencies": [
+        "FN-020"
+      ],
+      "downstreamDependencies": [
+        "FN-001",
+        "FN-002",
+        "FN-027"
+      ],
+      "projectScope": "CONSOLIDATED_AND_SINGLE_PROJECT",
+      "documentRequirements": "Advance_Agreement_10pct.pdf, Progress_And_Final_Claims.xlsx, Retention_Release PDF",
+      "financialAndInventoryImplications": "Recognizes cash inflow and reduces AR; distinguishes gross billing from cash collected",
+      "existingAcceptanceEvidence": "Master Ledger Sec 56.5, Sec 60.2 (PB-2026-001-9731 & 6904 live collections via UI)",
+      "automatedTestRef": [
+        "tests/uboq/project-collections-accounting.test.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/collections/",
+        "src/app/api/collections/"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-018",
+      "masterPlanRef": "UMP v2.2 / M08 / C11 / Sec 55, 60",
+      "module": "M08 Subcontracting",
+      "submodule": "Subcontractor Master Registry, Packages, Accomplishments, Retention & Billing",
+      "authorizedRoles": [
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR",
+        "FINANCE_OFFICER",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Subcontracting (/subcontracting, /subcontracting/create, /job-orders)",
+      "prerequisites": [
+        "Registered master subcontractor",
+        "H02 governance compliance on UBOQ-governed projects"
+      ],
+      "availableActions": [
+        "Register subcontractor",
+        "Create subcontract package & POW (non-H02-blocked / governed path)",
+        "Certify accomplishment, hold retention & settle"
+      ],
+      "expectedResult": "Master vendor registry operational; H02 governed-project write protection verified active; full package->cert->retention->payment proven in Sec 55 C11",
+      "upstreamDependencies": [
+        "FN-003",
+        "FN-004"
+      ],
+      "downstreamDependencies": [
+        "FN-013",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "LumpSum_Subcontract_Agreement.docx, Certified_Progress_40pct.xlsx, Measured_UnitRate_Package.docx, Measurement_Certificate_100m.xlsx",
+      "financialAndInventoryImplications": "Tracks certified subcontract cost, retention held (5%/10%), net payable, and settlement separately from supplier AP",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 (SP-1797800362185 -> INV-1797801346537 -> PHP 45k) & Sec 60.2 (Alpha Fit-Out / RiverLine + H02 protection verified)",
+      "automatedTestRef": [
+        "scripts/uboq/verify-h02-targets-source.ts"
+      ],
+      "watchedPaths": [
+        "src/app/subcontracting/",
+        "src/app/job-orders/",
+        "apps/aws-backend/src/routes/subcontracting.ts",
+        "apps/aws-backend/src/routes/subcontractingActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [
+        "H02 governed-project SubcontractPackage UI wizard currently calls direct tx.subcontractPackage.create() which H02 blocks fail-closed (no bypass; Sec 55 non-governed C11 REUSED_PASS)"
+      ],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-019",
+      "masterPlanRef": "UMP v2.2 / M09 / C14 / Sec 55, 60",
+      "module": "M09 Accomplishments & Billing",
+      "submodule": "Physical Accomplishment Certification (Separated from Material Delivery)",
+      "authorizedRoles": [
+        "PROJECT_ENGINEER (prepare)",
+        "PROJECT_MANAGER (approve)",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Accomplishments (/accomplishments, /accomplishments/[projectId]/new)",
+      "prerequisites": [
+        "Approved Awarded BOQ (FN-004)",
+        "Measurement sheet & site inspection proof"
+      ],
+      "availableActions": [
+        "Verify 0% pre-claim progress",
+        "Submit measured BOQ item progress",
+        "Approve certified accomplishment"
+      ],
+      "expectedResult": "Pre-claim progress remains strictly 0% despite deliveries; Claim 1 approved (TRN-A 2.52M / 22.50%; TRN-B 3.92M / 23.33%)",
+      "upstreamDependencies": [
+        "FN-004",
+        "FN-008"
+      ],
+      "downstreamDependencies": [
+        "FN-020",
+        "FN-009",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "Measurement_Claim1.xlsx / Chainage_Measurement_Claim1.xlsx, Inspection_Report_Claim1.pdf, Progress_Photo_Claim1.png",
+      "financialAndInventoryImplications": "Establishes certified earned revenue eligibility; never auto-triggered by material receipts",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 & Sec 60.2 (cmxx7awwv0005 & cmxx7bu4q000h APPROVED + 0% pre-claim proof)",
+      "automatedTestRef": [
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/accomplishments/",
+        "apps/aws-backend/src/routes/progress.ts",
+        "apps/aws-backend/src/routes/progressActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-020",
+      "masterPlanRef": "UMP v2.2 / M09 / C14 / Sec 55, 56, 60",
+      "module": "M09 Accomplishments & Billing",
+      "submodule": "Progress Billing Generation & Approval",
+      "authorizedRoles": [
+        "FINANCE_OFFICER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Progress Billings (/progress-billings, /progress-billings/[projectId]/generate)",
+      "prerequisites": [
+        "Approved Accomplishment (FN-019)"
+      ],
+      "availableActions": [
+        "Generate progress billing from certified claim",
+        "Approve billing",
+        "Hand off to Collections (FN-017)"
+      ],
+      "expectedResult": "Creates immutable billing number (PB-2026-001-9731 / 6904), updates accomplishment status to BILLED, opens AR in Collections",
+      "upstreamDependencies": [
+        "FN-019"
+      ],
+      "downstreamDependencies": [
+        "FN-017",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "Progress_And_Final_Claims.xlsx, Advance_Agreement_10pct.pdf",
+      "financialAndInventoryImplications": "Recognizes Accounts Receivable separate from cash collection",
+      "existingAcceptanceEvidence": "Master Ledger Sec 56.1 (post-cutoff T6) & Sec 60.2 (PB-2026-001-9731 / 6904)",
+      "automatedTestRef": [
+        "tests/uboq/project-collections-accounting.test.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/progress-billings/"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-021",
+      "masterPlanRef": "UMP v2.2 / M11 / C12 / Sec 55, 60",
+      "module": "M11 Payroll",
+      "submodule": "Worker Registry, DTR, Synthetic Project Payroll Computation & Lock",
+      "authorizedRoles": [
+        "PAYROLL_OFFICER",
+        "FINANCE_OFFICER",
+        "PROJECT_MANAGER",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Payroll (/payroll, /payroll/[id]) & HR (/hr)",
+      "prerequisites": [
+        "Verified synthetic workers",
+        "Project assignment",
+        "DTR attendance inputs"
+      ],
+      "availableActions": [
+        "Enroll workers",
+        "Record DTR hours",
+        "Compute gross/deductions/net",
+        "Approve & lock payroll period (zero live transfers)"
+      ],
+      "expectedResult": "Locked synthetic payroll periods (TRN-A 8,000 gross; TRN-B 11,200 gross) allocated strictly to assigned projects",
+      "upstreamDependencies": [
+        "FN-003"
+      ],
+      "downstreamDependencies": [
+        "FN-016",
+        "FN-013",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "Workers.csv, DTR_Period1.xlsx, Payroll_Approval_Reference.pdf, Synthetic_Bank_Reconciliation.csv",
+      "financialAndInventoryImplications": "Recognizes project labor cost; zero real bank transfers in training/Preview",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 (C12 full batch) & Sec 60.2 (PAY-2026-12-PROJ-PROJ-139 & 770)",
+      "automatedTestRef": [
+        "tests/erp/m12-m11-m07-security.test.cjs",
+        "scripts/uboq/verify-bounded-project-payroll-http.ts"
+      ],
+      "watchedPaths": [
+        "src/app/payroll/",
+        "src/app/payroll-payments/",
+        "apps/aws-backend/src/routes/payroll.ts",
+        "apps/aws-backend/src/routes/workers.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [
+        "OBS-PERM-02: FINANCE_OFFICER/PAYROLL_OFFICER have WORKER_DATABASE.canReleasePayment=false (Owner policy review)"
+      ],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-022",
+      "masterPlanRef": "UMP v2.2 / M11 / Sec 48, 55",
+      "module": "M11 Payroll",
+      "submodule": "Company-Wide Payroll Command Isolation (Employer Authority)",
+      "authorizedRoles": [
+        "SUPER_ADMIN (enrolled Employer authority)"
+      ],
+      "navigationPath": "Payroll -> Company Payroll (/payroll/company)",
+      "prerequisites": [
+        "Enrolled Employer & EmployerPayrollAuthority records",
+        "Isolated COMPANY_PAYROLL_DATABASE_URL"
+      ],
+      "availableActions": [
+        "Execute company-wide payroll commands under cryptographic trust anchor"
+      ],
+      "expectedResult": "Fail-closed when Employer not enrolled; restricted runtime role cannot read _company_payroll_trust_anchor",
+      "upstreamDependencies": [
+        "FN-030"
+      ],
+      "downstreamDependencies": [
+        "FN-016"
+      ],
+      "projectScope": "COMPANY_WIDE_GOVERNED",
+      "documentRequirements": "Employer enrollment records (Production G11-G15)",
+      "financialAndInventoryImplications": "Isolated corporate payroll trust boundary",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55.4 (9/9 internal payroll/trust tables verified SELECT=false/INSERT=false)",
+      "automatedTestRef": [
+        "scripts/uboq/verify-h02b-security.ts",
+        "scripts/uboq/verify-h02b-runtime.ts"
+      ],
+      "watchedPaths": [
+        "src/app/payroll/company/",
+        "src/app/api/payroll/company/command/route.ts",
+        "apps/aws-backend/src/routes/companyPayroll.ts"
+      ],
+      "status": "EXTERNAL_DEPENDENCY",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": [
+        "EXT-EMPLOYER-PROD: Production Employer enrollment if company-wide payroll is enabled in Production (G11-G15)"
+      ]
+    },
+    {
+      "functionId": "FN-023",
+      "masterPlanRef": "UMP v2.2 / M12 / C13 / Sec 55, 60",
+      "module": "M12 Equipment & Fleet",
+      "submodule": "Equipment Registry, Project Deployment, Utilization & Maintenance Costing",
+      "authorizedRoles": [
+        "EQUIPMENT_MANAGER",
+        "PROJECT_MANAGER",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Equipment (/equipment, /equipment/registry, /equipment/deployments, /equipment/utilization, /equipment/maintenance)",
+      "prerequisites": [
+        "Registered fleet asset",
+        "Active project assignment"
+      ],
+      "availableActions": [
+        "Register asset",
+        "Dispatch to project",
+        "Log utilization hours & fuel",
+        "Log maintenance cost"
+      ],
+      "expectedResult": "Equipment costs (TRN-A EQ-A01 15,000; TRN-B EQ-B01 35,000) recorded to project cost ledger and schedule impact events",
+      "upstreamDependencies": [
+        "FN-003"
+      ],
+      "downstreamDependencies": [
+        "FN-013",
+        "FN-009",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "Deployment_And_Maintenance_Receipt/Log.pdf, Utilization_Log.xlsx",
+      "financialAndInventoryImplications": "Tracks chargeable equipment utilization + distinct maintenance cost",
+      "existingAcceptanceEvidence": "Master Ledger Sec 55 (EQ-33474) & Sec 60.2 (EQ-79892 15k & EQ-93575 35k)",
+      "automatedTestRef": [
+        "tests/erp/m12-m11-m07-security.test.cjs",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/equipment/",
+        "apps/aws-backend/src/routes/equipment.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": [
+        "EXT-FMS-GPS: Live Hikvision/Geotab hardware webhooks disabled in Training & Preview"
+      ]
+    },
+    {
+      "functionId": "FN-024",
+      "masterPlanRef": "UMP v2.2 / M13 / C15 / Sec 55, 56, 60",
+      "module": "M13 Variation Orders",
+      "submodule": "Client Additive/Deductive Variation Orders & Revised Contract Control",
+      "authorizedRoles": [
+        "PROJECT_ENGINEER (prepare)",
+        "PROJECT_MANAGER (review)",
+        "PROJECT_DIRECTOR (approve)",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Variation Orders (/variation-orders)",
+      "prerequisites": [
+        "Approved Awarded BOQ (FN-004)",
+        "Signed VO supporting PDF attached"
+      ],
+      "availableActions": [
+        "Draft additive/deductive VO lines",
+        "Attach signed VO document",
+        "Approve VO (fail-closed without source doc)"
+      ],
+      "expectedResult": "Updates revised contract (TRN-A +560k -> 11.76M; TRN-B +840k/-560k -> 17.08M) while preserving original baseline snapshot; reflected in T11 export",
+      "upstreamDependencies": [
+        "FN-004",
+        "FN-028"
+      ],
+      "downstreamDependencies": [
+        "FN-009",
+        "FN-027"
+      ],
+      "projectScope": "SINGLE_PROJECT",
+      "documentRequirements": "VO-A001_HVAC_Addition_Signed.pdf, VO-A001_Breakdown.xlsx, VO-B001_AddDeduct_Signed.pdf, VO-B001_Breakdown.xlsx",
+      "financialAndInventoryImplications": "Adjusts revised contract value and BOQ quantities without overwriting original awarded baseline",
+      "existingAcceptanceEvidence": "Master Ledger Sec 56.1 (T11 populated) & Sec 60.2 (CO-TRN-A-2027-001 & CO-TRN-B-2027-001 exact T11)",
+      "automatedTestRef": [
+        "tests/erp/variation-order-authorization.test.cjs",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/variation-orders/",
+        "src/app/api/projects/[id]/variation-orders/",
+        "apps/aws-backend/src/routes/variationOrderActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-025",
+      "masterPlanRef": "UMP v2.2 / M14 / C17 / FROZEN R2",
+      "module": "M14 Reports (T0–T12)",
+      "submodule": "Universal BOQ Canonical Template Builder & T0–T12 Formal CSV/XLSX Exports",
+      "authorizedRoles": [
+        "PROJECT_DIRECTOR",
+        "PROJECT_MANAGER",
+        "FINANCE_OFFICER",
+        "PROJECT_ENGINEER",
+        "GUEST_USER (redacted)",
+        "SUPER_ADMIN"
+      ],
+      "navigationPath": "Sidebar -> Reports (/reports) & Project UBOQ Templates (/projects/[id]/uboq/templates)",
+      "prerequisites": [
+        "Approved UBOQ Snapshot (FN-004)",
+        "Authoritative transactional records"
+      ],
+      "availableActions": [
+        "Build/save report layouts",
+        "Export T0–T12 CSV/XLSX with VAT basis & role-safe redaction"
+      ],
+      "expectedResult": "Immutable templateCode identities; exact arithmetic reconciliation vs MasterOracle (T4 800/250; T11 A06=14, B03=900, B06=50); formula injection neutralized",
+      "upstreamDependencies": [
+        "FN-004",
+        "FN-005",
+        "FN-008",
+        "FN-012",
+        "FN-019",
+        "FN-020",
+        "FN-024"
+      ],
+      "downstreamDependencies": [
+        "FN-002"
+      ],
+      "projectScope": "SINGLE_PROJECT_AND_CONSOLIDATED",
+      "documentRequirements": "Exported CSV/XLSX evidence archived in 05_UAT_Evidence/erp_exports/",
+      "financialAndInventoryImplications": "Authoritative management, procurement, EVM, billing, margin, and VO reporting",
+      "existingAcceptanceEvidence": "Master Ledger Sec 56.1 (13/13 Preview T0-T12 PASS) & Sec 60.2 (20 live TRN-A/B CSV/XLSX exports verified)",
+      "automatedTestRef": [
+        "tests/uboq/master-boq-report-auth.test.cjs",
+        "tests/uboq/master-report-builder.test.ts",
+        "tests/uboq/project-discovery-and-templates.test.ts"
+      ],
+      "watchedPaths": [
+        "src/lib/uboq/template-builder.ts",
+        "src/lib/uboq/templates/",
+        "src/app/projects/[id]/uboq/templates/",
+        "src/app/reports/",
+        "src/app/api/uboq/templates/"
+      ],
+      "status": "ACCEPTED_FROZEN",
+      "frozenStatus": "FROZEN_R2_PROTECTED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-026",
+      "masterPlanRef": "UMP v2.2 / M15 / C02 / Supplemental Directive",
+      "module": "M15 Documents & Private Vault",
+      "submodule": "Centralized Unified Document Register (/documents) & Project Encrypted Vault (/projects/[id]/documents)",
+      "authorizedRoles": [
+        "All assigned active roles (view/download per DOCUMENTS RBAC)",
+        "PROJECT_ENGINEER/PM/DIRECTOR/SUPER_ADMIN (upload)",
+        "GUEST_USER (read-only)"
+      ],
+      "navigationPath": "Sidebar -> Documents (/documents) & Projects -> [Project] -> Upload Documents & BOQ (/projects/[id]/documents)",
+      "prerequisites": [
+        "DOCUMENTS.canView / canUploadAttachment / canDownloadAttachment",
+        "Private AES-256-GCM Vault configured"
+      ],
+      "availableActions": [
+        "Upload operational documents with traceability metadata",
+        "Search & filter by project/category/ref/tx",
+        "Download authenticated byte-exact SHA-256 verified files"
+      ],
+      "expectedResult": "100% of applicable operational TRN-A (48) and TRN-B (47) docs encrypted, associated, visible in /documents & /projects/[id]/documents, retrievable with SHA-256 match, denied fail-closed cross-project",
+      "upstreamDependencies": [
+        "FN-003",
+        "FN-030"
+      ],
+      "downstreamDependencies": [
+        "FN-004",
+        "FN-005",
+        "FN-010",
+        "FN-019",
+        "FN-024"
+      ],
+      "projectScope": "CONSOLIDATED_AND_SINGLE_PROJECT",
+      "documentRequirements": "95/95 operational source documents uploaded & reconciled; 14 answer-key/negative/reference files kept separate (109/109 accounted for)",
+      "financialAndInventoryImplications": "Immutable audit trail for contracts, BOQs, quotes, PODs, invoices, claims, and VOs",
+      "existingAcceptanceEvidence": "Master Ledger Sec 51 (22/22 Preview vault recovery) & Sec 61 (95/95 dual-project operational upload + 100% SHA-256 & fail-closed cross-project check)",
+      "automatedTestRef": [
+        "scripts/uboq/phase9-acceptance.test.cjs",
+        "scripts/uboq/verify-vercel-blob-private-vault.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/documents/",
+        "src/app/projects/[id]/documents/",
+        "src/app/api/projects/[id]/documents/",
+        "src/lib/uboq/storage/vault-storage.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [
+        "OBS-PERM-04: DOCUMENTS.canDownloadAttachment=false for PROJECT_DIRECTOR/FINANCE_OFFICER/PURCHASING_OFFICER/WAREHOUSEMAN and GUEST_USER has no DOCUMENTS row under frozen RolePermission matrix (Owner policy review)"
+      ],
+      "externalDependencies": [
+        "EXT-VAULT-DR: Off-host independent Owner escrow of Preview/Production vault encryption keys (G10 DR)"
+      ]
+    },
+    {
+      "functionId": "FN-027",
+      "masterPlanRef": "UMP v2.2 / M16 / C18 / Sec 48, 60",
+      "module": "M16 Knowledge Center",
+      "submodule": "Operational SOPs, Business Rules, RBAC Reference & AI Validation Rules",
+      "authorizedRoles": [
+        "All authenticated roles with KNOWLEDGE_CENTER.canView",
+        "SUPER_ADMIN (admin center)"
+      ],
+      "navigationPath": "Sidebar -> Knowledge Center (/knowledge-center, /knowledge-center/sops, /knowledge-center/rbac)",
+      "prerequisites": [
+        "Seeded non-transactional KnowledgeRecord baseline (32 records)"
+      ],
+      "availableActions": [
+        "Browse SOPs & access matrices",
+        "Search operational rules",
+        "Inspect AI governance rules"
+      ],
+      "expectedResult": "32 active Knowledge Center records preserved cleanly in clean_start.dump and reference DB",
+      "upstreamDependencies": [
+        "FN-030"
+      ],
+      "downstreamDependencies": [],
+      "projectScope": "COMPANY_REFERENCE",
+      "documentRequirements": "32 active KnowledgeRecord rows seeded non-destructively",
+      "financialAndInventoryImplications": "Governs operational compliance and AI validation criteria",
+      "existingAcceptanceEvidence": "Master Ledger Sec 48, Sec 57.4 & Sec 60.2 (32 SOPs verified live)",
+      "automatedTestRef": [
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/knowledge-center/",
+        "apps/aws-backend/src/routes/knowledge.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-028",
+      "masterPlanRef": "UMP v2.2 / M17 / C01, C18 / Sec 57, 60",
+      "module": "M17 Users, Roles, Settings & Level 4 SOC",
+      "submodule": "User Provisioning, Deactivation & H02 Project User Assignment Governance",
+      "authorizedRoles": [
+        "SUPER_ADMIN (real non-simulated session only)"
+      ],
+      "navigationPath": "Sidebar -> Users (/users, /users/[id]) & Admin Roles (/admin/user-roles, /admin/permissions)",
+      "prerequisites": [
+        "Real SUPER_ADMIN session (!simulatedRole)",
+        "public.uboq_h02_project_mutation & uboq_h02_record_project RPCs"
+      ],
+      "availableActions": [
+        "Create/deactivate users",
+        "Assign/update/revoke user project roles via H02 RPC",
+        "Inspect audit trail"
+      ],
+      "expectedResult": "Revoked/inactive sessions fail closed immediately; assignments enforce FORCE RLS and emit AuditLog",
+      "upstreamDependencies": [],
+      "downstreamDependencies": [
+        "FN-001",
+        "FN-003",
+        "FN-008",
+        "FN-026"
+      ],
+      "projectScope": "COMPANY_ADMIN_AND_PROJECT_ASSIGNMENT",
+      "documentRequirements": "10_Training_Accounts_And_Assignment_Matrix (zero plaintext passwords)",
+      "financialAndInventoryImplications": "Governs all downstream financial approval limits and project isolation",
+      "existingAcceptanceEvidence": "Master Ledger Sec 59.3 (live revocation drop) & Sec 60.2 (22 UI assignments via H02 RPC; S60-L01 closed)",
+      "automatedTestRef": [
+        "tests/integration/secure-user-email-change.test.ts",
+        "scripts/uboq/verify-rbac-explicit-deny.test.cjs",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/users/",
+        "src/app/actions/projectUserAssignment.ts",
+        "src/app/admin/permissions/",
+        "src/app/admin/user-roles/"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-029",
+      "masterPlanRef": "UMP v2.2 / M17 / C18 / Sec 56.2, 60",
+      "module": "M17 Users, Roles, Settings & Level 4 SOC",
+      "submodule": "Level 4 Security Operations Center (Monitoring, Simulations, Archive & Cleanup)",
+      "authorizedRoles": [
+        "SUPER_ADMIN (SOC Operator)"
+      ],
+      "navigationPath": "Sidebar -> Security (SOC) (/admin/security)",
+      "prerequisites": [
+        "SYSTEM_SETTINGS.canView",
+        "9-source telemetry & 8 simulation scenarios"
+      ],
+      "availableActions": [
+        "Monitor live security events & threat map",
+        "Manage incident lifecycle & countermeasures",
+        "Run synthetic simulations",
+        "Export reports & archive/cleanup synthetic drills"
+      ],
+      "expectedResult": "All 7 SOC criteria (A-G) operational; zero fabricated map coordinates; genuine audit history preserved immutably",
+      "upstreamDependencies": [
+        "FN-028",
+        "FN-030"
+      ],
+      "downstreamDependencies": [],
+      "projectScope": "COMPANY_SECURITY",
+      "documentRequirements": "16_Security_Exercises fixtures & SOC simulation export receipts",
+      "financialAndInventoryImplications": "Detects unauthorized financial/cross-project access and role-cookie spoofing",
+      "existingAcceptanceEvidence": "Master Ledger Sec 53 (archive/cleanup), Sec 56.2 (7/7 Criteria A-G PASS) & Sec 60.2 (5 events, 132 audits preserved)",
+      "automatedTestRef": [
+        "tests/uboq/soc-level4-security.test.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/admin/security/",
+        "src/app/api/admin/security/",
+        "apps/aws-backend/src/routes/socActions.ts",
+        "apps/aws-backend/src/routes/security.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-030",
+      "masterPlanRef": "UMP v2.2 / Security Foundation / C01, C18",
+      "module": "M17 Users, Roles, Settings & Level 4 SOC",
+      "submodule": "Authentication, Session Versioning, Anti-Spoof Guard & FORCE RLS",
+      "authorizedRoles": [
+        "All users (enforced globally)"
+      ],
+      "navigationPath": "Login (/login), Change Password (/change-password), Forgot/Reset Password",
+      "prerequisites": [
+        "Signed RLS trust anchor (_uboq_rls_trust_anchor)",
+        "181 FORCE RLS tables, 549 policies"
+      ],
+      "availableActions": [
+        "Authenticate active user",
+        "Reject inactive user",
+        "Reject simulatedRole cookie escalation",
+        "Enforce signed RLS context"
+      ],
+      "expectedResult": "Inactive logins rejected; forged simulatedRole=SUPER_ADMIN denied 403; restricted DB runtime role cannot bypass RLS or read internal tables",
+      "upstreamDependencies": [],
+      "downstreamDependencies": [
+        "FN-001",
+        "FN-003",
+        "FN-004",
+        "FN-026",
+        "FN-028",
+        "FN-031"
+      ],
+      "projectScope": "SYSTEM_WIDE",
+      "documentRequirements": "None; zero plaintext credentials in deliverables",
+      "financialAndInventoryImplications": "Root security boundary for all financial and operational data",
+      "existingAcceptanceEvidence": "Master Ledger Sec 49, Sec 55.4, Sec 59.3 & Sec 60.2",
+      "automatedTestRef": [
+        "scripts/uboq/verify-preview-auth-guard.test.cjs",
+        "scripts/uboq/verify-rbac-explicit-deny.test.cjs",
+        "scripts/uboq/phase9-acceptance.test.cjs"
+      ],
+      "watchedPaths": [
+        "src/lib/dal/auth.ts",
+        "src/lib/uboq/project-ownership.ts",
+        "apps/aws-backend/src/lib/permissions.ts",
+        "apps/aws-backend/src/lib/prismaRls.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-031",
+      "masterPlanRef": "UMP v2.2 / M17 / Sec 58, 60",
+      "module": "M17 Users, Roles, Settings & Level 4 SOC",
+      "submodule": "Governed Project-Specific Reset, Archive, Delete & Encrypted Recovery (/settings)",
+      "authorizedRoles": [
+        "PROJECT_DIRECTOR (request assigned single project)",
+        "SUPER_ADMIN (separate step-up approval & execute)"
+      ],
+      "navigationPath": "Sidebar -> Settings (/settings)",
+      "prerequisites": [
+        "Retired legacy Master Reset & DELETE /api/projects/[id] (410)",
+        "AES-256-GCM recovery vault"
+      ],
+      "availableActions": [
+        "Run automatic impact assessment",
+        "Submit justified project request",
+        "Approve & execute with step-up auth + encrypted backup",
+        "Recover project state"
+      ],
+      "expectedResult": "PM (403), bulk ALL (400), self-approve (403), stale manifest (409), cookie spoof (403) all blocked; AES-256-GCM backup SHA-256 verified before execution; sibling projects 100% byte-exact untouched",
+      "upstreamDependencies": [
+        "FN-003",
+        "FN-028",
+        "FN-030"
+      ],
+      "downstreamDependencies": [
+        "FN-001",
+        "FN-026"
+      ],
+      "projectScope": "SINGLE_PROJECT_REQUIRED",
+      "documentRequirements": "TRN_A_Reset_And_Recovery_Drill_Receipt.json & encrypted backup snapshot",
+      "financialAndInventoryImplications": "Preserves protected contractual/audit history; rolls back/recovers scoped project transactions cleanly",
+      "existingAcceptanceEvidence": "Master Ledger Sec 58 (Preview PASS) & Sec 60.2 (TRN-A PLR-20261221-995D51 / C46F22 drill PASS, TRN-B untouched)",
+      "automatedTestRef": [
+        "tests/uboq/project-governance-reset.test.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/app/settings/",
+        "src/app/api/settings/project-governance/",
+        "src/lib/project-governance/",
+        "src/app/actions/systemResetActions.ts",
+        "apps/aws-backend/src/routes/systemResetActions.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-032",
+      "masterPlanRef": "UMP v2.2 / Sec 59 / Unified Multi-Project Scope",
+      "module": "M01 Dashboard",
+      "submodule": "Unified Project Scope Selector & System-Wide Project Context Inheritance",
+      "authorizedRoles": [
+        "All authenticated active roles"
+      ],
+      "navigationPath": "Topbar Project Scope Selector (all ERP & Executive routes)",
+      "prerequisites": [
+        "Signed project discovery RPC",
+        "Active user assignments"
+      ],
+      "availableActions": [
+        "Select ALL_COMPANY / ALL_ASSIGNED / Specific Project",
+        "Persist across reload & modules",
+        "Inherit active project into MRF/Expense/VO/Schedule creation"
+      ],
+      "expectedResult": "Single authoritative server-validated scope; rejects stale/revoked cookies; prevents silent assignment under consolidated scope",
+      "upstreamDependencies": [
+        "FN-028",
+        "FN-030"
+      ],
+      "downstreamDependencies": [
+        "FN-001",
+        "FN-002",
+        "FN-006",
+        "FN-013",
+        "FN-024",
+        "FN-026"
+      ],
+      "projectScope": "SYSTEM_WIDE",
+      "documentRequirements": "None",
+      "financialAndInventoryImplications": "Prevents cross-project transaction contamination",
+      "existingAcceptanceEvidence": "Master Ledger Sec 59.3 (35/35 live checks) & Sec 60.2",
+      "automatedTestRef": [
+        "tests/uboq/project-scope-inheritance.test.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/components/layout/ActiveProjectSelector.tsx",
+        "src/components/layout/Topbar.tsx",
+        "src/lib/uboq/module-scope.ts",
+        "src/app/api/project-scope/route.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [
+        "S59-L03 (non-blocking LOW)"
+      ],
+      "externalDependencies": []
+    },
+    {
+      "functionId": "FN-033",
+      "masterPlanRef": "UMP v2.2 / Sec 60 / Training Mode Isolation",
+      "module": "M17 Users, Roles, Settings & Level 4 SOC",
+      "submodule": "Training Environment Banner & Non-Production Local Durable Vault Isolation",
+      "authorizedRoles": [
+        "All training users (read-only visual banner)"
+      ],
+      "navigationPath": "Global Top Banner on ERP & Executive Layouts (NEXT_PUBLIC_TRAINING_MODE=true)",
+      "prerequisites": [
+        "NODE_ENV !== production",
+        "NEXT_PUBLIC_TRAINING_MODE=true"
+      ],
+      "availableActions": [
+        "Display unmistakable TRAINING ONLY banner",
+        "Route non-prod local training vault & POD attachments safely (fail-closed in prod)"
+      ],
+      "expectedResult": "Unmistakable amber banner visible on /login and all authenticated screens; strictly forbidden in NODE_ENV=production",
+      "upstreamDependencies": [],
+      "downstreamDependencies": [
+        "FN-026",
+        "FN-031"
+      ],
+      "projectScope": "TRAINING_ONLY",
+      "documentRequirements": "00_README.pdf, Environment_Setup_Instructions.pdf",
+      "financialAndInventoryImplications": "Ensures training data & synthetic vouchers can never be confused with Production",
+      "existingAcceptanceEvidence": "Master Ledger Sec 60.1 & Sec 60.3 (Independent security review PASS; S60-L02 closed)",
+      "automatedTestRef": [
+        "tests/uboq/project-governance-reset.test.ts",
+        "scripts/assurance/run-dual-project-assurance.mjs"
+      ],
+      "watchedPaths": [
+        "src/components/layout/TrainingEnvironmentBanner.tsx",
+        "src/lib/project-governance/recovery-vault.ts",
+        "apps/aws-backend/src/services/s3.service.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": [
+        "EXT-HOSTED-TRN: Optional hosted Training Preview requires separate Owner budget/Neon branch authorization"
+      ]
+    },
+    {
+      "functionId": "FN-034",
+      "masterPlanRef": "UMP v2.2 / Frozen R2 Migrations & Checksum Guard",
+      "module": "M03 Projects & Universal BOQ",
+      "submodule": "Database Migration Checksum Immutability & 55-Migration Schema Integrity",
+      "authorizedRoles": [
+        "DBA / Release Custodian"
+      ],
+      "navigationPath": "prisma/migrations/** & scripts/uboq/migration-checksum-guard.cjs",
+      "prerequisites": [
+        "PostgreSQL 18.7",
+        "Isolated migration owner custody"
+      ],
+      "availableActions": [
+        "Validate 55/55 migrations",
+        "Verify 13/13 frozen R2 source LF-SHA256 digests"
+      ],
+      "expectedResult": "13/13 frozen baseline files exact match; 55 migrations forward & rollback rehearsed",
+      "upstreamDependencies": [],
+      "downstreamDependencies": [
+        "FN-030"
+      ],
+      "projectScope": "INFRASTRUCTURE_FROZEN",
+      "documentRequirements": "Consolidated DBA Custody Package",
+      "financialAndInventoryImplications": "Protects database constraints, 429 FKs, and 181 FORCE RLS tables",
+      "existingAcceptanceEvidence": "Master Ledger Sec 49, Sec 56.6, Sec 57.3, Sec 58.3 & Sec 60.3",
+      "automatedTestRef": [
+        "scripts/uboq/migration-checksum-guard.cjs",
+        "scripts/uboq/verify-migrations-and-checksums.ts"
+      ],
+      "watchedPaths": [
+        "prisma/migrations/",
+        "docs/uboq/phase9-accepted-baseline-ledger.json"
+      ],
+      "status": "ACCEPTED_FROZEN",
+      "frozenStatus": "FROZEN_R2_PROTECTED",
+      "knownDefects": [],
+      "externalDependencies": [
+        "EXT-DBA-PROD: Explicit DBA execution of Migrations #46-#55 during controlled Production release (G11-G15)"
+      ]
+    },
+    {
+      "functionId": "FN-035",
+      "masterPlanRef": "UMP v2.2 / M17 / AI Assistant & Governance",
+      "module": "M16 Knowledge Center",
+      "submodule": "JBurns AI Assistant, Quotation Comparison & RAG Validation Center",
+      "authorizedRoles": [
+        "Authenticated roles per AI RBAC",
+        "SUPER_ADMIN (RAG test center)"
+      ],
+      "navigationPath": "Knowledge Center -> Chat (/knowledge-center/chat), AI Audit (/ai-audit), Admin RAG (/admin/ai-rag-test-center)",
+      "prerequisites": [
+        "Configured AI provider key (optional external)",
+        "Deterministic validation rules active first"
+      ],
+      "availableActions": [
+        "Query SOPs/rules",
+        "Validate receipts/quotations",
+        "Fail gracefully when external AI key absent"
+      ],
+      "expectedResult": "Never weakens deterministic financial/security validation; graceful unavailable state without blocking ERP transactions",
+      "upstreamDependencies": [
+        "FN-027",
+        "FN-030"
+      ],
+      "downstreamDependencies": [],
+      "projectScope": "OPTIONAL_AI_ASSIST",
+      "documentRequirements": "AI Integration Guide & Knowledge Center rules",
+      "financialAndInventoryImplications": "Advisory only; cannot override deterministic RBAC/financial guards",
+      "existingAcceptanceEvidence": "Master Ledger Sec 48 & Sec 56.2 (deterministic-first guard preserved)",
+      "automatedTestRef": [
+        "tests/uboq/soc-level4-security.test.ts"
+      ],
+      "watchedPaths": [
+        "src/app/api/chat/",
+        "src/app/api/ai/",
+        "src/app/ai-audit/",
+        "apps/aws-backend/src/routes/ai.ts"
+      ],
+      "status": "ACCEPTED_UNAFFECTED",
+      "frozenStatus": "UNFROZEN_GOVERNED",
+      "knownDefects": [],
+      "externalDependencies": [
+        "EXT-AI-KEY: External LLM API key optional; disabled in isolated offline training"
+      ]
+    },
+    {
+      "functionId": "FN-036",
+      "masterPlanRef": "UMP v2.2 / G10-G15 Release Governance",
+      "module": "M17 Users, Roles, Settings & Level 4 SOC",
+      "submodule": "Controlled Production Cutover, PR Merge Sequence & Final Freeze",
+      "authorizedRoles": [
+        "System Owner (Final Business Acceptance & Release Authorization)"
+      ],
+      "navigationPath": "G10–G15 Release Gates (Master Ledger & Release Readiness Register)",
+      "prerequisites": [
+        "Owner practical dual-project UAT sign-off",
+        "Off-host DR vault key escrow",
+        "Always-on Production scheduler host",
+        "DBA migration sign-off"
+      ],
+      "availableActions": [
+        "Owner UAT sign-off",
+        "Approve PR merge order",
+        "Execute Production migration & controlled deployment",
+        "Lock final frozen release baseline"
+      ],
+      "expectedResult": "Controlled zero-data-loss Production cutover only after explicit Owner sign-off",
+      "upstreamDependencies": [
+        "FN-001",
+        "FN-004",
+        "FN-008",
+        "FN-025",
+        "FN-026",
+        "FN-029",
+        "FN-031",
+        "FN-034"
+      ],
+      "downstreamDependencies": [],
+      "projectScope": "PRODUCTION_RELEASE_GATE",
+      "documentRequirements": "Owner_Trainee_SignOff_Sheet.pdf, Consolidated DBA Custody Package, uboq-release-readiness.md",
+      "financialAndInventoryImplications": "Preserves live Production business data and enforces immutable baseline post-cutover",
+      "existingAcceptanceEvidence": "Master Ledger Sec 57-61 (All Preview & Local Training prerequisites complete; Production held)",
+      "automatedTestRef": [
+        "scripts/assurance/change-impact-and-health.mjs"
+      ],
+      "watchedPaths": [
+        "docs/uboq/uboq-release-readiness.md"
+      ],
+      "status": "OWNER_ACCEPTANCE_REQUIRED",
+      "frozenStatus": "PENDING_FINAL_FREEZE",
+      "knownDefects": [],
+      "externalDependencies": [
+        "EXT-OWNER-SIGNOFF: Final Owner practical acceptance & G10-G15 Production release authorization"
+      ]
+    }
+  ]
+}

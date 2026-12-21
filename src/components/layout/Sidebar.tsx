@@ -33,6 +33,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     href: string;
     icon: string;
     moduleKey?: string;
+    adminOnly?: boolean;
     subItems?: { name: string; href: string }[];
   }
 
@@ -53,12 +54,13 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     { name: 'Reports', href: '/reports', icon: '📊', moduleKey: 'REPORTS' },
     { name: 'Documents', href: '/documents', icon: '📂', moduleKey: 'DOCUMENTS' },
     { name: 'Knowledge Center', href: '/knowledge-center', icon: '🧠', moduleKey: 'KNOWLEDGE_CENTER' },
-    { name: 'Users', href: '/users', icon: '👤', moduleKey: 'SYSTEM_ROLES' },
-    { name: 'Security (SOC)', href: '/admin/security', icon: '🛡️', moduleKey: 'SYSTEM_SETTINGS' },
+    { name: 'Users', href: '/users', icon: '👤', moduleKey: 'SYSTEM_ROLES', adminOnly: true },
+    { name: 'Security (SOC)', href: '/admin/security', icon: '🛡️', moduleKey: 'SYSTEM_SETTINGS', adminOnly: true },
     { name: 'Settings', href: '/settings', icon: '⚙️', moduleKey: 'SYSTEM_SETTINGS' },
   ];
 
   const visibleLinks = links.filter(link => {
+    if (link.adminOnly) return Boolean(permissions?.IS_ADMIN);
     if (link.moduleKey === 'DASHBOARD') return true;
     if (permissions?.IS_ADMIN) return true;
     if (!link.moduleKey) return true;

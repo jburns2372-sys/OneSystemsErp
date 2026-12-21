@@ -83,6 +83,7 @@ export default function ProjectDocumentIntakeClient(props: {
   sector: string;
   canStageBoq: boolean;
   canUploadEvidence: boolean;
+  canDownloadFiles?: boolean;
   files: DocumentRow[];
 }) {
   const router = useRouter();
@@ -97,6 +98,23 @@ export default function ProjectDocumentIntakeClient(props: {
   const [results, setResults] = useState<string[]>([]);
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
+  const [registerSearch, setRegisterSearch] = useState('');
+  const [registerRoleFilter, setRegisterRoleFilter] = useState('ALL');
+
+  const visibleFiles = props.files.filter((f) => {
+    if (String(f.documentRole || '').includes(':REVIEW_REVISION:')) return false;
+    if (registerRoleFilter !== 'ALL' && f.documentRole !== registerRoleFilter) return false;
+    const q = registerSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      f.fileName.toLowerCase().includes(q) ||
+      f.documentRole.toLowerCase().includes(q) ||
+      (f.extractedSummary || '').toLowerCase().includes(q)
+    );
+  });
+  const distinctRoles = Array.from(
+    new Set(props.files.filter((f) => !String(f.documentRole || '').includes(':REVIEW_REVISION:')).map((f) => f.documentRole))
+  ).sort();
 
   async function handleRetryProcessing(doc: DocumentRow) {
     setReprocessingId(doc.id);
@@ -512,14 +530,37 @@ export default function ProjectDocumentIntakeClient(props: {
 
       <section style={{ padding: 20, background: '#1e293b', border: '1px solid #475569', borderRadius: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <h2 style={{ margin: 0 }}>Document Register ({props.files.length})</h2>
-          <Link href={`/projects/${encodeURIComponent(props.projectId)}?tab=awarded-boq`} style={{ color: '#67e8f9', textDecoration: 'none', fontWeight: 600 }}>
-            Continue to Project Workspace &rarr;
-          </Link>
+          <h2 style={{ margin: 0 }}>Document Register ({visibleFiles.length})</h2>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              aria-label="Filter project documents"
+              placeholder="Search ref, module, tx, filename..."
+              value={registerSearch}
+              onChange={(e) => setRegisterSearch(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #475569', background: '#0f172a', color: '#f8fafc', fontSize: 12.5, width: 220 }}
+            />
+            <select
+              aria-label="Filter by document category"
+              value={registerRoleFilter}
+              onChange={(e) => setRegisterRoleFilter(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #475569', background: '#0f172a', color: '#f8fafc', fontSize: 12.5 }}
+            >
+              <option value="ALL">All Categories</option>
+              {distinctRoles.map((r) => (
+                <option key={r} value={r}>
+                  {getDocumentCategoryLabel(r)}
+                </option>
+              ))}
+            </select>
+            <Link href={`/projects/${encodeURIComponent(props.projectId)}?tab=awarded-boq`} style={{ color: '#67e8f9', textDecoration: 'none', fontWeight: 600 }}>
+              Continue to Project Workspace &rarr;
+            </Link>
+          </div>
         </div>
-        {!props.files.length ? (
+        {!visibleFiles.length ? (
           <p style={{ color: '#94a3b8' }}>
-            No documents uploaded yet. Upload the Awarded BOQ and supporting contract files above.
+            No documents match the current filter. Upload the Awarded BOQ and supporting contract files above.
           </p>
         ) : (
           <div style={{ overflowX: 'auto', marginTop: 16 }}>
@@ -534,7 +575,7 @@ export default function ProjectDocumentIntakeClient(props: {
                 </tr>
               </thead>
               <tbody>
-                {props.files.map((f) => {
+                {visibleFiles.map((f) => {
                   const activeStatusKey = reprocessingId === f.id ? 'PROCESSING' : (f.processingStatus || 'STORED');
                   const badge = PROCESSING_STATUS_META[activeStatusKey] ?? PROCESSING_STATUS_META.STORED;
                   const canRetry =
@@ -581,12 +622,16 @@ export default function ProjectDocumentIntakeClient(props: {
                       <td style={{ padding: 10 }}>{new Date(f.createdAt).toLocaleDateString()}</td>
                       <td style={{ padding: 10 }}>
                         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                          <a
-                            style={{ color: '#67e8f9', textDecoration: 'none', fontWeight: 600 }}
-                            href={'/api/projects/' + encodeURIComponent(props.projectId) + '/documents/' + encodeURIComponent(f.id) + '/download'}
-                          >
-                            Download
-                          </a>
+                          {props.canDownloadFiles !== false ? (
+                            <a
+                              style={{ color: '#67e8f9', textDecoration: 'none', fontWeight: 600 }}
+                              href={'/api/projects/' + encodeURIComponent(props.projectId) + '/documents/' + encodeURIComponent(f.id) + '/download'}
+                            >
+                              Download
+                            </a>
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontSize: 11.5 }}>View Only</span>
+                          )}
                           {canRetry && (
                             <button
                               type="button"

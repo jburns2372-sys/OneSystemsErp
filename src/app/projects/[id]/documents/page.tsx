@@ -104,10 +104,16 @@ export default async function ProjectDocumentsPage({
 
   if (!data.project) return <main style={{padding:32,color:'#fca5a5'}}>Project not found.</main>;
 
-  const uploadGrant = await prisma.rolePermission.findFirst({
-    where: { moduleName: 'DOCUMENTS', canUploadAttachment: true, role: { roleCode: actor.role, isActive: true } },
-    select: { id: true },
-  });
+  const [uploadGrant, downloadGrant] = await Promise.all([
+    prisma.rolePermission.findFirst({
+      where: { moduleName: 'DOCUMENTS', canUploadAttachment: true, role: { roleCode: actor.role, isActive: true } },
+      select: { id: true },
+    }),
+    prisma.rolePermission.findFirst({
+      where: { moduleName: 'DOCUMENTS', canDownloadAttachment: true, role: { roleCode: actor.role, isActive: true } },
+      select: { id: true },
+    }),
+  ]);
 
   const { reconciliation: contractReconciliation, needsConfirmationDocs } =
     buildProjectContractExtractionSummary(data.files, data.reprocessOverlays);
@@ -185,6 +191,7 @@ export default async function ProjectDocumentsPage({
         sector={data.project.projectCategory || ''}
         canStageBoq={isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
         canUploadEvidence={Boolean(uploadGrant) && isRolePermittedForUboqStage(actor.role, 'UBOQ_INTAKE_STAGE')}
+        canDownloadFiles={Boolean(downloadGrant)}
         files={data.files.map(f => {
           const meta = mergeDocumentMetadataWithOverlay(f.metadataJson, data.reprocessOverlays[f.id]);
           const snapStatus = f.snapshots[0]?.status ?? null;
@@ -219,6 +226,14 @@ export default async function ProjectDocumentsPage({
           }
           if (ce?.fields?.commencementDate?.value) extractedParts.push(`Start ${ce.fields.commencementDate.value}`);
           if (typeof ce?.fields?.contractDurationDays?.value === 'number') extractedParts.push(`${ce.fields.contractDurationDays.value} days`);
+          const trace =
+            meta.traceability && typeof meta.traceability === 'object'
+              ? (meta.traceability as Record<string, unknown>)
+              : null;
+          if (typeof trace?.documentRef === 'string') extractedParts.push(`Ref ${trace.documentRef}`);
+          if (typeof trace?.moduleName === 'string') extractedParts.push(`Module ${trace.moduleName}`);
+          if (typeof trace?.transactionRef === 'string') extractedParts.push(`Tx ${trace.transactionRef}`);
+          if (typeof trace?.revisionLabel === 'string') extractedParts.push(trace.revisionLabel);
           return {
             id: f.id,
             fileName: f.fileName,
