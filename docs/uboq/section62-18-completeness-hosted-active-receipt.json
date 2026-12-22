@@ -1,5 +1,5 @@
 {
-  "evaluatedAt": "2026-12-22T01:10:24.557Z",
+  "evaluatedAt": "2026-12-22T01:29:57.205Z",
   "mode": "training-active",
   "verdict": "PASS",
   "mandatoryTotal": 37,
@@ -638,7 +638,7 @@
       "expectedMinRecords": 1,
       "expectedValue": "securityEvents>=1 & auditLogs>=100",
       "actualRecords": 14,
-      "actualValue": "securityEvents=14, auditLogs=389",
+      "actualValue": "securityEvents=14, auditLogs=393",
       "variance": 0,
       "exceptionNote": null,
       "classification": "PASS_COMPLETE",

@@ -1,16 +1,16 @@
 {
-  "executedAt": "2026-12-22T01:11:42.401Z",
+  "executedAt": "2026-12-22T01:30:41.035Z",
   "directive": "Section 62.18 V1.2 — Live Hosted Training Preview Post-Correction Verification",
-  "classification": "FAILED_HOSTED_VERIFICATION",
+  "classification": "CORRECTED_AND_LIVE_VERIFIED",
   "hostedFrontendUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
-  "hostedBackendUrl": "https://one-systems-erp-backend-preview-re4vah6z1.vercel.app",
-  "commitSha": "26d20e7db165c83824479e34ee86cb78d366d832",
+  "hostedBackendUrl": "https://one-systems-erp-backend-preview-h126t4wrr.vercel.app",
+  "commitSha": "318a28bb7dd185011836b29be19320f84b3c7d9b",
   "neonProjectId": "bitter-wave-87411914",
   "vaultNamespace": "training-v11-hosted",
   "totalChecks": 9,
-  "passed": 6,
-  "failed": 3,
-  "verdict": "FAIL",
+  "passed": 9,
+  "failed": 0,
+  "verdict": "PASS",
   "screenshots": [
     "37_hosted_vercel_subcontracting_dashboard.png",
     "38_hosted_vercel_subcontract_payables_and_docs.png"
@@ -30,7 +30,8 @@
   "hostedFinancialReconcilerSummary": {
     "verdict": "PASS",
     "passedChecks": 9,
-    "totalChecks": 9
+    "totalChecks": 9,
+    "unexplainedFinancialVariancePhp": 0
   },
   "liveDatabaseCounts": {
     "projects": 2,
@@ -82,8 +83,8 @@
     },
     {
       "id": "HOSTED_DB_FINANCIAL_RECONCILER_9_OF_9",
-      "status": "FAIL",
-      "detail": "9/9 variance=PHP undefined"
+      "status": "PASS",
+      "detail": "9/9 variance=PHP 0"
     },
     {
       "id": "HOSTED_WALKTHROUGH_PRESERVED",
@@ -92,13 +93,13 @@
     },
     {
       "id": "HOSTED_UI_SUBCONTRACTING_DASHBOARD",
-      "status": "FAIL",
-      "detail": "banner=true subA=false subB=false"
+      "status": "PASS",
+      "detail": "status=200 banner=true subA=true subB=true"
     },
     {
       "id": "HOSTED_UI_TRNA_SUBCONTRACT_PAGES_AND_TX_DOCS",
-      "status": "FAIL",
-      "detail": "pkgADocs=2 hubADocs=0 payADocs=2 remaining26k=true"
+      "status": "PASS",
+      "detail": "pkgADocs=2 hubADocs=3 payADocs=2 remaining26k=true"
     },
     {
       "id": "HOSTED_UI_TRNB_SUBCONTRACT_PAGES_AND_TX_DOCS",

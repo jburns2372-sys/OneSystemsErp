@@ -1,25 +1,15 @@
 {
-  "executedAt": "2026-12-22T01:10:15.179Z",
+  "executedAt": "2026-12-22T01:29:49.518Z",
   "target": "hosted",
-  "backendUrl": "https://one-systems-erp-backend-preview-re4vah6z1.vercel.app",
+  "backendUrl": "https://one-systems-erp-backend-preview-h126t4wrr.vercel.app",
   "operations": [
     {
       "label": "TRN-A_LUMP_SUM_SUBCONTRACT",
       "packageNumber": "SUB-TRN-A-01",
       "billingNumber": "SUB-BILL-TRN-A-01",
       "actions": [
-        "CREATED_PACKAGE:8d464a34-e83e-4710-85ea-ff8ea2f49b4b",
-        "TRANSITIONED_FOR_REVIEW",
-        "TRANSITIONED_FOR_FINAL_APPROVAL",
-        "APPROVED_BY_DIRECTOR_SOD",
-        "CREATED_ACCOMPLISHMENT:5cdfe4ec-678c-4a9d-990a-f62228c432b9",
-        "APPROVED_ACCOMPLISHMENT:5cdfe4ec-678c-4a9d-990a-f62228c432b9",
-        "CREATED_BILLING:e138578f-b256-4ca6-b1ba-7fffca173575",
-        "BILLING_SUBMITTED",
-        "BILLING_ENDORSED_TO_PD",
-        "BILLING_APPROVED_FOR_PAYMENT",
-        "ENDORSED_PARTIAL_PAYMENT:SUBPAY-TRNA-001:50000",
-        "APPROVED_PARTIAL_PAYMENT:SUBPAY-TRNA-001:50000"
+        "REUSED_EXISTING_PACKAGE:8d464a34-e83e-4710-85ea-ff8ea2f49b4b",
+        "REUSED_EXISTING_PAYMENT:cmxy0bc000001p502hzdb4sxz"
       ],
       "packageId": "8d464a34-e83e-4710-85ea-ff8ea2f49b4b",
       "accomplishmentId": "5cdfe4ec-678c-4a9d-990a-f62228c432b9",
@@ -39,18 +29,8 @@
       "packageNumber": "SUB-TRN-B-01",
       "billingNumber": "SUB-BILL-TRN-B-01",
       "actions": [
-        "CREATED_PACKAGE:1c02559d-1535-4a44-a1c8-063cc0e15f05",
-        "TRANSITIONED_FOR_REVIEW",
-        "TRANSITIONED_FOR_FINAL_APPROVAL",
-        "APPROVED_BY_DIRECTOR_SOD",
-        "CREATED_ACCOMPLISHMENT:eaaffe2c-89de-497e-a2e0-a1566878dcf9",
-        "APPROVED_ACCOMPLISHMENT:eaaffe2c-89de-497e-a2e0-a1566878dcf9",
-        "CREATED_BILLING:7704a813-d353-4a5e-96f1-d7faa89e3bcd",
-        "BILLING_SUBMITTED",
-        "BILLING_ENDORSED_TO_PD",
-        "BILLING_APPROVED_FOR_PAYMENT",
-        "ENDORSED_PARTIAL_PAYMENT:SUBPAY-TRNB-001:100000",
-        "APPROVED_PARTIAL_PAYMENT:SUBPAY-TRNB-001:100000"
+        "REUSED_EXISTING_PACKAGE:1c02559d-1535-4a44-a1c8-063cc0e15f05",
+        "REUSED_EXISTING_PAYMENT:cmxy0bgyc000cp502zncle7hx"
       ],
       "packageId": "1c02559d-1535-4a44-a1c8-063cc0e15f05",
       "accomplishmentId": "eaaffe2c-89de-497e-a2e0-a1566878dcf9",
@@ -69,13 +49,13 @@
       "label": "TRN-A_EQUIP_MAINT",
       "id": "cmxx71opo001qvcjkld1ia0oj",
       "cost": 3000,
-      "action": "COMPLETED_AND_POSTED_TO_COST_LEDGER"
+      "action": "ALREADY_COMPLETED"
     },
     {
       "label": "TRN-B_EQUIP_MAINT",
       "id": "cmxx72js80021vcjk944kkqmr",
       "cost": 5000,
-      "action": "COMPLETED_AND_POSTED_TO_COST_LEDGER"
+      "action": "ALREADY_COMPLETED"
     }
   ],
   "postCounts": {
