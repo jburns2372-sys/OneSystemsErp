@@ -2,17 +2,102 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+const PERMISSION_FIELDS = [
+  'canView',
+  'canCreate',
+  'canEditDraft',
+  'canDeleteDraft',
+  'canSubmit',
+  'canReview',
+  'canRecommend',
+  'canApprove',
+  'canReject',
+  'canReturnForCorrection',
+  'canCancel',
+  'canRevise',
+  'canLock',
+  'canUnlockWithAuthorization',
+  'canReleasePayment',
+  'canMarkAsPaid',
+  'canUploadAttachment',
+  'canDownloadAttachment',
+  'canPrint',
+  'canExport',
+  'canVoidRecord',
+  'canViewAuditLogs',
+] as const;
+
 const MASTER_ADMIN_MODULES = [
   'DASHBOARD', 'PROJECT_MANAGEMENT', 'AI_COMMAND_CENTER', 'PROCUREMENT', 'INVENTORY',
   'MATERIAL_ISSUANCE', 'FINANCE', 'SUBCONTRACTING', 'ACCOMPLISHMENTS', 'PAYROLL',
   'EQUIPMENT', 'VARIATION_ORDERS', 'REPORTS', 'DOCUMENTS', 'KNOWLEDGE_CENTER',
-  'SYSTEM_ROLES', 'SYSTEM_SETTINGS',
+  'SYSTEM_ROLES', 'SYSTEM_SETTINGS', 'PROJECT_SCHEDULING', 'Scheduling',
   'WORKER_DATABASE', 'DELIVERY_RECEIVING', 'PURCHASE_ORDER', 'PAYMENT_ISSUANCE', 'MATERIAL_REQUEST',
 ];
 
+const GUEST_BLOCKED_MODULES = new Set(['SYSTEM_ROLES', 'SYSTEM_SETTINGS', 'USERS']);
+
+function isSystemAdminRole(role?: string | null): boolean {
+  return role === 'SUPER_ADMIN' || role === 'SYSTEM_ADMIN';
+}
+
+function isGuestRole(role?: string | null): boolean {
+  return role === 'GUEST_USER' || role === 'GUEST USER';
+}
+
+function mergeRolePermissions(
+  aggregated: Record<string, any>,
+  role: { isActive: boolean; rolePermissions: Array<{ moduleName: string; [key: string]: any }> }
+) {
+  if (!role.isActive) return;
+  for (const rp of role.rolePermissions) {
+    const existing = aggregated[rp.moduleName];
+    aggregated[rp.moduleName] = {
+      ...rp,
+      ...Object.fromEntries(
+        PERMISSION_FIELDS.map((field) => [field, existing?.[field] === true || (rp as any)[field] === true])
+      ),
+    };
+  }
+}
+
+function restrictGuestPermissions(aggregated: Record<string, any>): Record<string, any> {
+  // Parity with frontend src/lib/permissions.ts: ONLY configured DB rows survive with canView=true
+  // (excluding system admin modules). Never fabricate canView=true on confidential modules or audit logs.
+  for (const [mod, row] of Object.entries(aggregated)) {
+    if (!row || typeof row !== 'object') continue;
+    aggregated[mod] = {
+      ...row,
+      ...Object.fromEntries(
+        PERMISSION_FIELDS.map((field) => [
+          field,
+          field === 'canView' && row.canView === true && !GUEST_BLOCKED_MODULES.has(mod),
+        ])
+      ),
+    };
+  }
+  aggregated['IS_ADMIN'] = false;
+  aggregated['IS_GUEST_USER'] = true;
+  return aggregated;
+}
+
+function applySuperAdminFlags(aggregated: Record<string, any>) {
+  aggregated['IS_ADMIN'] = true;
+  for (const mod of MASTER_ADMIN_MODULES) {
+    if (!aggregated[mod]) aggregated[mod] = {};
+    for (const field of PERMISSION_FIELDS) {
+      aggregated[mod][field] = true;
+    }
+    // Preserve legacy aliases for backend callers
+    aggregated[mod]['canEdit'] = true;
+    aggregated[mod]['canDelete'] = true;
+  }
+}
+
 export async function getUserPermissions(userId: string, simulatedRole?: string) {
+  if (!userId) return {};
   const [user, userRoles] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { role: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true, lockedUntil: true } }),
     prisma.userRole.findMany({
       where: { userId },
       include: {
@@ -25,123 +110,48 @@ export async function getUserPermissions(userId: string, simulatedRole?: string)
     })
   ]);
 
-  if (!user) {
+  if (!user || user.status !== 'ACTIVE' || (user.lockedUntil && user.lockedUntil > new Date())) {
     return {};
   }
 
-  const isActualAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN' || user?.role === 'ADMIN' || user?.role === 'PROJECT_DIRECTOR' || user?.role === 'DIRECTORS';
+  const primaryRoleCode = user.role === 'SYSTEM_ADMIN' ? 'SUPER_ADMIN' : user.role;
+  const primaryRole = primaryRoleCode
+    ? await prisma.role.findFirst({
+        where: {
+          OR: [
+            { roleName: primaryRoleCode },
+            { roleCode: primaryRoleCode }
+          ]
+        },
+        include: { rolePermissions: true }
+      })
+    : null;
 
-  if (simulatedRole && isActualAdmin) {
+  // Only active SUPER_ADMIN / SYSTEM_ADMIN roles may simulate another role (parity with frontend).
+  if (simulatedRole && isSystemAdminRole(user.role) && primaryRole?.isActive) {
     return getPermissionsForRole(simulatedRole);
   }
 
   const aggregatedPermissions: Record<string, any> = {};
 
-  if (user?.role) {
-    const primaryRole = await prisma.role.findFirst({
-      where: {
-        OR: [
-          { roleName: user.role },
-          { roleCode: user.role }
-        ]
-      },
-      include: { rolePermissions: true }
-    });
-
-    if (primaryRole) {
-      primaryRole.rolePermissions.forEach(rp => {
-        aggregatedPermissions[rp.moduleName] = { ...rp };
-      });
-    }
+  if (primaryRole) {
+    mergeRolePermissions(aggregatedPermissions, primaryRole);
   }
 
-  userRoles.forEach(ur => {
-    if (!ur.role.isActive) return;
-
-    ur.role.rolePermissions.forEach(rp => {
-      if (!aggregatedPermissions[rp.moduleName]) {
-        aggregatedPermissions[rp.moduleName] = { ...rp };
-      } else {
-        Object.keys(rp).forEach(key => {
-          if (typeof (rp as any)[key] === 'boolean') {
-            aggregatedPermissions[rp.moduleName][key] = aggregatedPermissions[rp.moduleName][key] || (rp as any)[key];
-          }
-        });
-      }
-    });
-  });
-
-  if (user?.role === 'SUPER_ADMIN' || user?.role === 'SYSTEM_ADMIN') {
-    aggregatedPermissions['IS_ADMIN'] = true;
-    MASTER_ADMIN_MODULES.forEach(mod => {
-      if (!aggregatedPermissions[mod]) aggregatedPermissions[mod] = {};
-      const actions = ['canView', 'canCreate', 'canEdit', 'canDelete', 'canApprove', 'canSubmit', 'canLock', 'canExport', 'canEditDraft', 'canReleasePayment', 'canMarkAsPaid', 'canUploadAttachment', 'canDownloadAttachment'];
-      actions.forEach(action => {
-        aggregatedPermissions[mod][action] = true;
-      });
-    });
+  for (const ur of userRoles) {
+    mergeRolePermissions(aggregatedPermissions, ur.role);
   }
 
-  const isGuestUser = user?.role === 'GUEST_USER' || user?.role === 'GUEST USER' || 
-                      userRoles.some(ur => ur.role.roleCode === 'GUEST_USER' || ur.role.roleName === 'GUEST USER');
+  if (isSystemAdminRole(user.role) && primaryRole?.isActive) {
+    applySuperAdminFlags(aggregatedPermissions);
+  }
+
+  const isGuestUser =
+    isGuestRole(user.role) ||
+    userRoles.some((ur) => ur.role.isActive && (isGuestRole(ur.role.roleCode) || isGuestRole(ur.role.roleName)));
 
   if (isGuestUser) {
-    aggregatedPermissions['IS_ADMIN'] = false;
-    aggregatedPermissions['IS_GUEST_USER'] = true;
-    
-    const ALL_MODULES = [
-      ...MASTER_ADMIN_MODULES,
-      'BOQ', 'MATERIALS_REQUEST', 'PURCHASE_ORDER', 'EXPENSES', 'PETTY_CASH',
-      'JOB_ORDERS', 'BILLING', 'WORKER_DATABASE', 'EXECUTIVE_DASHBOARD', 'AI_VALIDATION'
-    ];
-
-    ALL_MODULES.forEach(mod => {
-      if (['SYSTEM_ROLES', 'SYSTEM_SETTINGS', 'USERS'].includes(mod)) {
-        aggregatedPermissions[mod] = { canView: false };
-      } else {
-        aggregatedPermissions[mod] = {
-          canView: true,
-          canCreate: false,
-          canEdit: false,
-          canUpdate: false,
-          canDelete: false,
-          canSubmit: false,
-          canApprove: false,
-          canReject: false,
-          canCancel: false,
-          canUpload: false,
-          canDownload: false,
-          canExport: false,
-          canPrint: false,
-          canImport: false,
-          canGenerate: false,
-          canProcess: false,
-          canPost: false,
-          canPay: false,
-          canRelease: false,
-          canLock: false,
-          canUnlock: false,
-          canConfigure: false,
-          canManageUsers: false,
-          canManageRoles: false,
-          canResetData: false,
-          canBackupRestore: false,
-          canRunWriteAIAction: false,
-          canOverrideAIValidation: false,
-          canEditDraft: false,
-          canVoidRecord: false,
-          canViewAuditLogs: true,
-          canUploadAttachment: false,
-          canDownloadAttachment: false,
-          canReturnForCorrection: false,
-          canRevise: false,
-          canUnlockWithAuthorization: false,
-          canReleasePayment: false,
-          canMarkAsPaid: false,
-          canDeleteDraft: false
-        };
-      }
-    });
+    return restrictGuestPermissions(aggregatedPermissions);
   }
 
   return aggregatedPermissions;
@@ -149,7 +159,6 @@ export async function getUserPermissions(userId: string, simulatedRole?: string)
 
 export async function getPermissionsForRole(roleCode: string) {
   const aggregatedPermissions: Record<string, any> = {};
-
   const effectiveRoleCode = roleCode === 'SYSTEM_ADMIN' ? 'SUPER_ADMIN' : roleCode;
 
   const roleRecord = await prisma.role.findFirst({
@@ -157,80 +166,18 @@ export async function getPermissionsForRole(roleCode: string) {
     include: { rolePermissions: true }
   });
 
-  if (roleRecord) {
-    roleRecord.rolePermissions.forEach(rp => {
-      aggregatedPermissions[rp.moduleName] = { ...rp };
-    });
+  if (!roleRecord || !roleRecord.isActive) {
+    return {};
   }
 
-  if (effectiveRoleCode === 'SUPER_ADMIN' || effectiveRoleCode === 'SYSTEM_ADMIN') {
-    aggregatedPermissions['IS_ADMIN'] = true;
-    MASTER_ADMIN_MODULES.forEach(mod => {
-      if (!aggregatedPermissions[mod]) aggregatedPermissions[mod] = {};
-      const actions = ['canView', 'canCreate', 'canEdit', 'canDelete', 'canApprove', 'canSubmit', 'canLock', 'canExport', 'canEditDraft', 'canReleasePayment', 'canMarkAsPaid', 'canUploadAttachment', 'canDownloadAttachment'];
-      actions.forEach(action => {
-        aggregatedPermissions[mod][action] = true;
-      });
-    });
+  mergeRolePermissions(aggregatedPermissions, roleRecord);
+
+  if (isSystemAdminRole(effectiveRoleCode)) {
+    applySuperAdminFlags(aggregatedPermissions);
   }
 
-  if (effectiveRoleCode === 'GUEST_USER' || effectiveRoleCode === 'GUEST USER') {
-    aggregatedPermissions['IS_ADMIN'] = false;
-    aggregatedPermissions['IS_GUEST_USER'] = true;
-    
-    const ALL_MODULES = [
-      ...MASTER_ADMIN_MODULES,
-      'BOQ', 'MATERIALS_REQUEST', 'PURCHASE_ORDER', 'EXPENSES', 'PETTY_CASH',
-      'JOB_ORDERS', 'BILLING', 'WORKER_DATABASE', 'EXECUTIVE_DASHBOARD', 'AI_VALIDATION'
-    ];
-
-    ALL_MODULES.forEach(mod => {
-      if (['SYSTEM_ROLES', 'SYSTEM_SETTINGS', 'USERS'].includes(mod)) {
-        aggregatedPermissions[mod] = { canView: false };
-      } else {
-        aggregatedPermissions[mod] = {
-          canView: true,
-          canCreate: false,
-          canEdit: false,
-          canUpdate: false,
-          canDelete: false,
-          canSubmit: false,
-          canApprove: false,
-          canReject: false,
-          canCancel: false,
-          canUpload: false,
-          canDownload: false,
-          canExport: false,
-          canPrint: false,
-          canImport: false,
-          canGenerate: false,
-          canProcess: false,
-          canPost: false,
-          canPay: false,
-          canRelease: false,
-          canLock: false,
-          canUnlock: false,
-          canConfigure: false,
-          canManageUsers: false,
-          canManageRoles: false,
-          canResetData: false,
-          canBackupRestore: false,
-          canRunWriteAIAction: false,
-          canOverrideAIValidation: false,
-          canEditDraft: false,
-          canVoidRecord: false,
-          canViewAuditLogs: true,
-          canUploadAttachment: false,
-          canDownloadAttachment: false,
-          canReturnForCorrection: false,
-          canRevise: false,
-          canUnlockWithAuthorization: false,
-          canReleasePayment: false,
-          canMarkAsPaid: false,
-          canDeleteDraft: false
-        };
-      }
-    });
+  if (isGuestRole(effectiveRoleCode) || isGuestRole(roleRecord.roleCode) || isGuestRole(roleRecord.roleName)) {
+    return restrictGuestPermissions(aggregatedPermissions);
   }
 
   return aggregatedPermissions;
@@ -246,8 +193,8 @@ export async function hasPermission(userId: string, moduleName: string, action: 
   const permissions = await getUserPermissions(userId, simulatedRole);
   if (permissions.IS_ADMIN) return true;
   if (permissions.IS_GUEST_USER && action !== 'canView') return false;
-  const modulePerms = permissions[moduleName];
-  if (!modulePerms) return false;
+  const modulePerms = Object.prototype.hasOwnProperty.call(permissions, moduleName) ? permissions[moduleName] : null;
+  if (!modulePerms || typeof modulePerms !== 'object') return false;
 
   if (modulePerms[action] === true) return true;
   const alias = BACKEND_ACTION_ALIAS[action];

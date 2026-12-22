@@ -59,7 +59,7 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
             <span className={`badge-${po.status}`} style={{ fontWeight: 'bold', padding: '6px 12px', borderRadius: '20px', backgroundColor: 'var(--bg-dark)' }}>{po.status.replace('_', ' ')}</span>
           </div>
         </div>
-        <POWorkflowButtons poId={po.id} status={po.status} currentUser={currentUser} permissions={permissions} />
+        <POWorkflowButtons poId={po.id} status={po.status} preparerId={po.preparerId} currentUser={currentUser} permissions={permissions} />
       </div>
 
       <div style={{ 

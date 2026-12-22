@@ -124,7 +124,7 @@ export async function checkUserAccess(
       return logAndReturnDenial(userId, user.role, projectId, moduleName, action, "Access Denied: You are not assigned to this project.", requestIp, deviceInfo);
     }
 
-    if (assignment.assignmentStatus !== "active") {
+    if (String(assignment.assignmentStatus || '').toLowerCase() !== "active") {
       return logAndReturnDenial(userId, user.role, projectId, moduleName, action, `Access Denied: Your access to this project is ${assignment.assignmentStatus}.`, requestIp, deviceInfo);
     }
 

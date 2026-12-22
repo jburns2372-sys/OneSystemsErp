@@ -22,6 +22,7 @@ export default async function CanvassingDashboard() {
   if (!permissions.IS_ADMIN && !(permissions.PROCUREMENT as {canView?:boolean}|undefined)?.canView) return unavailable;
   const jar = await cookies();
   const isSuperAdmin = role === 'SUPER_ADMIN' && (jar.get('simulatedRole')?.value || role) === role;
+  const canCreateCanvass = Boolean(permissions.IS_ADMIN || permissions.PROCUREMENT?.canCreate);
   const scope = await resolveAuthoritativeProjectScope();
   const load = async () => {
     const projectIds = scope.activeProjectId
@@ -84,7 +85,8 @@ export default async function CanvassingDashboard() {
                     <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{mr.project.name}</td>
                     <td style={{ padding: '12px 8px' }}>{mr._count.items}</td>
                     <td style={{ padding: '12px 8px' }}>
-                      <Link href={`/procurement/canvassing/new?mrId=${mr.id}`}>
+                      {canCreateCanvass ? (
+                        <Link href={`/procurement/canvassing/new?mrId=${mr.id}`}>
                           <button style={{
                             background: 'rgba(0, 240, 255, 0.1)',
                             border: '1px solid var(--accent-color)',
@@ -94,6 +96,9 @@ export default async function CanvassingDashboard() {
                             cursor: 'pointer'
                           }}>Start Canvass</button>
                         </Link>
+                      ) : (
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>Awaiting Purchasing Officer</span>
+                      )}
                     </td>
                   </tr>
                 ))}

@@ -1334,7 +1334,7 @@ async function evaluateProjectScheduleWriteAccess(
   }
 
   const systemAdminBypass = SYSTEM_ADMIN_ROLE_CODES.has(user.role) && isAdminMarker;
-  if (!systemAdminBypass && (!assignment || assignment.assignmentStatus !== 'active')) {
+  if (!systemAdminBypass && (!assignment || String(assignment.assignmentStatus || '').toLowerCase() !== 'active')) {
     return false;
   }
 
@@ -1380,7 +1380,7 @@ router.post('/:id/dates', async (req, res) => {
     if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized: Please log in' });
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      include: { projectAssignments: { where: { assignmentStatus: 'active' } } },
+      include: { projectAssignments: { where: { assignmentStatus: { in: ['active', 'ACTIVE'] } } } },
     });
     if (!user) return res.status(401).json({ success: false, error: 'Unauthorized: User not found' });
     if ((user.status && user.status !== 'ACTIVE') || (user.lockedUntil && user.lockedUntil > new Date())) {

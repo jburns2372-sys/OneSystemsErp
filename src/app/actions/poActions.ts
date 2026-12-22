@@ -39,13 +39,42 @@ export async function createPOFromMRF(mrId: string, items: { consolidatedBoqItem
   return result;
 }
 
+function sanitizePoError(raw: string, status: number): string {
+  const clean = String(raw || '').trim();
+  const isUnsafe = /prisma|postgres|sql|select\s+|insert\s+|update\s+|delete\s+|stack|econnrefused/i.test(clean);
+  if (clean && !isUnsafe && clean.length <= 300) {
+    return clean.replace(/^UBOQ_[A-Z0-9_]+:\s*/i, '');
+  }
+  if (status === 403) return 'Access denied. Check your purchase order permissions and Segregation of Duties.';
+  if (status === 409) return 'Purchase Order status changed. Refresh the page before retrying.';
+  if (status === 401) return 'Please sign in again.';
+  return 'Could not confirm this purchase order action. Refresh and retry.';
+}
+
+async function fetchWithAuthSafe<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetchAuthenticatedBackend(endpoint, { ...options, signal: AbortSignal.timeout(25000) });
+  if (!response.ok) {
+    let rawMsg = '';
+    try {
+      const parsed = await response.json();
+      rawMsg = parsed?.error || parsed?.message || '';
+    } catch {
+      rawMsg = '';
+    }
+    return { success: false, status: response.status, error: sanitizePoError(rawMsg, response.status) } as T;
+  }
+  return response.json();
+}
+
 export async function approvePurchaseOrder(poId: string) {
-  const result = await fetchWithAuth(`/api/procurement/po/${poId}/approve`, {
+  const result = await fetchWithAuthSafe(`/api/procurement/po/${poId}/approve`, {
     method: 'POST'
   });
 
   if (result.success) {
+    revalidatePath(`/procurement/purchase-orders/${poId}`);
     revalidatePath('/procurement/purchase-orders');
+    revalidatePath('/deliveries/new');
     const committedProjectId = result.projectId || result.po?.mr?.projectId;
     if (committedProjectId) {
       await notifyProjectScheduleImpact({
@@ -61,7 +90,7 @@ export async function approvePurchaseOrder(poId: string) {
 }
 
 export async function submitPOForApproval(poId: string) {
-  const result = await fetchWithAuth(`/api/procurement/po/${poId}/submit`, {
+  const result = await fetchWithAuthSafe(`/api/procurement/po/${poId}/submit`, {
     method: 'POST'
   });
 

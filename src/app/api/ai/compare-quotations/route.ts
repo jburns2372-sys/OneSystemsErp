@@ -145,7 +145,34 @@ export async function POST(req: Request) {
         where:{id:canvassId,projectId,status:'DRAFT',updatedAt:canvass.updatedAt},
         data:{aiSummary:summary,recommendedSupplierId:tied ? null : recommendedQuotation.supplierId}
       });
-      return NextResponse.json({success:true,summary});
+      await tx.auditLog.create({
+        data: {
+          userId: actor.userId,
+          userRole: actor.role,
+          moduleName: 'PROCUREMENT',
+          transactionId: canvassId,
+          actionType: 'CANVASS_COMPARE_AND_RECOMMEND',
+          newValue: JSON.stringify({
+            canvassNumber: canvass.canvassNumber,
+            projectId,
+            recommendedSupplierId: tied ? null : recommendedQuotation.supplierId,
+            recommendedSupplierName: tied ? null : recommendedQuotation.supplier.name,
+            tied,
+            quotationCount: ranked.length,
+            topScore: Number(recommendedQuotation.score.toFixed(2)),
+          }),
+          remarks: tied
+            ? `AI comparison completed on ${canvass.canvassNumber} with tied top score (${recommendedQuotation.score.toFixed(2)}/100); no winner selected.`
+            : `AI comparison proposed ${recommendedQuotation.supplier.name} (${recommendedQuotation.score.toFixed(2)}/100) on ${canvass.canvassNumber}; awaiting independent endorsement.`,
+        },
+      });
+      return NextResponse.json({
+        success: true,
+        summary,
+        tied,
+        recommendedSupplierId: tied ? null : recommendedQuotation.supplierId,
+        recommendedById: actor.userId,
+      });
     }, { isolationLevel:'Serializable',timeout:15000 }));
   } catch (error: unknown) {
     const code = (error as {code?:string})?.code;

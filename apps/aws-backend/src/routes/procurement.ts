@@ -236,6 +236,10 @@ router.post('/po/:poId/approve', async (req, res) => {
       await assertBackendProjectAccess(prisma, userId, userRole || currentUser.role, projectId);
     }
 
+    if (po.status === 'APPROVED' || po.status === 'COMPLETED' || po.status === 'CANCELLED') {
+      return res.status(409).json({ error: `Purchase Order is already ${po.status} and cannot be approved again.` });
+    }
+
     const govResourceIds = po.items
       .map((i) => i.canonicalResourceId)
       .filter((x): x is string => Boolean(x));
@@ -352,8 +356,12 @@ router.post('/po/:poId/approve', async (req, res) => {
       return res.json({ success: true, projectId: projectId ?? null });
     }
 
-    if (po.preparerId === userId && currentUser.role !== 'SUPER_ADMIN' && currentUser.role !== 'ADMIN') {
-      return res.status(403).json({ error: 'Self-approval blocked by Workflow Engine.' });
+    if (po.status === 'APPROVED' || po.status === 'COMPLETED' || po.status === 'CANCELLED') {
+      return res.status(409).json({ error: `Purchase Order is already ${po.status} and cannot be approved again.` });
+    }
+
+    if (po.preparerId === userId) {
+      return res.status(403).json({ error: 'UBOQ_SOD_VIOLATION: Self-approval blocked — Purchase Order approver must be independent of the preparer.' });
     }
 
     await prisma.purchaseOrder.update({
@@ -403,6 +411,7 @@ router.post('/po/:poId/submit', async (req, res) => {
     const { userId, userRole, simulatedRole } = getPbacContext(req);
 
     if (!userId) return res.status(401).json({ error: 'Not authenticated' });
+    await requirePermission(userId, 'PURCHASE_ORDER', 'canSubmit', simulatedRole);
 
     const currentUser = await prisma.user.findUnique({ where: { id: userId } });
     if (!currentUser) return res.status(404).json({ error: 'User not found' });
@@ -418,6 +427,10 @@ router.post('/po/:poId/submit', async (req, res) => {
       await assertBackendProjectAccess(prisma, userId, userRole || currentUser.role, projectId);
     }
 
+    if (po.status !== 'DRAFT') {
+      return res.status(409).json({ error: `Only DRAFT Purchase Orders can be submitted (current status: ${po.status}).` });
+    }
+
     await prisma.purchaseOrder.update({
       where: { id: poId },
       data: { status: 'FOR_REVIEW' }
@@ -425,11 +438,12 @@ router.post('/po/:poId/submit', async (req, res) => {
 
     await submitTransaction(userId, currentUser.role || 'PURCHASING_OFFICER', 'PURCHASE_ORDER', po.id, simulatedRole);
 
-    res.json({ success: true });
+    res.json({ success: true, message: 'Purchase Order submitted for independent approval.' });
   } catch (error: any) {
     console.error('Error submitting PO:', error);
-    const status = error.message?.includes('UBOQ_PBAC') ? 403 : 500;
-    res.status(status).json({ error: error.message || 'Failed to submit PO' });
+    const msg = String(error?.message || 'Failed to submit PO');
+    const status = /UBOQ_PBAC|Unauthorized Action|Access Denied/i.test(msg) ? 403 : 500;
+    res.status(status).json({ error: msg });
   }
 });
 

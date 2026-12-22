@@ -114,7 +114,7 @@ export async function getActorSchedulingContext(
         const assignment = await prisma.projectUserAssignment.findUnique({
           where: { userId_projectId: { userId: actorId, projectId } },
         });
-        if (!systemAdmin && (!assignment || assignment.assignmentStatus !== 'active')) {
+        if (!systemAdmin && (!assignment || String(assignment.assignmentStatus || '').toLowerCase() !== 'active')) {
           return { allowed: false, isSystemAdmin: false, permissions: { ...EMPTY_SCHEDULING_PERMISSIONS } };
         }
 
@@ -193,7 +193,7 @@ export async function checkSchedulingAccess(
         if (
           !systemAdmin &&
           (!assignment ||
-            assignment.assignmentStatus !== 'active' ||
+            String(assignment.assignmentStatus || '').toLowerCase() !== 'active' ||
             (isReadOnlyAccessLevel(assignment.accessLevel) && field !== 'canView'))
         ) {
           return { allowed: false };

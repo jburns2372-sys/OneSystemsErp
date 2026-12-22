@@ -1,10 +1,22 @@
 import { prisma } from '@/lib/prisma';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { getUserPermissions } from '@/lib/permissions';
 import styles from '../../projects/page.module.css';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
 export default async function SuppliersPage() {
+  const actor = await verifyOperationalSession();
+  if (!actor) redirect('/login');
+  const permissions = await getUserPermissions(actor.userId);
+  if (!permissions.IS_ADMIN && !permissions.PROCUREMENT?.canView) {
+    return <p role="alert" style={{ padding: '24px' }}>Access restricted. Procurement access is required to view suppliers.</p>;
+  }
+  const canManageSuppliers = !permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PROCUREMENT?.canCreate);
+  const canEditSuppliers = !permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PROCUREMENT?.canEditDraft || permissions.PROCUREMENT?.canCreate);
+
   const suppliers = await prisma.supplier.findMany({
     orderBy: { name: 'asc' }
   });
@@ -16,9 +28,11 @@ export default async function SuppliersPage() {
           <h1>Vendors & Suppliers</h1>
           <p>Manage all vendor directory, contact information, and VAT settings.</p>
         </div>
-        <Link href="/procurement/suppliers/new" style={{ backgroundColor: 'var(--accent-color)', color: '#000', padding: '10px 20px', borderRadius: '8px', textDecoration: 'none', fontWeight: 'bold' }}>
-          + Add Supplier
-        </Link>
+        {canManageSuppliers && (
+          <Link href="/procurement/suppliers/new" style={{ backgroundColor: 'var(--accent-color)', color: '#000', padding: '10px 20px', borderRadius: '8px', textDecoration: 'none', fontWeight: 'bold' }}>
+            + Add Supplier
+          </Link>
+        )}
       </header>
 
       <div className={styles.tableContainer}>
@@ -56,9 +70,13 @@ export default async function SuppliersPage() {
                   </span>
                 </td>
                 <td>
-                  <Link href={`/procurement/suppliers/${supplier.id}/edit`} style={{ color: 'var(--accent-color)', textDecoration: 'none', fontWeight: 'bold' }}>
-                    Edit
-                  </Link>
+                  {canEditSuppliers ? (
+                    <Link href={`/procurement/suppliers/${supplier.id}/edit`} style={{ color: 'var(--accent-color)', textDecoration: 'none', fontWeight: 'bold' }}>
+                      Edit
+                    </Link>
+                  ) : (
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>Read-only</span>
+                  )}
                 </td>
               </tr>
             ))}

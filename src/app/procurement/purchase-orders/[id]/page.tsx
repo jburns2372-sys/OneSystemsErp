@@ -4,8 +4,10 @@ import { verifyOperationalSession } from '@/lib/dal/auth';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { getUserPermissions } from '@/lib/permissions';
 import PrintOrder from './PrintOrder';
-import { approvePurchaseOrder } from '@/app/actions/poActions';
+import PurchaseOrderWorkflowActions from './PurchaseOrderWorkflowActions';
 import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
+
+export const dynamic = 'force-dynamic';
 
 export default async function PurchaseOrderDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,6 +26,8 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
       return prisma.purchaseOrder.findFirst({
         where:{id,mr:{projectId},OR:[{canvassFormId:null},{canvassForm:{projectId}}]},
         include:{
+          preparer:{select:{id:true,name:true,role:true}},
+          approver:{select:{id:true,name:true,role:true}},
           supplier:{select:{name:true,contactPerson:true,email:true}},
           mr:{select:{mrNumber:true,projectId:true,project:{select:{name:true}}}},
           canvassForm:{select:{canvassNumber:true}},
@@ -123,21 +127,23 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
         </table>
         </div>
 
-        <div style={{ marginTop: '40px', display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '15px' }}>
-          <PrintOrder />
-          
-          {/* Action buttons */}
-          {(permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canApprove) && po.status !== 'APPROVED' && po.status !== 'COMPLETED' && (
-             <form action={async () => {
-               'use server';
-               await approvePurchaseOrder(po.id);
-             }}>
-               <button type="submit" style={{
-                 background: '#10b981', border: 'none', color: '#fff', fontWeight: 'bold',
-                 padding: '10px 20px', borderRadius: '4px', cursor: 'pointer'
-               }}>✅ Approve Purchase Order</button>
-             </form>
-          )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '20px' }}>
+          <span>Prepared by: <strong style={{ color: '#e2e8f0' }}>{po.preparer?.name || 'Recorded Preparer'}</strong></span>
+          <span>Approved by: <strong style={{ color: '#e2e8f0' }}>{po.approver?.name || 'Pending Independent Approval'}</strong></span>
+        </div>
+
+        <PurchaseOrderWorkflowActions
+          poId={po.id}
+          poNumber={po.poNumber}
+          status={po.status}
+          canSubmit={!permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canSubmit || permissions.PURCHASE_ORDER?.canCreate)}
+          canApprove={!permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canApprove)}
+          isSelfPreparer={Boolean(po.preparerId && po.preparerId === userId)}
+          canReceiveDelivery={!permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.DELIVERY_RECEIVING?.canCreate)}
+        />
+
+        <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '15px' }}>
+          {!permissions.IS_GUEST_USER && <PrintOrder />}
         </div>
       </div>
 

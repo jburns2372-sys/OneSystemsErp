@@ -7,6 +7,8 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 
 const router = Router();
 import { backendPrisma as prisma } from '../lib/prismaRls';
+import { requirePermission } from '../lib/permissions';
+import { assertBackendProjectAccess } from '../lib/uboq/backendResourceGuard';
 
 const google = createGoogleGenerativeAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -194,7 +196,13 @@ Return EXACTLY the following JSON format:
 router.post('/quotations', async (req, res) => {
   try {
     const { canvassId, files } = req.body;
-    
+    const userId = ((req as any).user?.id || req.headers['x-user-session']) as string | undefined;
+    const userRole = (req as any).user?.role as string | undefined;
+    const simulatedRole = req.headers['x-simulated-role'] as string | undefined;
+
+    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    await requirePermission(userId, 'PROCUREMENT', 'canCreate', simulatedRole);
+
     const canvass = await prisma.canvassForm.findUnique({
       where: { id: canvassId },
       include: {
@@ -202,7 +210,11 @@ router.post('/quotations', async (req, res) => {
       }
     });
 
-    if (!canvass) throw new Error('Canvass not found');
+    if (!canvass) return res.status(404).json({ success: false, error: 'Canvass not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
+    if (canvass.status !== 'DRAFT') {
+      return res.status(409).json({ success: false, error: 'Quotations can only be uploaded while the canvass is in DRAFT status.' });
+    }
 
     const allSuppliers = await prisma.supplier.findMany();
     const expectedSuppliersText = allSuppliers.map(s => `- ID: ${s.id}, Name: ${s.name}`).join('\n');
@@ -300,17 +312,38 @@ Return EXACTLY the following JSON format. Do not use markdown blocks. Just the r
             return { fileName: file.name, success: false, error: `Quotation already encoded.` };
         }
 
-        await prisma.supplierQuotation.create({
-          data: {
-            canvassFormId: canvassId,
-            supplierId: aiData.supplierId,
-            status: 'RECEIVED_AI_EXTRACTED',
-            totalAmount: totalAmount,
-            deliveryPeriod: aiData.deliveryPeriod || 'N/A',
-            paymentTerms: aiData.paymentTerms || 'N/A',
-            fileUrl: fileUrl,
-            items: { create: itemsData }
-          }
+        await prisma.$transaction(async (tx) => {
+          await tx.canvassForm.update({
+            where: { id: canvassId, status: 'DRAFT' },
+            data: { aiSummary: null, recommendedSupplierId: null },
+          });
+          await tx.supplierQuotation.updateMany({
+            where: { canvassFormId: canvassId },
+            data: { isRecommended: false, aiRank: null, aiRationale: null },
+          });
+          const created = await tx.supplierQuotation.create({
+            data: {
+              canvassFormId: canvassId,
+              supplierId: aiData.supplierId,
+              status: 'RECEIVED_AI_EXTRACTED',
+              totalAmount: totalAmount,
+              deliveryPeriod: aiData.deliveryPeriod || null,
+              paymentTerms: aiData.paymentTerms || null,
+              fileUrl: fileUrl,
+              items: { create: itemsData }
+            }
+          });
+          await tx.auditLog.create({
+            data: {
+              userId,
+              userRole: userRole || 'PURCHASING_OFFICER',
+              moduleName: 'PROCUREMENT',
+              transactionId: canvassId,
+              actionType: 'CANVASS_QUOTATION_UPDATED',
+              newValue: JSON.stringify({ quotationId: created.id, supplierId: aiData.supplierId, totalAmount, source: 'AI_EXTRACT' }),
+              remarks: `Uploaded AI-extracted quotation on ${canvass.canvassNumber}; prior comparison cleared.`,
+            },
+          });
         });
 
         const supplierObj = allSuppliers.find(s => s.id === aiData.supplierId);
@@ -331,7 +364,9 @@ Return EXACTLY the following JSON format. Do not use markdown blocks. Just the r
     res.json({ success: true, results: finalResults });
 
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    const msg = String(error?.message || 'Failed to analyze quotations');
+    const status = /UBOQ_PBAC|Unauthorized Action|Access Denied|UNAUTHORIZED|FORBIDDEN/i.test(msg) ? 403 : 500;
+    res.status(status).json({ success: false, error: msg });
   }
 });
 

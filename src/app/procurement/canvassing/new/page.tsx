@@ -15,12 +15,16 @@ export default function StartCanvassPage() {
     busy.current=true;
     setMessage('Preparing form…');
     try {
-      const res=await createCanvassForm(mrId);
-      if (!res.success || !res.canvassId) throw new Error();
-      router.replace('/procurement/canvassing/'+encodeURIComponent(res.canvassId));
+      const res = await createCanvassForm(mrId);
+      if (!res.success || !res.canvassId) {
+        setMessage(res.error || 'Could not confirm creation. Check Active Canvass Forms before retrying.');
+        busy.current = false;
+        return;
+      }
+      router.replace('/procurement/canvassing/' + encodeURIComponent(res.canvassId));
     } catch {
       setMessage('Could not confirm creation. Check Active Canvass Forms before retrying.');
-      busy.current=false;
+      busy.current = false;
     }
   }
   return <section><h1>Prepare canvass form</h1>

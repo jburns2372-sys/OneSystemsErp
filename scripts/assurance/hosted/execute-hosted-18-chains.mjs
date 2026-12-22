@@ -370,7 +370,7 @@ async function main() {
     }
 
     // =========================================================================
-    // CHAIN 04 — CANVASSING (2 QUOTES -> RECOMMEND -> ENDORSE -> APPROVE VIA HOSTED BACKEND + UI VERIFY)
+    // CHAIN 04 — CANVASSING (REAL HOSTED UI QUOTATIONS -> AI TABULATION -> PM ENDORSE -> DIRECTOR APPROVE)
     // =========================================================================
     {
       const errs = [];
@@ -380,58 +380,79 @@ async function main() {
       });
       if (!canvItemId) errs.push('No CanvassItem found on canvass1Id');
       else {
-        const q1 = await beApi(purA, projA.id, 'POST', `/api/canvass/${p0.canvass1Id}/quotations`, {
-          supplierId: sup1,
-          items: [{ canvassItemId: canvItemId, unitCost: 22.0, quantityAvailable: 300, brand: 'QA Eagle CHB', remarks: 'Lowest compliant quote' }],
-        });
-        const q2 = await beApi(purA, projA.id, 'POST', `/api/canvass/${p0.canvass1Id}/quotations`, {
-          supplierId: sup2,
-          items: [{ canvassItemId: canvItemId, unitCost: 25.0, quantityAvailable: 300, brand: 'QA Metro CHB', remarks: 'Higher quote' }],
-        });
-        if (!q1.ok) errs.push(`Quotation #1 HTTP ${q1.status}: ${q1.raw}`);
-        if (!q2.ok) errs.push(`Quotation #2 HTTP ${q2.status}: ${q2.raw}`);
-
-        // Set deterministic lowest-bid selection (no external LLM dependency in deterministic QA run)
-        await withQaNeonAdminSetup(neonProjId, qaBranchId, async (c) => {
-          await c.query(
-            `UPDATE public."CanvassForm" SET "recommendedSupplierId" = $1, "aiSummary" = 'Deterministic lowest compliant bid: PHP 22.00/pc (PHP 6,600.00)' WHERE id = $2`,
-            [sup1, p0.canvass1Id]
-          );
-          await c.query(
-            `UPDATE public."SupplierQuotation" SET "isRecommended" = true, "aiRank" = 1 WHERE "canvassFormId" = $1 AND "supplierId" = $2`,
-            [p0.canvass1Id, sup1]
-          );
-        });
-
-        // Hosted UI Endorse by PM & Approve by Director!
-        const endRes = await beApi(pm, projA.id, 'POST', `/api/canvass/${p0.canvass1Id}/endorse`);
-        if (!endRes.ok) errs.push(`Canvass endorse HTTP ${endRes.status}: ${endRes.raw}`);
-        const appRes = await beApi(director, projA.id, 'POST', `/api/canvass/${p0.canvass1Id}/approve`);
-        if (!appRes.ok) errs.push(`Canvass approve HTTP ${appRes.status}: ${appRes.raw}`);
-
-        // Verify live hosted UI Canvassing detail page reflects APPROVED & physical A-BLK
+        // 1. Purchasing Officer encodes 2 complete supplier quotations with delivery & payment terms and runs REAL UI AI Comparison
         const qaPurCtx = await loginHostedActor(browser, { baseUrl, feBypass, email: purA.email, password: qaPass });
         try {
           await qaPurCtx.page.goto(`${baseUrl}/procurement/canvassing/${p0.canvass1Id}`, { waitUntil: 'load', timeout: 60000 });
-          await qaPurCtx.page.waitForTimeout(1200);
-          const txt = norm(await qaPurCtx.page.textContent('body'));
+          await qaPurCtx.page.click('[data-testid="tab-canvass-quotations"]');
+          for (const [supId, unitCost, deliv, pay] of [
+            [sup1, '22', '7 Days', '30 Days'],
+            [sup2, '25', '14 Days', '15 Days'],
+          ]) {
+            await qaPurCtx.page.click('[data-testid="btn-encode-quotation"]');
+            await qaPurCtx.page.selectOption('[data-testid="quote-supplier-select"]', supId);
+            await qaPurCtx.page.selectOption('[data-testid="quote-delivery-select"]', deliv);
+            await qaPurCtx.page.selectOption('[data-testid="quote-payment-select"]', pay);
+            await qaPurCtx.page.fill(`[data-testid="quote-unit-cost-${canvItemId}"]`, unitCost);
+            await qaPurCtx.page.click('[data-testid="btn-save-quotation"]');
+            await qaPurCtx.page.waitForSelector(`[data-testid="quotation-card-${supId}"]`, { timeout: 25000 });
+          }
+
+          await qaPurCtx.page.click('[data-testid="tab-canvass-ai"]');
+          await qaPurCtx.page.click('[data-testid="btn-run-ai-comparison"]');
+          await qaPurCtx.page.waitForSelector('[data-testid="ai-comparison-summary"]', { timeout: 30000 });
+          const summaryTxt = norm(await qaPurCtx.page.textContent('[data-testid="ai-comparison-summary"]'));
+          if (!summaryTxt.includes('60%') || !summaryTxt.includes('Highest weighted score')) {
+            errs.push(`AI comparison UI summary missing weighted score/winner: ${summaryTxt.slice(0, 160)}`);
+          }
+          if (qaPurCtx.serverErrors.length > 0) errs.push(`Canvass Purchasing UI 5xx: ${qaPurCtx.serverErrors.join('; ')}`);
+        } finally {
+          await qaPurCtx.context.close();
+        }
+
+        // 2. Project Manager independently endorses via live hosted UI
+        const qaPmCtx = await loginHostedActor(browser, { baseUrl, feBypass, email: pm.email, password: qaPass });
+        try {
+          await qaPmCtx.page.goto(`${baseUrl}/procurement/canvassing/${p0.canvass1Id}`, { waitUntil: 'load', timeout: 60000 });
+          await qaPmCtx.page.waitForSelector('[data-testid="btn-canvass-endorse"]', { timeout: 20000 });
+          await qaPmCtx.page.click('[data-testid="btn-canvass-endorse"]');
+          await qaPmCtx.page.waitForFunction(
+            () => (document.querySelector('[data-testid="canvass-status-badge"]')?.textContent || '').includes('ENDORSED'),
+            { timeout: 25000 }
+          );
+          if (qaPmCtx.serverErrors.length > 0) errs.push(`Canvass PM UI 5xx: ${qaPmCtx.serverErrors.join('; ')}`);
+        } finally {
+          await qaPmCtx.context.close();
+        }
+
+        // 3. Project Director independently approves via live hosted UI
+        const qaDirCtx = await loginHostedActor(browser, { baseUrl, feBypass, email: director.email, password: qaPass });
+        try {
+          await qaDirCtx.page.goto(`${baseUrl}/procurement/canvassing/${p0.canvass1Id}`, { waitUntil: 'load', timeout: 60000 });
+          await qaDirCtx.page.waitForSelector('[data-testid="btn-canvass-approve"]', { timeout: 20000 });
+          await qaDirCtx.page.click('[data-testid="btn-canvass-approve"]');
+          await qaDirCtx.page.waitForFunction(
+            () => (document.querySelector('[data-testid="canvass-status-badge"]')?.textContent || '').includes('APPROVED'),
+            { timeout: 25000 }
+          );
+          const txt = norm(await qaDirCtx.page.textContent('body'));
           if (!txt.includes('A-BLK') || !txt.includes('APPROVED')) {
             errs.push(`Canvass UI detail did not reflect APPROVED/A-BLK`);
           }
-          if (qaPurCtx.serverErrors.length > 0) errs.push(`Canvass UI 5xx: ${qaPurCtx.serverErrors.join('; ')}`);
+          if (qaDirCtx.serverErrors.length > 0) errs.push(`Canvass Director UI 5xx: ${qaDirCtx.serverErrors.join('; ')}`);
         } finally {
-          await qaPurCtx.context.close();
+          await qaDirCtx.context.close();
         }
       }
       logChain({
         chainId: 'CHAIN-04',
         qId: 'Q131',
-        name: 'Canvassing Multi-Supplier Quotations -> Lowest-Bid Selection -> Endorse -> Approve (UI + API)',
-        executionMode: 'HOSTED_UI_AND_API',
+        name: 'Canvassing Multi-Supplier Quotations -> Real UI AI Tabulation -> PM UI Endorse -> Director UI Approve',
+        executionMode: 'HOSTED_BROWSER_UI',
         classification: errs.length === 0 ? 'HOSTED_IDENTICAL_BUILD_PASS' : 'FAIL',
         rolesExercised: ['PURCHASING_OFFICER', 'PROJECT_MANAGER', 'PROJECT_DIRECTOR'],
-        transactionsExecuted: [`Canvass=${p0.canvass1Number}`, 'Quote1=PHP 22/pc (6,600)', 'Quote2=PHP 25/pc (7,500)', 'Endorse + Approve'],
-        reconciliationEvidence: `Lowest compliant supplier selected (PHP 6,600.00 vs PHP 7,500.00), APPROVED & verified on live UI`,
+        transactionsExecuted: [`Canvass=${p0.canvass1Number}`, 'UI Quote1=PHP 22/pc (6,600, 7 Days, 30 Days)', 'UI Quote2=PHP 25/pc (7,500, 14 Days, 15 Days)', 'Real UI AI Comparison + PM UI Endorse + Director UI Approve'],
+        reconciliationEvidence: `Real hosted UI AI Tabulation proposed winner (PHP 6,600.00 vs PHP 7,500.00); independent PM Endorse & Director Approve persisted with zero SQL substitution`,
         defectsFound: errs,
       });
     }

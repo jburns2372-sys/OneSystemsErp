@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useTransition } from 'react';
+import React, { useState, useTransition, useRef } from 'react';
 import { generateMRFFromConsolidated } from '@/app/actions/mutations';
 import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
 import { useRouter } from 'next/navigation';
@@ -65,6 +65,7 @@ export default function NewMRFForm({
   const [scopeDrifted, setScopeDrifted] = useState(false);
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const submittingRef = useRef(false);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [quantities, setQuantities] = useState<Record<string, number | string>>({});
 
@@ -141,6 +142,7 @@ export default function NewMRFForm({
   }
 
   function handleSubmit() {
+    if (submittingRef.current || isPending) return;
     setError('');
     
     // UBOQ-governed projects: every MRF line binds directly to an approved physical canonical resource account (PRR).
@@ -211,6 +213,7 @@ export default function NewMRFForm({
       return;
     }
 
+    submittingRef.current = true;
     startTransition(async () => {
       try {
         const mrId = await generateMRFFromConsolidated({
@@ -226,6 +229,7 @@ export default function NewMRFForm({
         });
         router.push(`/material-requests/${mrId}`);
       } catch (err: any) {
+        submittingRef.current = false;
         setError(err.message || 'Failed to generate MRF.');
       }
     });

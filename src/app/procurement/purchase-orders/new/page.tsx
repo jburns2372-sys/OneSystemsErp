@@ -1,11 +1,21 @@
 import { prisma } from '@/lib/prisma';
-import styles from '../../../projects/page.module.css';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { getUserPermissions } from '@/lib/permissions';
+import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import GeneratePOForm from './GeneratePOForm';
 
 export const dynamic = 'force-dynamic';
 
 export default async function NewPurchaseOrderPage({ searchParams }: { searchParams: Promise<{ mrId?: string }> }) {
+  const actor = await verifyOperationalSession();
+  if (!actor) redirect('/login');
+  const permissions = await getUserPermissions(actor.userId);
+  if (permissions.IS_GUEST_USER || (!permissions.IS_ADMIN && !permissions.PURCHASE_ORDER?.canCreate)) {
+    return <p role="alert" style={{ padding: '40px', color: '#ef4444' }}>Access restricted. Purchase Order creation permission is required.</p>;
+  }
+
   const params = await searchParams;
   const mrId = params.mrId;
 
@@ -13,22 +23,31 @@ export default async function NewPurchaseOrderPage({ searchParams }: { searchPar
     return <div style={{ padding: '40px', color: '#ef4444' }}>Error: Material Request ID is required to generate a PO.</div>;
   }
 
-  const mr = await prisma.materialRequest.findUnique({
-    where: { id: mrId },
-    include: {
-      project: true,
-      items: {
+  const load = async () => {
+    const [owner] = await prisma.$queryRaw<Array<{ proj: string | null }>>`SELECT public.uboq_resolve_mr_project(${mrId}::text) AS proj`;
+    const projectId = owner?.proj;
+    if (!projectId) return null;
+    return withUboqRlsContext({ userId: actor.userId, sessionVersion: actor.sessionVersion, projectId }, async () => {
+      await assertProjectGraphOwnership(prisma, { userId: actor.userId, userRole: actor.role, projectId, mrId });
+      return prisma.materialRequest.findFirst({
+        where: { id: mrId, projectId },
         include: {
-          consolidatedBoqItem: true
+          project: true,
+          items: {
+            include: {
+              consolidatedBoqItem: true
+            }
+          }
         }
-      }
-    }
-  });
+      });
+    });
+  };
 
-  const suppliers = await prisma.supplier.findMany();
+  const mr = await load().catch(() => null);
+  const suppliers = await prisma.supplier.findMany({ orderBy: { name: 'asc' } });
 
   if (!mr) {
-    return <div style={{ padding: '40px', color: '#ef4444' }}>Error: Material Request not found.</div>;
+    return <div style={{ padding: '40px', color: '#ef4444' }}>Error: Material Request not found or access denied.</div>;
   }
 
   return (
