@@ -1,0 +1,106 @@
+{
+  "executedAt": "2026-12-22T04:40:14.289Z",
+  "directive": "Section 62.18.1 V1.1 — 18-Module Live Hosted UI & Confidentiality Verification",
+  "baseUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+  "totalChecks": 19,
+  "passed": 19,
+  "failed": 0,
+  "verdict": "PASS",
+  "checks": [
+    {
+      "id": "M01_EXECUTIVE_HOME_WEIGHTED_PROFITABILITY",
+      "status": "PASS",
+      "detail": "netRev=₱25,750,000.00, eac=₱22,341,528.57, profit=₱3,408,471.43, margin=13.24% (Markup 15.26%), shortfall=₱1,741,528.57, badge=HEALTH: ORANGE"
+    },
+    {
+      "id": "M02_EXECUTIVE_PORTFOLIO_DECOMPOSED_MATERIALS_AND_MARGINS",
+      "status": "PASS",
+      "detail": "TRN-A=\"Materials (Target): ₱5,434,300\", TRN-B=\"Materials (Target): ₱6,864,300\", margins 13.70%/12.92% present"
+    },
+    {
+      "id": "M03_TRN_A_PROFITABILITY_POLICY_VOBRIDGE_20PCT_SCENARIO",
+      "status": "PASS",
+      "detail": "badge=\"ORANGE · Margin Warning (10%–14.99%)\", shortfall=\"Policy Shortfall / Recovery Needed: ₱ 662,000.00\", VO+412k, Synthetic 8.4M/2.1M/20%/25% markup verified"
+    },
+    {
+      "id": "M04_TRN_B_PROFITABILITY_POLICY_VOBRIDGE_20PCT_SCENARIO",
+      "status": "PASS",
+      "detail": "badge=\"ORANGE · Margin Warning (10%–14.99%)\", shortfall=\"Policy Shortfall / Recovery Needed: ₱ 1,079,528.57\", VO+279,528.57 (-29,528.57 loss), Synthetic 12.2M/3.05M/20%/25% markup verified"
+    },
+    {
+      "id": "M05_PROJECT_SUMMARY_PARITY_BOTH_PROJECTS",
+      "status": "PASS",
+      "detail": "TRN-A=\"13.70% [ORANGE]\", TRN-B=\"12.92% [ORANGE]\""
+    },
+    {
+      "id": "M06_VARIATION_ORDERS_COST_PROFIT_BRIDGE",
+      "status": "PASS",
+      "detail": "TRN-A bridge +412k->9.062M; TRN-B bridge +279,528.57->13,279,528.57"
+    },
+    {
+      "id": "M07_M09_BOQ_MML_EXCEL_AND_BENCHMARK",
+      "status": "PASS",
+      "detail": "boqA=true, mmlB=₱ 6,864,300.00, excelRows=13, benchA=true"
+    },
+    {
+      "id": "M10_MATERIALS_CONTROL",
+      "status": "PASS",
+      "detail": "HTTP 200, content matched=true"
+    },
+    {
+      "id": "M11_ACTUAL_COST_LEDGER",
+      "status": "PASS",
+      "detail": "HTTP 200, content matched=true"
+    },
+    {
+      "id": "M12_EXPENSE_LEDGER",
+      "status": "PASS",
+      "detail": "HTTP 200, content matched=true"
+    },
+    {
+      "id": "M13_PAYROLL_COST",
+      "status": "PASS",
+      "detail": "HTTP 200, content matched=true"
+    },
+    {
+      "id": "M14_SUBCONTRACTING_CONTROL",
+      "status": "PASS",
+      "detail": "HTTP 200, content matched=true"
+    },
+    {
+      "id": "M15_JOB_ORDERS_CONTROL",
+      "status": "PASS",
+      "detail": "HTTP 200, content matched=true"
+    },
+    {
+      "id": "M16_ACCOMPLISHMENT_AND_BILLING",
+      "status": "PASS",
+      "detail": "HTTP 200, content matched=true"
+    },
+    {
+      "id": "M17_PROCUREMENT_INVENTORY_DOCS_AND_OWNER_MRF_PRESERVATION",
+      "status": "PASS",
+      "detail": "hub=true, ownerMrf3=true, ownerMrf4=true, inventory=true, docs=true"
+    },
+    {
+      "id": "M17B_DIRECTOR_ZERO_RUNTIME_OR_5XX_ERRORS",
+      "status": "PASS",
+      "detail": "runtimeErrors=0, legacyHydrationWarnings=1, serverErrors=0"
+    },
+    {
+      "id": "M18A_FINANCE_OFFICER_SCOPED_ACCESS_AND_CROSS_PROJECT_DENIAL",
+      "status": "PASS",
+      "detail": "fin.a sees TRN-A reconciled+scenario; TRN-B blocked=true"
+    },
+    {
+      "id": "M18B_PM_STRICT_EXECUTIVE_CONFIDENTIALITY_AND_ZERO_PAYLOAD_LEAK",
+      "status": "PASS",
+      "detail": "pmRoleScoped=true, domLeaks=0, payloadLeaks=0, jsonPayloadsInspected=37"
+    },
+    {
+      "id": "M18C_ENGINEER_STRICT_CONFIDENTIALITY_ZERO_LEAK",
+      "status": "PASS",
+      "detail": "engDomLeaks=0, engPayloadLeaks=0"
+    }
+  ]
+}
