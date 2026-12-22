@@ -96,8 +96,11 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
         where: { projectId, approvalStatus: 'APPROVED' },
       }),
       prisma.expense.findMany({
-        where: { projectId, status: 'APPROVED' },
-        select: { id: true, netAmount: true, amount: true, category: true, description: true, receiptRef: true },
+        where: {
+          projectId,
+          OR: [{ status: 'APPROVED' }, { receiptRef: { startsWith: 'PC-' } }],
+        },
+        select: { id: true, netAmount: true, amount: true, category: true, description: true, receiptRef: true, status: true },
       }),
       prisma.pettyCashExpense
         .findMany({
@@ -108,10 +111,14 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       prisma.payroll
         .findMany({
           where: {
-            projectId,
-            OR: [
-              { paymentStatus: { in: ['APPROVED', 'PAID'] } },
-              { payrollPeriod: { status: { in: ['APPROVED', 'PAID', 'POSTED'] } } },
+            OR: [{ projectId }, { payrollPeriod: { projectId } }],
+            AND: [
+              {
+                OR: [
+                  { paymentStatus: { in: ['APPROVED', 'PAID'] } },
+                  { payrollPeriod: { status: { in: ['APPROVED', 'PAID', 'POSTED'] } } },
+                ],
+              },
             ],
           },
           select: { id: true, grossPay: true, netPay: true },

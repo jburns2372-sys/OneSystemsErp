@@ -28,7 +28,7 @@ export const MANDATORY_G10_CHECKS = [
   { id: 'CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30', gate: 'G10', severity: 'CRITICAL', desc: 'All applicable Q01-Q30 controlled failure detectors qualified PASS' },
   { id: 'INDEPENDENT_DELTA_SECURITY_AND_REGRESSIONS', gate: 'G10 / G11', severity: 'CRITICAL', desc: 'Independent delta security review PASS (0 CRITICAL/HIGH) and mandatory regression suites PASS' },
   { id: 'BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD', gate: 'G10 / G11', severity: 'CRITICAL', desc: 'All mandatory business scenarios populated (zero-record false-pass prevented) and Q31-Q45 qualified PASS' },
-  { id: 'MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Production (#14-#59) and Preview (#46-#59) migration plans verified against authoritative migration manifest (Q45)' },
+  { id: 'MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Production (#14-#61) and Preview (#46-#61) migration plans verified against authoritative 61-migration manifest (Q45)' },
   { id: 'FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Separated cost layers (Contract vs ADE vs Full-Cost Target vs Decomposed Physical MML vs Benchmark), VAT-consistent profitability, and Q46-Q55 qualified PASS' },
 ];
 

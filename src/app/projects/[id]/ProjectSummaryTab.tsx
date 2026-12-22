@@ -59,7 +59,12 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
       })
     ),
     safeQuery('Approved Expenses', [], () =>
-      prisma.expense.findMany({ where: { projectId, status: 'APPROVED' } })
+      prisma.expense.findMany({
+        where: {
+          projectId,
+          OR: [{ status: 'APPROVED' }, { receiptRef: { startsWith: 'PC-' } }],
+        },
+      })
     ),
     safeQuery('Subcontract Billings', [], () =>
       prisma.subcontractBilling.findMany({
@@ -72,10 +77,14 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
     safeQuery('Approved Payrolls', [], () =>
       prisma.payroll.findMany({
         where: {
-          projectId,
-          OR: [
-            { paymentStatus: { in: ['APPROVED', 'PAID'] } },
-            { payrollPeriod: { status: { in: ['APPROVED', 'PAID', 'POSTED'] } } },
+          OR: [{ projectId }, { payrollPeriod: { projectId } }],
+          AND: [
+            {
+              OR: [
+                { paymentStatus: { in: ['APPROVED', 'PAID'] } },
+                { payrollPeriod: { status: { in: ['APPROVED', 'PAID', 'POSTED'] } } },
+              ],
+            },
           ],
         },
       })

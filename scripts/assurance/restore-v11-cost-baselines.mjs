@@ -37,8 +37,11 @@ const REPO_ROOT = path.resolve(path.dirname(__filename), '..', '..');
 const PKG_PARENT = String.raw`C:\Users\user\Documents\JD SOFTWARE PROJECTS\OneSystemsERP-UBOQ-001\training-package-v1.1`;
 const PKG_ROOT = path.join(PKG_PARENT, 'OneSystemsERP_Dual_Project_Training_v1.1');
 const HOSTED_DPAPI_PATH = path.join(PKG_PARENT, '.training-v11-hosted-secrets.dpapi');
-const MIG59_NAME = '20261222100000_sec62_18_exec_target_budget_rls_project_director_finance';
-const MIG59_SQL_PATH = path.join(REPO_ROOT, 'prisma', 'migrations', MIG59_NAME, 'migration.sql');
+const MIGS_TO_APPLY = [
+  '20261222100000_sec62_18_exec_target_budget_rls_project_director_finance',
+  '20261222103000_sec62_18_exec_rls_neon_owner_compat',
+  '20261222110000_sec62_18_exec_rls_direct_proof_check_neon_compat',
+];
 
 const PROJECTS = [
   {
@@ -306,35 +309,39 @@ function resolveConnectionConfig(args) {
   throw new Error(`Unsupported --target "${target}". Use "local" or "hosted".`);
 }
 
-async function applyMigration59IfNeeded(client) {
-  const sqlRaw = fs.readFileSync(MIG59_SQL_PATH, 'utf8').replace(/\r\n/g, '\n');
-  const checksum = crypto.createHash('sha256').update(sqlRaw, 'utf8').digest('hex');
+async function applyPendingCostMigrations(client) {
+  const results = [];
+  for (const migName of MIGS_TO_APPLY) {
+    const sqlPath = path.join(REPO_ROOT, 'prisma', 'migrations', migName, 'migration.sql');
+    const sqlRaw = fs.readFileSync(sqlPath, 'utf8').replace(/\r\n/g, '\n');
+    const checksum = crypto.createHash('sha256').update(sqlRaw, 'utf8').digest('hex');
 
-  const existing = await client.query(
-    `SELECT id, migration_name, finished_at FROM public._prisma_migrations WHERE migration_name = $1`,
-    [MIG59_NAME]
-  );
-  if (existing.rows.length > 0 && existing.rows[0].finished_at) {
-    // Re-apply idempotently so function body is guaranteed current
-    await client.query(sqlRaw);
-    return { status: 'ALREADY_APPLIED_VERIFIED', migrationName: MIG59_NAME };
-  }
-
-  await client.query('BEGIN');
-  try {
-    await client.query(sqlRaw);
-    const migId = crypto.randomUUID();
-    await client.query(
-      `INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count)
-       VALUES ($1, $2, NOW(), $3, NULL, NULL, NOW(), 1)`,
-      [migId, checksum, MIG59_NAME]
+    const existing = await client.query(
+      `SELECT id, migration_name, finished_at FROM public._prisma_migrations WHERE migration_name = $1`,
+      [migName]
     );
-    await client.query('COMMIT');
-    return { status: 'APPLIED_MIGRATION_59', migrationName: MIG59_NAME, checksum };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
+    if (existing.rows.length > 0 && existing.rows[0].finished_at) {
+      results.push({ status: 'ALREADY_APPLIED_IMMUTABLE', migrationName: migName });
+      continue;
+    }
+
+    await client.query('BEGIN');
+    try {
+      await client.query(sqlRaw);
+      const migId = crypto.randomUUID();
+      await client.query(
+        `INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count)
+         VALUES ($1, $2, NOW(), $3, NULL, NULL, NOW(), 1)`,
+        [migId, checksum, migName]
+      );
+      await client.query('COMMIT');
+      results.push({ status: 'APPLIED', migrationName: migName, checksum });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    }
   }
+  return results;
 }
 
 async function restoreProjectCostBaselines(client, projCfg) {
@@ -726,13 +733,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     await client.connect();
     try {
       const before = await queryVerificationSummary(client);
-      const mig59 = await applyMigration59IfNeeded(client);
+      const migrationsApplied = await applyPendingCostMigrations(client);
       const runStats = [];
       for (const projCfg of PROJECTS) {
         runStats.push(await restoreProjectCostBaselines(client, projCfg));
       }
       const after = await queryVerificationSummary(client);
-      console.log(JSON.stringify({ target: conn.label, mig59, runStats, before, after }, null, 2));
+      console.log(JSON.stringify({ target: conn.label, migrationsApplied, runStats, before, after }, null, 2));
     } finally {
       await client.end();
     }
