@@ -639,31 +639,33 @@ async function main() {
         const poItem = await withNeonReadOnly(neonProjId, qaBranchId, async (c) =>
           (await c.query(`SELECT id, "consolidatedBoqItemId", "canonicalResourceId", "resourceUnit" FROM public."PurchaseOrderItem" WHERE "poId" = $1 LIMIT 1`, [out.poId])).rows[0]
         );
-        const dr1 = await beApi(site, project.id, 'POST', '/api/deliveries', {
+        const minimalPdfB64 = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'utf8').toString('base64');
+        const dr1 = await beApi(site, project.id, 'POST', '/api/delivery/encode', {
           poId: out.poId,
           receiptNumber: `DR-S62184-1-${fix.runId}`,
-          deliveryDate: '2026-12-22',
-          remarks: 'Partial 180 pc delivery',
-          items: [{ poItemId: poItem.id, consolidatedBoqItemId: poItem.consolidatedBoqItemId, canonicalResourceId: poItem.canonicalResourceId, resourceUnit: poItem.resourceUnit, quantityDelivered: 180, quantityAccepted: 180, quantityRejected: 0 }],
+          fileBase64: minimalPdfB64,
+          mimeType: 'application/pdf',
+          fileName: `DR-S62184-1-${fix.runId}.pdf`,
+          items: [{ poItemId: poItem.id, consolidatedBoqItemId: poItem.consolidatedBoqItemId, canonicalResourceId: poItem.canonicalResourceId, resourceUnit: poItem.resourceUnit, drQuantity: 180, quantity: 180, remarks: 'Partial 180 pc delivery' }],
         });
-        const dr1Id = dr1.data?.delivery?.id || dr1.data?.id || '';
-        const dr1App = dr1Id ? await beApi(director, project.id, 'POST', `/api/deliveries/${dr1Id}/approve`) : { ok: false, status: 0 };
+        const dr1Id = dr1.data?.deliveryId || dr1.data?.delivery?.id || dr1.data?.id || '';
+        const dr1App = dr1Id ? await beApi(director, project.id, 'POST', `/api/delivery/${dr1Id}/approve`) : { ok: false, status: dr1.status };
 
-        const dr2 = await beApi(site, project.id, 'POST', '/api/deliveries', {
+        const dr2 = await beApi(site, project.id, 'POST', '/api/delivery/encode', {
           poId: out.poId,
           receiptNumber: `DR-S62184-2-${fix.runId}`,
-          deliveryDate: '2026-12-22',
-          remarks: 'Final 120 pc delivery',
-          items: [{ poItemId: poItem.id, consolidatedBoqItemId: poItem.consolidatedBoqItemId, canonicalResourceId: poItem.canonicalResourceId, resourceUnit: poItem.resourceUnit, quantityDelivered: 120, quantityAccepted: 120, quantityRejected: 0 }],
+          noFileReason: 'Final 120 pc delivery',
+          items: [{ poItemId: poItem.id, consolidatedBoqItemId: poItem.consolidatedBoqItemId, canonicalResourceId: poItem.canonicalResourceId, resourceUnit: poItem.resourceUnit, drQuantity: 120, quantity: 120, remarks: 'Final 120 pc delivery' }],
         });
-        const dr2Id = dr2.data?.delivery?.id || dr2.data?.id || '';
-        const dr2App = dr2Id ? await beApi(director, project.id, 'POST', `/api/deliveries/${dr2Id}/approve`) : { ok: false, status: 0 };
+        const dr2Id = dr2.data?.deliveryId || dr2.data?.delivery?.id || dr2.data?.id || '';
+        const dr2App = dr2Id ? await beApi(director, project.id, 'POST', `/api/delivery/${dr2Id}/approve`) : { ok: false, status: dr2.status };
 
-        const apCount = await withNeonReadOnly(neonProjId, qaBranchId, async (c) =>
-          Number((await c.query(`SELECT count(*) AS c FROM public."AccountsPayable" WHERE "poId" = $1`, [out.poId])).rows[0].c)
+        const apRows = await withNeonReadOnly(neonProjId, qaBranchId, async (c) =>
+          (await c.query(`SELECT id, amount::float8 AS amount, status FROM public."AccountsPayable" WHERE "poId" = $1`, [out.poId])).rows
         );
-        const invQty = await withNeonReadOnly(neonProjId, qaBranchId, async (c) =>
-          Number((await c.query(`SELECT COALESCE(SUM("currentStock"),0)::float8 AS s FROM public."InventoryItem" WHERE "projectId" = $1`, [project.id])).rows[0].s)
+        const apSum = apRows.reduce((s, r) => s + Number(r.amount || 0), 0);
+        const stockRow = await withNeonReadOnly(neonProjId, qaBranchId, async (c) =>
+          (await c.query(`SELECT "deliveredReceivedQty"::float8 AS delivered, "availablePhysicalStockQty"::float8 AS stock, "openCommittedPoQty"::float8 AS open_po FROM public."UboqCanonicalResourceAccount" WHERE id = $1`, [poItem.canonicalResourceId])).rows[0]
         );
 
         // Finance Officer views Supplier Payables in browser UI
@@ -673,12 +675,18 @@ async function main() {
           await finCtx.context.addCookies([{ name: 'activeProjectId', value: project.id, url: baseUrl }]);
           await finCtx.page.goto(`${baseUrl}/supplier-payables`, { waitUntil: 'load', timeout: 60000 });
           const finTxt = norm(await finCtx.page.textContent('body'));
-          finSeesAp = finTxt.includes(out.poNumber) || finTxt.includes('UNPAID') || apCount >= 2;
+          finSeesAp = finTxt.includes(out.poNumber) || finTxt.includes('UNPAID') || apRows.length >= 2;
         } finally {
           await finCtx.context.close();
         }
 
-        logP('P16', label, 'Warehouse sees approved PO in /deliveries/new -> Partial & Final Delivery -> Stock & Finance AP reconciled', seesPo && dr1App.ok && dr2App.ok && apCount >= 2 && invQty >= 300 && finSeesAp, `warehouseSeesPo=${seesPo} dr1=${dr1App.status} dr2=${dr2App.status} apRows=${apCount} invQty=${invQty} finSeesAp=${finSeesAp}`);
+        logP(
+          'P16',
+          label,
+          'Warehouse sees approved PO in /deliveries/new -> Partial & Final Delivery -> Stock & Finance AP reconciled',
+          seesPo && dr1App.ok && dr2App.ok && apRows.length >= 2 && Math.abs(apSum - 6600) < 0.01 && stockRow?.delivered >= 300 && stockRow?.stock >= 300 && finSeesAp,
+          `warehouseSeesPo=${seesPo} dr1=${dr1App.status} dr2=${dr2App.status} apRows=${apRows.length}(PHP ${apSum}) delivered=${stockRow?.delivered} stock=${stockRow?.stock} openPo=${stockRow?.open_po} finSeesAp=${finSeesAp}`
+        );
       } finally {
         await siteCtx.context.close();
       }
@@ -756,6 +764,19 @@ async function main() {
         await engSodCtx.page.waitForTimeout(2000);
       } finally {
         await engSodCtx.context.close();
+      }
+
+      const pmSodMrCtx = await loginHostedActor(browser, { baseUrl, feBypass, email: pm.email, password: qaPass });
+      try {
+        await pmSodMrCtx.context.addCookies([{ name: 'activeProjectId', value: projA.id, url: baseUrl }]);
+        await pmSodMrCtx.page.goto(`${baseUrl}/material-requests/${sodMrId}`, { waitUntil: 'load', timeout: 60000 });
+        const checkBtn = pmSodMrCtx.page.locator('button:has-text("Check & Endorse"), button:has-text("Mark as Checked"), button:has-text("Check MRF")').first();
+        if ((await checkBtn.count()) > 0) {
+          await checkBtn.click();
+          await pmSodMrCtx.page.waitForTimeout(2500);
+        }
+      } finally {
+        await pmSodMrCtx.context.close();
       }
 
       const dirSodMrCtx = await loginHostedActor(browser, { baseUrl, feBypass, email: director.email, password: qaPass });

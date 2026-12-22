@@ -583,8 +583,8 @@ export async function provisionIsolatedQaFixtures(qaEnv, secrets) {
         );
         await c.query(
           `INSERT INTO public."ConsolidatedBOQItem" (id, "itemCode", category, description, unit, quantity, "unitCost", "totalCost", "projectId", "isUboqResourceGoverned", "createdAt", "updatedAt")
-           VALUES ($1, $2, 'CIVIL', $3, 'lot', 1, $4, $4, $5, true, now(), now())`,
-          [cbiId, `${tag}-GRP-01`, `${tag} Primary Civil Scope`, amt, pid]
+           VALUES ($1, $2, 'CIVIL', $3, $6, $7, $8, $4, $5, true, now(), now())`,
+          [cbiId, `${tag}-GRP-01`, `${tag} Primary Civil Scope`, amt, pid, tag === 'B' ? 'lm' : 'm2', qty, Number((amt / qty).toFixed(2))]
         );
         await c.query(
           `INSERT INTO public."UboqCanonicalResourceAccount" (

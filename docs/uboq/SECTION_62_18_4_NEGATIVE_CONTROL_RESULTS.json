@@ -1,0 +1,108 @@
+{
+  "directive": "ONESYSTEMSERP — SECTION 62.18.4 V2.0",
+  "completedAtManila": "2026-12-22T21:28:48+08:00",
+  "summary": {
+    "total": 16,
+    "passed": 16,
+    "failed": 0,
+    "allPass": true
+  },
+  "controls": [
+    {
+      "id": "NEG-13",
+      "title": "MRF rapid double-click produces exactly 1 MRF and 1 reservation",
+      "status": "PASS",
+      "detail": "createdDelta=1 mr=DRAFT-1797945685791-318"
+    },
+    {
+      "id": "NEG-11a",
+      "title": "Premature endorse before quotations/AI comparison blocked",
+      "status": "PASS",
+      "detail": "HTTP=400 {\"success\":false,\"error\":\"No recommended supplier to endorse. Run AI Comparison first.\"}"
+    },
+    {
+      "id": "NEG-01",
+      "title": "Purchasing Officer self-endorse blocked HTTP 403",
+      "status": "PASS",
+      "detail": "HTTP=403 {\"success\":false,\"error\":\"Unauthorized Action: You do not have permission to Review in the PROCUREMENT module.\"}"
+    },
+    {
+      "id": "NEG-02",
+      "title": "Purchasing Officer self-approve blocked HTTP 403",
+      "status": "PASS",
+      "detail": "HTTP=403 {\"success\":false,\"error\":\"Unauthorized Action: You do not have permission to Approve in the PROCUREMENT module.\"}"
+    },
+    {
+      "id": "NEG-11b",
+      "title": "Premature Director approval on DRAFT before endorsement blocked HTTP 409",
+      "status": "PASS",
+      "detail": "HTTP=409 {\"success\":false,\"error\":\"Canvass must be ENDORSED with a current comparison before approval. Refresh the form.\"}"
+    },
+    {
+      "id": "NEG-09",
+      "title": "Cross-project Purchasing Officer blocked from editing Project A quotation",
+      "status": "PASS",
+      "detail": "HTTP=403"
+    },
+    {
+      "id": "NEG-03",
+      "title": "Project Manager blocked from running AI Comparison HTTP 403",
+      "status": "PASS",
+      "detail": "HTTP=403 uiBtn=false"
+    },
+    {
+      "id": "NEG-04",
+      "title": "Project Manager blocked from editing draft quotation HTTP 403",
+      "status": "PASS",
+      "detail": "HTTP=403 encodeBtn=false editBtn=false"
+    },
+    {
+      "id": "NEG-05",
+      "title": "Project Manager blocked from approving own endorsement HTTP 403",
+      "status": "PASS",
+      "detail": "HTTP=403"
+    },
+    {
+      "id": "NEG-11c",
+      "title": "Recalculation and quotation edit blocked after endorsement HTTP 409",
+      "status": "PASS",
+      "detail": "aiPostEndorse=409 editPostEndorse=409"
+    },
+    {
+      "id": "NEG-12",
+      "title": "Duplicate PO generation on same canvass blocked HTTP 409",
+      "status": "PASS",
+      "detail": "HTTP=409 poCount=1"
+    },
+    {
+      "id": "NEG-07",
+      "title": "Purchasing Officer self-approval of own PO blocked HTTP 403",
+      "status": "PASS",
+      "detail": "HTTP=403"
+    },
+    {
+      "id": "NEG-06",
+      "title": "Director who endorsed canvass is blocked from approving own endorsement (persisted actor SoD HTTP 403)",
+      "status": "PASS",
+      "detail": "ai=200 dirEndorse=200 dirSelfApprove=403 body={\"success\":false,\"error\":\"UBOQ_SOD_VIOLATION: Segregation of Duties — you cannot approve a canvass that you prepared, re"
+    },
+    {
+      "id": "NEG-08",
+      "title": "Guest User blocked from AI comparison, canvass actions, Executive Home, Suppliers, New PO & SOC",
+      "status": "PASS",
+      "detail": "ai=403 end=403 app=403 genPo=403 execBlk=true supBlk=true newPoBlk=true socBlk=true"
+    },
+    {
+      "id": "NEG-10",
+      "title": "Inactive user blocked from backend mutations",
+      "status": "PASS",
+      "detail": "user=inactive@training.onesystemserp.local status=INACTIVE HTTP=401"
+    },
+    {
+      "id": "NEG-14",
+      "title": "Project Engineer sees no Start Canvass, no + Add Supplier, and blocked on /purchase-orders/new",
+      "status": "PASS",
+      "detail": "noAddSup=true newPoBlocked=true startCanvCount=0"
+    }
+  ]
+}

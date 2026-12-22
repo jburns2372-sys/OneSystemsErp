@@ -1,0 +1,419 @@
+{
+  "directive": "ONESYSTEMSERP — SECTION 62.18.4 V2.0",
+  "milestone": "PURCHASING_AI_TABULATION_READY",
+  "startedAtManila": "2026-12-22T21:20:23+08:00",
+  "completedAtManila": "2026-12-22T21:28:48+08:00",
+  "executionClassification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+  "environment": {
+    "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+    "qaBackendDeployUrl": "https://one-systems-erp-backend-preview-pije609d5.vercel.app",
+    "qaNeonProjectId": "bitter-wave-87411914",
+    "qaNeonBranchId": "br-gentle-butterfly-bmsl8yp4",
+    "qaFrontendDeploymentId": null,
+    "qaBackendDeploymentId": null,
+    "gitSha": "b6520bdaab64722825962137fb53dd73f28ddcb2"
+  },
+  "roleTemplateAudit": {
+    "checkedAt": "2026-12-22T13:20:37.880Z",
+    "baselinePass": true,
+    "baselineCount": 9,
+    "baselinePassed": 9,
+    "baselineResults": [
+      {
+        "roleCode": "PURCHASING_OFFICER",
+        "moduleName": "PROCUREMENT",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "Section 62.18.4 verified baseline: Purchasing prepares canvass, encodes quotations, runs AI tabulation & proposes supplier; cannot endorse or approve."
+      },
+      {
+        "roleCode": "PURCHASING_OFFICER",
+        "moduleName": "PURCHASE_ORDER",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "Purchasing generates and submits PO drafts from approved canvasses; cannot approve POs."
+      },
+      {
+        "roleCode": "PROJECT_MANAGER",
+        "moduleName": "PROCUREMENT",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "Section 62.18.4 verified baseline: Project Manager independently reviews and endorses canvass recommendations; cannot encode quotations, run AI tabulation, or approve."
+      },
+      {
+        "roleCode": "PROJECT_DIRECTOR",
+        "moduleName": "PROCUREMENT",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "Project Director independently approves endorsed canvasses (subject to persisted actor SoD)."
+      },
+      {
+        "roleCode": "PROJECT_DIRECTOR",
+        "moduleName": "PURCHASE_ORDER",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "Project Director independently approves submitted Purchase Orders (subject to persisted actor SoD)."
+      },
+      {
+        "roleCode": "PROJECT_ENGINEER",
+        "moduleName": "MATERIAL_REQUEST",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "OBS-PERM-03 approved baseline: Engineer creates & submits MRFs; cannot self-approve."
+      },
+      {
+        "roleCode": "FINANCE_OFFICER",
+        "moduleName": "PAYMENT_ISSUANCE",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "OBS-PERM-01 approved baseline: Finance Officer prepares & submits payment requests only; independent Director approves & releases."
+      },
+      {
+        "roleCode": "WAREHOUSEMAN",
+        "moduleName": "DELIVERY_RECEIVING",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "Warehouseman records incoming deliveries; independent approver confirms receipt & AP posting."
+      },
+      {
+        "roleCode": "GUEST_USER",
+        "moduleName": "PAYMENT_ISSUANCE",
+        "status": "PASS",
+        "mismatches": [],
+        "rationale": "OBS-PERM-04 / Section 19: Guest has zero access to payment issuance or confidential finance."
+      }
+    ],
+    "policyWatchlist": [
+      {
+        "id": "POL-01",
+        "roleCode": "FINANCE_OFFICER",
+        "moduleName": "PURCHASE_ORDER",
+        "flag": "canApprove",
+        "note": "Finance Officer currently holds PURCHASE_ORDER canCreate/canApprove/canReleasePayment in DB; recommend restricting to canView only pending Owner approval.",
+        "currentlyGranted": true
+      },
+      {
+        "id": "POL-02",
+        "roleCode": "FINANCE_OFFICER",
+        "moduleName": "FINANCE",
+        "flag": "canReleasePayment",
+        "note": "Finance Officer retains legacy FINANCE.canReleasePayment/canApprove flags (superseded on payments by PAYMENT_ISSUANCE OBS-PERM-01); recommend Owner confirmation to tighten.",
+        "currentlyGranted": true
+      },
+      {
+        "id": "POL-03",
+        "roleCode": "PROJECT_ENGINEER",
+        "moduleName": "ACCOMPLISHMENTS",
+        "flag": "canApprove",
+        "note": "Project Engineer currently holds canApprove on ACCOMPLISHMENTS, VARIATION_ORDERS, SUBCONTRACTING, MATERIAL_ISSUANCE, PROJECT_MANAGEMENT; recommend restricting approval to PM/Director pending Owner approval.",
+        "currentlyGranted": true
+      },
+      {
+        "id": "POL-04",
+        "roleCode": "PAYROLL_OFFICER",
+        "moduleName": "PAYROLL",
+        "flag": "canApprove",
+        "note": "Payroll Officer holds PAYROLL.canApprove (no canReleasePayment); recommend independent Finance/Director approval policy confirmation.",
+        "currentlyGranted": true
+      },
+      {
+        "id": "POL-05",
+        "roleCode": "EQUIPMENT_MANAGER",
+        "moduleName": "EQUIPMENT",
+        "flag": "canApprove",
+        "note": "Equipment Manager holds EQUIPMENT.canApprove; recommend independent PM/Director approval policy confirmation.",
+        "currentlyGranted": true
+      },
+      {
+        "id": "POL-06",
+        "roleCode": "PURCHASING_OFFICER",
+        "moduleName": "DELIVERY_RECEIVING",
+        "flag": "canCreate",
+        "note": "Purchasing Officer holds DELIVERY_RECEIVING.canCreate (SoD overlap with Warehouseman); recommend restricting Purchasing to canView on deliveries pending Owner confirmation.",
+        "currentlyGranted": true
+      },
+      {
+        "id": "POL-07",
+        "roleCode": "GUEST USER",
+        "moduleName": "FINANCE",
+        "flag": "canView",
+        "note": "Legacy space-separated role alias \"GUEST USER\" has canView=true on FINANCE/PAYROLL/WORKER_DATABASE; recommend deactivating/aligning legacy alias once confirmed unused in Production.",
+        "currentlyGranted": true
+      }
+    ]
+  },
+  "summary": {
+    "totalSteps": 25,
+    "passedSteps": 25,
+    "failedSteps": 0,
+    "allPass": true
+  },
+  "steps": [
+    {
+      "stepId": "P01",
+      "project": "QA-E2E-A",
+      "title": "Engineer creates MRF via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "mr=DRAFT-1797945685791-318 delta=1 5xx=0",
+      "evidence": {
+        "mrfId": "cmxyqftwq0001mf02i9y1iyqz",
+        "mrfNumber": "DRAFT-1797945685791-318"
+      }
+    },
+    {
+      "stepId": "P02",
+      "project": "QA-E2E-A",
+      "title": "Engineer submits MRF and cannot self-approve",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=SUBMITTED engSeesApprove=false",
+      "evidence": {}
+    },
+    {
+      "stepId": "P03",
+      "project": "QA-E2E-A",
+      "title": "Independent MRF approval via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=APPROVED approverId=qa_dir_RYQET83",
+      "evidence": {}
+    },
+    {
+      "stepId": "P04",
+      "project": "QA-E2E-A",
+      "title": "Purchasing creates 1 canvass form via UI (duplicate returns same form)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "canvass=CANV-2026-0001-329D38 status=DRAFT dupSame=true",
+      "evidence": {
+        "canvassId": "cmxyqgslj0001q802es0z8279",
+        "canvassNumber": "CANV-2026-0001-329D38"
+      }
+    },
+    {
+      "stepId": "P05",
+      "project": "QA-E2E-A",
+      "title": "Purchasing encodes 3 complete supplier quotations with delivery & payment terms via UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "quotes=3 termsComplete=true",
+      "evidence": {
+        "quoteCount": 3
+      }
+    },
+    {
+      "stepId": "P06-P07",
+      "project": "QA-E2E-A",
+      "title": "Real UI AI Comparison saves ranked scores, winner & audit actor in DRAFT (no self-endorse/approve buttons)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200 status=DRAFT recSup=qa_sup1_RYQET83 auditActor=qa_pura_RYQET83 purEndorseBtn=false purApproveBtn=false",
+      "evidence": {
+        "disclosureOk": true,
+        "ranks": [
+          {
+            "s": "qa_sup1_RYQET83",
+            "rank": 1,
+            "rec": true
+          },
+          {
+            "s": "qa_sup2_RYQET83",
+            "rank": 2,
+            "rec": false
+          },
+          {
+            "s": "qa_sup3_RYQET83",
+            "rank": 3,
+            "rec": false
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "P08",
+      "project": "QA-E2E-A",
+      "title": "Editing draft quotation invalidates stale AI comparison; re-run succeeds via UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "invalidated=true rerunHttp=200 recSup=qa_sup1_RYQET83",
+      "evidence": {}
+    },
+    {
+      "stepId": "P10",
+      "project": "QA-E2E-A",
+      "title": "Independent PM reviews read-only and endorses canvass via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=ENDORSED endorser=qa_pm_RYQET83 pmRunAiBtn=false pmApproveBtn=false",
+      "evidence": {}
+    },
+    {
+      "stepId": "P11",
+      "project": "QA-E2E-A",
+      "title": "Independent Project Director approves endorsed canvass via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=APPROVED approver=qa_dir_RYQET83",
+      "evidence": {}
+    },
+    {
+      "stepId": "P12-P13",
+      "project": "QA-E2E-A",
+      "title": "Purchasing generates 1 PO from approved canvass via UI (duplicate retry blocked)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "po=PO-2026-0001-41D38A total=6600 dupHttp=409 count=1",
+      "evidence": {
+        "poId": "cmxyqils5000vq802oqfzas58",
+        "poNumber": "PO-2026-0001-41D38A"
+      }
+    },
+    {
+      "stepId": "P14",
+      "project": "QA-E2E-A",
+      "title": "Purchasing submits PO for approval via hosted UI (cannot see Approve PO)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=FOR_REVIEW purSeesApprove=false",
+      "evidence": {}
+    },
+    {
+      "stepId": "P15",
+      "project": "QA-E2E-A",
+      "title": "Independent Project Director approves PO via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=APPROVED approver=qa_dir_RYQET83",
+      "evidence": {}
+    },
+    {
+      "stepId": "P16",
+      "project": "QA-E2E-A",
+      "title": "Warehouse sees approved PO in /deliveries/new -> Partial & Final Delivery -> Stock & Finance AP reconciled",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "warehouseSeesPo=true dr1=200 dr2=200 apRows=2(PHP 6600) delivered=300 stock=300 openPo=0 finSeesAp=true",
+      "evidence": {}
+    },
+    {
+      "stepId": "P01",
+      "project": "QA-E2E-B",
+      "title": "Engineer creates MRF via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "mr=DRAFT-1797945879870-997 delta=1 5xx=0",
+      "evidence": {
+        "mrfId": "cmxyqjznq0001mu02lnzsuaqp",
+        "mrfNumber": "DRAFT-1797945879870-997"
+      }
+    },
+    {
+      "stepId": "P02",
+      "project": "QA-E2E-B",
+      "title": "Engineer submits MRF and cannot self-approve",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=SUBMITTED engSeesApprove=false",
+      "evidence": {}
+    },
+    {
+      "stepId": "P03",
+      "project": "QA-E2E-B",
+      "title": "Independent MRF approval via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=APPROVED approverId=qa_dir_RYQET83",
+      "evidence": {}
+    },
+    {
+      "stepId": "P04",
+      "project": "QA-E2E-B",
+      "title": "Purchasing creates 1 canvass form via UI (duplicate returns same form)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "canvass=CANV-2026-0001-566BA7 status=DRAFT dupSame=true",
+      "evidence": {
+        "canvassId": "cmxyqkux30021q802s4lv07qt",
+        "canvassNumber": "CANV-2026-0001-566BA7"
+      }
+    },
+    {
+      "stepId": "P05",
+      "project": "QA-E2E-B",
+      "title": "Purchasing encodes 3 complete supplier quotations with delivery & payment terms via UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "quotes=3 termsComplete=true",
+      "evidence": {
+        "quoteCount": 3
+      }
+    },
+    {
+      "stepId": "P09",
+      "project": "QA-E2E-B",
+      "title": "Tied top AI score selects NO winning supplier and remains DRAFT",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200 recSup=null summaryHasTie=true",
+      "evidence": {}
+    },
+    {
+      "stepId": "P06-P07",
+      "project": "QA-E2E-B",
+      "title": "Tie resolved via UI edit -> real UI AI Tabulation proposes clear winner in DRAFT",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200 recSup=qa_sup1_RYQET83 status=DRAFT",
+      "evidence": {}
+    },
+    {
+      "stepId": "P10",
+      "project": "QA-E2E-B",
+      "title": "PM Return-for-Revision -> Purchasing re-run -> PM Independent Endorse via UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "returnCleared=true finalStatus=ENDORSED",
+      "evidence": {}
+    },
+    {
+      "stepId": "P11",
+      "project": "QA-E2E-B",
+      "title": "Independent Project Director approves endorsed canvass via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=APPROVED approver=qa_dir_RYQET83",
+      "evidence": {}
+    },
+    {
+      "stepId": "P12-P13",
+      "project": "QA-E2E-B",
+      "title": "Purchasing generates 1 PO from approved canvass via UI (duplicate retry blocked)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "po=PO-2026-0001-FC8886 total=1100 dupHttp=409 count=1",
+      "evidence": {
+        "poId": "cmxyqmac3002xq802dmsii4p4",
+        "poNumber": "PO-2026-0001-FC8886"
+      }
+    },
+    {
+      "stepId": "P14",
+      "project": "QA-E2E-B",
+      "title": "Purchasing submits PO for approval via hosted UI (cannot see Approve PO)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=FOR_REVIEW purSeesApprove=false",
+      "evidence": {}
+    },
+    {
+      "stepId": "P15",
+      "project": "QA-E2E-B",
+      "title": "Independent Project Director approves PO via hosted browser UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=APPROVED approver=qa_dir_RYQET83",
+      "evidence": {}
+    }
+  ]
+}

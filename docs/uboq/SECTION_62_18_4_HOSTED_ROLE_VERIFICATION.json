@@ -1,0 +1,82 @@
+{
+  "directive": "ONESYSTEMSERP — SECTION 62.18.4 V2.0",
+  "completedAtManila": "2026-12-22T21:28:48+08:00",
+  "summary": {
+    "total": 10,
+    "passed": 10,
+    "failed": 0,
+    "allPass": true
+  },
+  "checks": [
+    {
+      "role": "GUEST_USER",
+      "email": "qa.guest.a.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Read-only confidentiality boundary verified in hosted UI & API",
+      "status": "PASS",
+      "detail": "5xx=0"
+    },
+    {
+      "role": "PROJECT_ENGINEER",
+      "email": "qa.eng.a.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "MRF creation + read-only procurement UI parity",
+      "status": "PASS",
+      "detail": "5xx=0"
+    },
+    {
+      "role": "PURCHASING_OFFICER",
+      "email": "qa.pur.a.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Purchasing Officer Canvassing & PO workspace",
+      "status": "PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/procurement/canvassing 5xx=0"
+    },
+    {
+      "role": "PROJECT_MANAGER",
+      "email": "qa.pm.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Project Manager Canvassing & MRF review workspace",
+      "status": "PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/procurement/canvassing 5xx=0"
+    },
+    {
+      "role": "PROJECT_DIRECTOR",
+      "email": "qa.director.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Project Director Executive & Approval workspace",
+      "status": "PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/executive/home 5xx=0"
+    },
+    {
+      "role": "WAREHOUSEMAN",
+      "email": "qa.wh.a.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Warehouseman Inventory & Delivery workspace",
+      "status": "PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/inventory 5xx=0"
+    },
+    {
+      "role": "FINANCE_OFFICER",
+      "email": "qa.fin.a.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Finance Officer Finance & AP workspace",
+      "status": "PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/finance 5xx=0"
+    },
+    {
+      "role": "PAYROLL_OFFICER",
+      "email": "qa.pay.a.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Payroll Officer Payroll workspace",
+      "status": "PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/payroll 5xx=0"
+    },
+    {
+      "role": "EQUIPMENT_MANAGER",
+      "email": "qa.eqp.a.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Equipment Manager Equipment workspace",
+      "status": "PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/equipment/dashboard 5xx=0"
+    },
+    {
+      "role": "SUPER_ADMIN",
+      "email": "qa.admin.ryqet83@qa-e2e.onesystemserp.local",
+      "title": "Super Admin SOC & Admin workspace",
+      "status": "PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/admin/security 5xx=0"
+    }
+  ]
+}
