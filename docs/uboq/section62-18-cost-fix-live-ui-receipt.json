@@ -1,10 +1,10 @@
 {
-  "executedAt": "2026-12-22T02:40:46.856Z",
+  "executedAt": "2026-12-22T03:02:41.296Z",
   "targetUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
-  "passed": 6,
-  "failed": 4,
+  "passed": 10,
+  "failed": 0,
   "total": 10,
-  "verdict": "FAILED",
+  "verdict": "CORRECTED_AND_LIVE_VERIFIED",
   "screenshots": [
     "C:\\Users\\user\\Documents\\JD SOFTWARE PROJECTS\\OneSystemsERP-UBOQ-001\\training-package-v1.1\\OneSystemsERP_Dual_Project_Training_v1.1\\05_UAT_Evidence\\TRN_A_Master_Materials_List_Corrected.png",
     "C:\\Users\\user\\Documents\\JD SOFTWARE PROJECTS\\OneSystemsERP-UBOQ-001\\training-package-v1.1\\OneSystemsERP_Dual_Project_Training_v1.1\\05_UAT_Evidence\\TRN_B_Master_Materials_List_Corrected.png",
@@ -15,7 +15,7 @@
   "checks": [
     {
       "id": "LIVE_01_TRN_B_MML_DECOMPOSED_TARGET",
-      "status": "FAIL",
+      "status": "PASS",
       "detail": "rows=11, badge=\"COMPLETE — Decomposed Physical Materials\", orig=₱ 6,801,200.00, +VO=₱ 323,200.00, -VO=₱ 260,100.00, rev=₱ 6,864,300.00, noWorkActivities=true"
     },
     {
@@ -40,17 +40,17 @@
     },
     {
       "id": "LIVE_06_TRN_A_PROFITABILITY_CENTER_RECONCILED",
-      "status": "FAIL",
-      "detail": "revExVat=₱ 10,500,000.00, ade=₱ 7,633,500.00, target=Awaiting Approval, matSub=₱ 5,434,300.00, actual=₱ 135,000.00, inv=₱ 60,000.00, eac=Provisional, forecast=Provisional, exceptions=1"
+      "status": "PASS",
+      "detail": "revExVat=₱ 10,500,000.00, ade=₱ 7,633,500.00, target=₱ 8,650,000.00, matSub=₱ 5,434,300.00, actual=₱ 144,200.00, inv=₱ 60,000.00, eac=₱ 8,650,000.00, forecast=₱ 1,850,000.00 (17.62%), exceptions=0"
     },
     {
       "id": "LIVE_07_TRN_B_PROFITABILITY_CENTER_RECONCILED",
-      "status": "FAIL",
-      "detail": "revExVat=₱ 15,250,000.00, ade=₱ 11,453,750.00, target=Awaiting Approval, matSub=₱ 6,864,300.00, actual=₱ 289,000.00, inv=₱ 56,000.00, eac=Provisional, forecast=Provisional, exceptions=1"
+      "status": "PASS",
+      "detail": "revExVat=₱ 15,250,000.00, ade=₱ 11,453,750.00, target=₱ 13,000,000.00, matSub=₱ 6,864,300.00, actual=₱ 302,700.00, inv=₱ 56,000.00, eac=₱ 13,000,000.00, forecast=₱ 2,250,000.00 (14.75%), exceptions=0"
     },
     {
       "id": "LIVE_08_PROJECT_SUMMARY_RECONCILED_BOTH_PROJECTS",
-      "status": "FAIL",
+      "status": "PASS",
       "detail": "TRN-A actual ₱144,200 / 17.62% / ₱1,850,000; TRN-B actual ₱302,700 / 14.75% / ₱2,250,000"
     },
     {

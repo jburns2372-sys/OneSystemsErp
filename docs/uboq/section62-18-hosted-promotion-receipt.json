@@ -1,8 +1,8 @@
 {
-  "executedAt": "2026-12-22T02:37:44.060Z",
-  "directive": "Section 62.18 V1.2 Supplemental — Financial Integrity Correction Live Training Promotion",
+  "executedAt": "2026-12-22T02:59:47.642Z",
+  "directive": "Section 62.18 V1.2 — Controlled Automatic Live Training Preview Promotion",
   "branch": "training-v11",
-  "commitSha": "5b130c4457d7dbd579e5e7ed559f120b7facf236",
+  "commitSha": "23cff33b0a8ca23a34ac141017ba4f9c4748be54",
   "neonProjectId": "bitter-wave-87411914",
   "neonEndpointId": "ep-aged-flower-bmjb61en",
   "vaultNamespace": "training-v11-hosted",
@@ -10,16 +10,18 @@
   "authSecretPreserved": true,
   "ownerWalkthroughProtected": true,
   "backend": {
-    "id": "dpl_HvEiBFkaJutGzKQHkwHWj5ZwHJyE",
+    "id": "dpl_DjAi1UAeZvZmw2W4Bdxo1ZE8T59B",
     "state": "READY",
-    "url": "https://one-systems-erp-backend-preview-evvsaqaj1.vercel.app",
-    "sha": "5b130c4457d7dbd579e5e7ed559f120b7facf236"
+    "url": "https://one-systems-erp-backend-preview-l8o90e5xc.vercel.app",
+    "branchAlias": "https://one-systems-erp-backend-prev-git-6a21b6-jburns2372-sys-projects.vercel.app",
+    "sha": "23cff33b0a8ca23a34ac141017ba4f9c4748be54"
   },
   "frontend": {
-    "id": "dpl_78gNdwA22e5n6JwGBEXzBvHMYnd1",
+    "id": "dpl_8Vpcx6aDG5wCrrR24Ksy1wnTT6gK",
     "state": "READY",
-    "url": "https://one-systems-3ume9hywr-jburns2372-sys-projects.vercel.app",
-    "sha": "5b130c4457d7dbd579e5e7ed559f120b7facf236"
+    "url": "https://one-systems-leznpgdx2-jburns2372-sys-projects.vercel.app",
+    "branchAlias": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+    "sha": "23cff33b0a8ca23a34ac141017ba4f9c4748be54"
   },
   "stableTrainingUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
   "healthChecks": {
