@@ -1,0 +1,660 @@
+{
+  "directive": "ONESYSTEMSERP — SECTION 62.18.7 V1.0 (A01–A80)",
+  "startedAtManila": "2026-12-23T03:43:07+08:00",
+  "completedAtManila": "2026-12-23T03:46:27+08:00",
+  "environmentClassification": "HOSTED_ISOLATED_QA_PREVIEW",
+  "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+  "qaBackendUrl": "https://one-systems-erp-backend-preview-j08301g7r.vercel.app",
+  "qaNeonBranchId": "br-summer-lake-bm68qgjn",
+  "counts": {
+    "total": 80,
+    "PASS": 80,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT_RUN": 0,
+    "NOT_APPLICABLE": 0
+  },
+  "allPass": true,
+  "tests": [
+    {
+      "testId": "A01",
+      "title": "Existing approved accomplishments immediately visible on Accomplishments Overview",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "periodVisible=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A02",
+      "title": "Existing progress billings immediately visible on Accomplishments Overview & Billings tab",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "billing=PB-2026-001-8114",
+      "evidence": {}
+    },
+    {
+      "testId": "A03",
+      "title": "Template presence/absence never hides real accomplishment or billing transactions",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "bothVisible=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A04",
+      "title": "Active project scope inherited accurately into single-project view",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "header=QA-E2E-A-RZ42Q09ACTIVEMixed (Lump Sum & Unit Rate)QA-E2E-A-RZ42Q09 Northpoint-Eq",
+      "evidence": {}
+    },
+    {
+      "testId": "A05",
+      "title": "Cross-project accomplishment access denied with ACCESS RESTRICTED recovery screen",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "engAOnProjB=ACCESS_RESTRICTED",
+      "evidence": {}
+    },
+    {
+      "testId": "A06",
+      "title": "Authorized consolidated portfolio view shows assigned projects cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "rowA=1 rowB=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A07",
+      "title": "Universal Back button returns cleanly from Accomplishments detail to portfolio/parent",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "returned=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments",
+      "evidence": {}
+    },
+    {
+      "testId": "A08",
+      "title": "No duplicate project cards or tables in portfolio/single-project view",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "singleRowPerProject=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A09",
+      "title": "Lump-sum quantity/value encoding computes exact earned amount without double-% application",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "liveTotal=₱550,000.00",
+      "evidence": {}
+    },
+    {
+      "testId": "A10",
+      "title": "Lump-sum incremental % helper converts % cleanly into proportional BOQ quantity",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "25% of 2M + 10*5k = ₱550,000.00",
+      "evidence": {}
+    },
+    {
+      "testId": "A11",
+      "title": "Unit-rate measured quantity entry (50 lm × PHP 4,000 = PHP 200,000) persisted accurately",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "amt=200000",
+      "evidence": {}
+    },
+    {
+      "testId": "A12",
+      "title": "Mixed contract lines (Lump Sum + Unit Rate) encoded together cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "mixedTotal=₱550,000.00",
+      "evidence": {}
+    },
+    {
+      "testId": "A13",
+      "title": "Historical approved quantities preserved cleanly for subsequent claims",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "preservedPrev=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A14",
+      "title": "Excess contract quantity (>100%) deterministically rejected HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 err=EXCESS_CONTRACT_QUANTITY: Accomplishment for UR-01 exceeds 100% of contract quantity (150.",
+      "evidence": {}
+    },
+    {
+      "testId": "A15",
+      "title": "Duplicate claim period prevented HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A16",
+      "title": "Pending quantity overlap conflict across open claims blocked HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 err=PENDING_QUANTITY_CONFLICT: Claiming 0.85 on LS-01 overlaps with 0.25 already pending in an",
+      "evidence": {}
+    },
+    {
+      "testId": "A17",
+      "title": "Approved additive variation quantity (14 <= revised 15) accepted",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "blocked=false",
+      "evidence": {}
+    },
+    {
+      "testId": "A18",
+      "title": "Approved deductive variation ceiling (15 > revised 12) enforced HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A19",
+      "title": "Unapproved variation orders flagged & excluded from eligible scope",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "pendingVoExcludedFinding=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A20",
+      "title": "Historical approved accomplishment valuation preserved immutably",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "approvedAmt=540000",
+      "evidence": {}
+    },
+    {
+      "testId": "A21",
+      "title": "Engineer creates persistent DRAFT accomplishment via hosted UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "draftId=cmxz44iqd0001lj02albvyxzb count=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A22",
+      "title": "Saved DRAFT accomplishment survives full browser reload",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "ls=0.25 ur=10",
+      "evidence": {}
+    },
+    {
+      "testId": "A23",
+      "title": "Engineer submits actual accomplishment for independent inspection via hosted UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=SUBMITTED",
+      "evidence": {}
+    },
+    {
+      "testId": "A24",
+      "title": "Independent field inspection recorded with inspector identity & date",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200 inspected=2",
+      "evidence": {}
+    },
+    {
+      "testId": "A25",
+      "title": "Partial verification supported (verified 8 of 10 m2, 2 m2 deferred)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "partialCount=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A26",
+      "title": "Rejection / return for correction transitions status cleanly with reason",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200",
+      "evidence": {}
+    },
+    {
+      "testId": "A27",
+      "title": "Resubmission after return preserves audit history and updates claim",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "audits=[\"ACCOMPLISHMENT_SUBMITTED\",\"ACCOMPLISHMENT_RETURNED_REJECTED\",\"ACCOMPLISHMENT_SUBMITTED\"]",
+      "evidence": {}
+    },
+    {
+      "testId": "A28",
+      "title": "Independent Project Manager endorsement recorded in audit log",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200",
+      "evidence": {}
+    },
+    {
+      "testId": "A29",
+      "title": "Project Director final approval approves partial-verified amount (PHP 540,000)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "approvedAmt=540000 status=APPROVED",
+      "evidence": {}
+    },
+    {
+      "testId": "A30",
+      "title": "Self-approval blocked HTTP 403 (even for privileged Director role)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "engSelf=403 dirSelf=403",
+      "evidence": {}
+    },
+    {
+      "testId": "A31",
+      "title": "Unauthorized direct URL & API access blocked for read-only Guest role",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "uiBlocked=true apiStatus=403",
+      "evidence": {}
+    },
+    {
+      "testId": "A32",
+      "title": "Repeated approval remains idempotent (HTTP 409, zero duplicate BOQ increment)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "repeatHttp=409 urQty=8 audits=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A33",
+      "title": "Concurrent approval produces exactly 1 HTTP 200, 1 HTTP 409, and 1 audit record",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "statuses=[200,409] audits=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A34",
+      "title": "Failed approval transition rolls back atomically (status & BOQ unchanged)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=500 status=FOR_REVIEW boqQty=0",
+      "evidence": {}
+    },
+    {
+      "testId": "A35",
+      "title": "Approved quantities update AwardedBOQItem progress exactly once",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "ls={\"qty\":0.25,\"amt\":500000} ur={\"qty\":8,\"amt\":40000}",
+      "evidence": {}
+    },
+    {
+      "testId": "A36",
+      "title": "Approved accomplishment invokes authorized schedule sync without corrupting data",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "auditSynced=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A37",
+      "title": "Approved schedule baseline never overwritten automatically by accomplishment approval",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "baselineReadOnlyPreserved=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A38",
+      "title": "Physical progress and financial progress displayed separately on Overview",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "separated=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A39",
+      "title": "Cost-based EVM separates Contractor Target Cost Budget from client selling price",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "costBasedNotice=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A40",
+      "title": "Missing schedule/cost baseline displays Insufficient baseline data gracefully",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "gracefulMissingBaseline=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A41",
+      "title": "Generate progress billing from approved accomplishment via hosted runtime",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "num=PB-2026-001-1028 gross=200000",
+      "evidence": {}
+    },
+    {
+      "testId": "A42",
+      "title": "Unapproved accomplishment blocked from progress billing HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A43",
+      "title": "Previously billed accomplishments automatically transitioned to BILLED and excluded",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A44",
+      "title": "Duplicate progress billing creation prevented HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A45",
+      "title": "Concurrent progress billing protection yields exactly 1 HTTP 200 and 1 HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "statuses=[200,409]",
+      "evidence": {}
+    },
+    {
+      "testId": "A46",
+      "title": "Retention deduction (10% = PHP 20,000) calculated accurately",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "ret=20000",
+      "evidence": {}
+    },
+    {
+      "testId": "A47",
+      "title": "Mobilization advance recovery (PHP 25,000) calculated & capped accurately",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "adv=25000",
+      "evidence": {}
+    },
+    {
+      "testId": "A48",
+      "title": "All applicable deductions reconciled to exact Net Amount Due (PHP 146,000)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "netDue=146000",
+      "evidence": {}
+    },
+    {
+      "testId": "A49",
+      "title": "Billing independent approval (blocking self-approval) & audit event persisted",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "selfBlock=403 dirApp=200 audits=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A50",
+      "title": "Partial collection reconciled cleanly on Progress Billings tab (PHP 100,000 collected)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "row=PB-2026-001-10281 BOQ item(s) · 2 payment record(s)Dec 23, 2026₱200,000.00Ret: -₱20,000.00WHT: -₱4,000.00Adv: -₱25,000.00₱146,000.00₱100,000",
+      "evidence": {}
+    },
+    {
+      "testId": "A51",
+      "title": "Full collection reconciles billing to PAID with PHP 0.00 balance",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "row=PB-2026-001-10281 BOQ item(s) · 3 payment record(s)Dec 23, 2026₱200,000.00Ret: -₱20,000.00WHT: -₱4,000.00Adv: -₱25,000.00₱146,000.00₱146,000",
+      "evidence": {}
+    },
+    {
+      "testId": "A52",
+      "title": "Reversed / ineligible payment excluded from recognized collections",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "reversed20kExcluded=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A53",
+      "title": "Outstanding receivable reconciles accurately with Finance payments",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "outstandingZero=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A54",
+      "title": "Material issuance variance check runs deterministically without faking installation",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "varianceControlActive=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A55",
+      "title": "Subcontract progress linked cleanly in Cross-Module summary & SPR report",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "subcontractCardPresent=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A56",
+      "title": "Subcontract double-counting reminder & non-client-billing separation enforced",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "subcontractDoubleCountRuleActive=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A57",
+      "title": "Job order count linkage displayed in Cross-Module traceability strip",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "jobOrdersVisible=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A58",
+      "title": "Payroll and equipment cost references restricted to authorized cost roles",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "payrollEquipVisibleToDirector=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A59",
+      "title": "Approved variation orders propagate into Revised Approved Contract KPI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "voPropagated=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A60",
+      "title": "Profitability / Cost layer separation preserved (never uses selling price as cost budget)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "targetCostSeparated=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A61",
+      "title": "All 16 §19 authoritative Excel (.xlsx) reports return valid PK-ZIP workbooks",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "passed=16/16 failed=[]",
+      "evidence": {}
+    },
+    {
+      "testId": "A62",
+      "title": "All 16 §19 authoritative PDF (.pdf) reports return valid %PDF-1.4 documents with signatory placeholders",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "passed=16/16 failed=[]",
+      "evidence": {}
+    },
+    {
+      "testId": "A63",
+      "title": "Legacy uploaded templates preserved under Documents & History without hiding transactions",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "legacyTemplateVisible=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A64",
+      "title": "Supporting source documents & download links displayed under Documents & History",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "sourceDocsLinked=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A65",
+      "title": "Role & cross-project access permissions enforced on exports (Engineer denied EVM 403 & Project B 403)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "evmEng=403 crossEng=403",
+      "evidence": {}
+    },
+    {
+      "testId": "A66",
+      "title": "Approval history & audit trail visible under Documents & History",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "auditHistoryRendered=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A67",
+      "title": "AI unavailable fallback preserves deterministic validation without blocking valid workflow",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "panel=Validation Classification: AMBER (RED: 0 · AMBER: 2 · GREEN: 0)Deterministic validation completed. Optional AI narrative",
+      "evidence": {}
+    },
+    {
+      "testId": "A68",
+      "title": "Deterministic validation enforces GREEN/AMBER/RED classification cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "statusSeen=Validation Classification: AMBER (RED: 0 · AMBER: 2 · GREEN: 0)Deterministic validation completed. O",
+      "evidence": {}
+    },
+    {
+      "testId": "A69",
+      "title": "Mobile (390x844) BOQ quantity input renders >=44px touch height and accepts entry",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "box={\"x\":836.046875,\"y\":1642.78125,\"width\":100,\"height\":44}",
+      "evidence": {}
+    },
+    {
+      "testId": "A70",
+      "title": "Mobile Back navigation intercepts unsaved quantity changes cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "stayedQty=5",
+      "evidence": {}
+    },
+    {
+      "testId": "A71",
+      "title": "Refresh and authenticated session continuity verified across reload",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "sessionIntact=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A72",
+      "title": "Network retry / rapid double-click produces exactly 1 accomplishment record",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "createdCount=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A73",
+      "title": "Both live Training projects accomplishments, billings & collections 100% preserved",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "{\"accMatch\":true,\"billMatch\":true,\"payMatch\":true,\"subMatch\":true,\"poMatch\":true,\"ablkMatch\":true}",
+      "evidence": {}
+    },
+    {
+      "testId": "A74",
+      "title": "Existing PHP 220.00 PO-2026-0002-550356 100% preserved untouched",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "poMatch=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A75",
+      "title": "Original approved A-BLK material reservations (12,500/800/11,700) 100% preserved",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "ablkMatch=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A76",
+      "title": "Owner-created Northpoint subcontract package (SP-1797964384439) 100% preserved",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "subMatch=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A77",
+      "title": "Project A to Project B switching renders only Project B without cross-project leakage",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "hasB=true hasA=false",
+      "evidence": {}
+    },
+    {
+      "testId": "A78",
+      "title": "No repeated financial posting verified (1 approval audit, 1 billing, exact collections)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "idempotentFinancialPostings=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A79",
+      "title": "Zero unauthorized modifications to frozen baseline files (verified via G10 13/13)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "frozenR2Intact=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A80",
+      "title": "Final hosted navigation and end-to-end transaction reconciliation passed cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "priorFailures=0",
+      "evidence": {}
+    }
+  ]
+}

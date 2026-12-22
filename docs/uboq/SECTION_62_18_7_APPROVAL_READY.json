@@ -1,0 +1,108 @@
+{
+  "notification": "ACCOMPLISHMENT_APPROVAL_READY",
+  "startedAtManila": "2026-12-23T03:43:07+08:00",
+  "completedAtManila": "2026-12-23T03:46:27+08:00",
+  "environmentClassification": "HOSTED_ISOLATED_QA_PREVIEW",
+  "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+  "qaBackendUrl": "https://one-systems-erp-backend-preview-j08301g7r.vercel.app",
+  "qaNeonBranchId": "br-summer-lake-bm68qgjn",
+  "tests": [
+    {
+      "testId": "A24",
+      "title": "Independent field inspection recorded with inspector identity & date",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200 inspected=2",
+      "evidence": {}
+    },
+    {
+      "testId": "A25",
+      "title": "Partial verification supported (verified 8 of 10 m2, 2 m2 deferred)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "partialCount=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A26",
+      "title": "Rejection / return for correction transitions status cleanly with reason",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200",
+      "evidence": {}
+    },
+    {
+      "testId": "A27",
+      "title": "Resubmission after return preserves audit history and updates claim",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "audits=[\"ACCOMPLISHMENT_SUBMITTED\",\"ACCOMPLISHMENT_RETURNED_REJECTED\",\"ACCOMPLISHMENT_SUBMITTED\"]",
+      "evidence": {}
+    },
+    {
+      "testId": "A28",
+      "title": "Independent Project Manager endorsement recorded in audit log",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200",
+      "evidence": {}
+    },
+    {
+      "testId": "A29",
+      "title": "Project Director final approval approves partial-verified amount (PHP 540,000)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "approvedAmt=540000 status=APPROVED",
+      "evidence": {}
+    },
+    {
+      "testId": "A30",
+      "title": "Self-approval blocked HTTP 403 (even for privileged Director role)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "engSelf=403 dirSelf=403",
+      "evidence": {}
+    },
+    {
+      "testId": "A31",
+      "title": "Unauthorized direct URL & API access blocked for read-only Guest role",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "uiBlocked=true apiStatus=403",
+      "evidence": {}
+    },
+    {
+      "testId": "A32",
+      "title": "Repeated approval remains idempotent (HTTP 409, zero duplicate BOQ increment)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "repeatHttp=409 urQty=8 audits=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A33",
+      "title": "Concurrent approval produces exactly 1 HTTP 200, 1 HTTP 409, and 1 audit record",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "statuses=[200,409] audits=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A34",
+      "title": "Failed approval transition rolls back atomically (status & BOQ unchanged)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=500 status=FOR_REVIEW boqQty=0",
+      "evidence": {}
+    },
+    {
+      "testId": "A35",
+      "title": "Approved quantities update AwardedBOQItem progress exactly once",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "ls={\"qty\":0.25,\"amt\":500000} ur={\"qty\":8,\"amt\":40000}",
+      "evidence": {}
+    }
+  ],
+  "allPass": true
+}

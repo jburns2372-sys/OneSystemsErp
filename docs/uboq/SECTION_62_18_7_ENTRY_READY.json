@@ -1,0 +1,180 @@
+{
+  "notification": "ACCOMPLISHMENT_ENTRY_READY",
+  "startedAtManila": "2026-12-23T03:43:07+08:00",
+  "completedAtManila": "2026-12-23T03:46:27+08:00",
+  "environmentClassification": "HOSTED_ISOLATED_QA_PREVIEW",
+  "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+  "qaBackendUrl": "https://one-systems-erp-backend-preview-j08301g7r.vercel.app",
+  "qaNeonBranchId": "br-summer-lake-bm68qgjn",
+  "tests": [
+    {
+      "testId": "A09",
+      "title": "Lump-sum quantity/value encoding computes exact earned amount without double-% application",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "liveTotal=₱550,000.00",
+      "evidence": {}
+    },
+    {
+      "testId": "A10",
+      "title": "Lump-sum incremental % helper converts % cleanly into proportional BOQ quantity",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "25% of 2M + 10*5k = ₱550,000.00",
+      "evidence": {}
+    },
+    {
+      "testId": "A11",
+      "title": "Unit-rate measured quantity entry (50 lm × PHP 4,000 = PHP 200,000) persisted accurately",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "amt=200000",
+      "evidence": {}
+    },
+    {
+      "testId": "A12",
+      "title": "Mixed contract lines (Lump Sum + Unit Rate) encoded together cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "mixedTotal=₱550,000.00",
+      "evidence": {}
+    },
+    {
+      "testId": "A13",
+      "title": "Historical approved quantities preserved cleanly for subsequent claims",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "preservedPrev=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A14",
+      "title": "Excess contract quantity (>100%) deterministically rejected HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 err=EXCESS_CONTRACT_QUANTITY: Accomplishment for UR-01 exceeds 100% of contract quantity (150.",
+      "evidence": {}
+    },
+    {
+      "testId": "A15",
+      "title": "Duplicate claim period prevented HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A16",
+      "title": "Pending quantity overlap conflict across open claims blocked HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 err=PENDING_QUANTITY_CONFLICT: Claiming 0.85 on LS-01 overlaps with 0.25 already pending in an",
+      "evidence": {}
+    },
+    {
+      "testId": "A17",
+      "title": "Approved additive variation quantity (14 <= revised 15) accepted",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "blocked=false",
+      "evidence": {}
+    },
+    {
+      "testId": "A18",
+      "title": "Approved deductive variation ceiling (15 > revised 12) enforced HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A19",
+      "title": "Unapproved variation orders flagged & excluded from eligible scope",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "pendingVoExcludedFinding=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A20",
+      "title": "Historical approved accomplishment valuation preserved immutably",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "approvedAmt=540000",
+      "evidence": {}
+    },
+    {
+      "testId": "A21",
+      "title": "Engineer creates persistent DRAFT accomplishment via hosted UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "draftId=cmxz44iqd0001lj02albvyxzb count=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A22",
+      "title": "Saved DRAFT accomplishment survives full browser reload",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "ls=0.25 ur=10",
+      "evidence": {}
+    },
+    {
+      "testId": "A23",
+      "title": "Engineer submits actual accomplishment for independent inspection via hosted UI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=SUBMITTED",
+      "evidence": {}
+    },
+    {
+      "testId": "A67",
+      "title": "AI unavailable fallback preserves deterministic validation without blocking valid workflow",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "panel=Validation Classification: AMBER (RED: 0 · AMBER: 2 · GREEN: 0)Deterministic validation completed. Optional AI narrative",
+      "evidence": {}
+    },
+    {
+      "testId": "A68",
+      "title": "Deterministic validation enforces GREEN/AMBER/RED classification cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "statusSeen=Validation Classification: AMBER (RED: 0 · AMBER: 2 · GREEN: 0)Deterministic validation completed. O",
+      "evidence": {}
+    },
+    {
+      "testId": "A69",
+      "title": "Mobile (390x844) BOQ quantity input renders >=44px touch height and accepts entry",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "box={\"x\":836.046875,\"y\":1642.78125,\"width\":100,\"height\":44}",
+      "evidence": {}
+    },
+    {
+      "testId": "A70",
+      "title": "Mobile Back navigation intercepts unsaved quantity changes cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "stayedQty=5",
+      "evidence": {}
+    },
+    {
+      "testId": "A71",
+      "title": "Refresh and authenticated session continuity verified across reload",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "sessionIntact=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A72",
+      "title": "Network retry / rapid double-click produces exactly 1 accomplishment record",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "createdCount=1",
+      "evidence": {}
+    }
+  ],
+  "allPass": true
+}

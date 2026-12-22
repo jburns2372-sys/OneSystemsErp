@@ -1,0 +1,118 @@
+{
+  "directive": "ONESYSTEMSERP — SECTION 62.18.7 V1.0 (FINAL STABLE READ-ONLY VERIFICATION)",
+  "startedAtManila": "2026-12-23T03:55:44+08:00",
+  "verifiedAtManila": "2026-12-23T03:56:41+08:00",
+  "environmentClassification": "HOSTED_STABLE_READ_ONLY_VERIFICATION",
+  "stableTrainingUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+  "deployedSha": "197af9eb2ba45cf7f0212ec04f2d94e2b38c1f59",
+  "frontendDeployId": "dpl_8LzjABS63XtkufQotWKWpnXg55U9",
+  "backendDeployId": "dpl_7HHTW3EDREfYDg2nuCLmJyC5QT57",
+  "neonProjectId": "bitter-wave-87411914",
+  "neonBranchId": "br-hidden-snow-bmzwam9u",
+  "preservation": {
+    "accomplishments": true,
+    "billings": true,
+    "payments": true,
+    "subcontracts": true,
+    "protectedPo": true,
+    "ablk": true,
+    "protectedMrfs": true,
+    "variationOrders": true,
+    "counts": {
+      "accomplishments": 2,
+      "billings": 2,
+      "payments": 2,
+      "subcontracts": 3,
+      "variationOrders": 2
+    }
+  },
+  "allPass": true,
+  "passCount": 12,
+  "totalCount": 12,
+  "checks": [
+    {
+      "id": "RO-01",
+      "title": "Director portfolio view renders Northpoint & Rivergate once with live totals",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "rowA=1 rowB=1"
+    },
+    {
+      "id": "RO-02",
+      "title": "Northpoint unified view displays TRN-A Claim 1, PB-2026-001-9731, revised contract 11.76M, zero Rivergate leakage",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "reconciled=true noLeak=true"
+    },
+    {
+      "id": "RO-03",
+      "title": "Documents & History displays 16-report Excel/PDF export catalog and non-misleading empty template notice",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "hasNotice=true reportCards=16"
+    },
+    {
+      "id": "RO-04",
+      "title": "Northpoint Progress Billings reconciles Gross 2.52M, Ret 252k, WHT 50.4k, Net 2,217.6k, Collected 1.5M, Balance 717.6k",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "row=\"PB-2026-001-97313 BOQ item(s) · 1 payment record(s)Dec 21, 2026₱2,520,000.00Ret: -₱252,000.00WHT: -₱50,400.00₱2,217,600.\""
+    },
+    {
+      "id": "RO-05",
+      "title": "Universal Back Button navigates cleanly back to portfolio",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "returned=https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app/accomplishments"
+    },
+    {
+      "id": "RO-06",
+      "title": "Rivergate unified view displays TRN-B Claim 1, PB-2026-001-6904, revised contract 17.08M, zero Northpoint leakage",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "reconciled=true noLeak=true"
+    },
+    {
+      "id": "RO-07",
+      "title": "Project Engineer A isolated to Northpoint and denied Rivergate with ACCESS RESTRICTED",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "isolated=true crossDenied=true"
+    },
+    {
+      "id": "RO-08",
+      "title": "Live BOQ accomplishment worksheet renders read-only on Northpoint with Check/Draft/Submit controls (zero submit)",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "check=true draft=true submit=true"
+    },
+    {
+      "id": "RO-09",
+      "title": "Live Progress Billing Generator loads read-only on Northpoint with accurate eligible state (zero submit)",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "loaded=true"
+    },
+    {
+      "id": "RO-10",
+      "title": "All 16 authoritative reports export validly in both Excel (.xlsx) and PDF (.pdf) against live Training data",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "xlsx=16/16 pdf=16/16 failed=[]"
+    },
+    {
+      "id": "RO-11",
+      "title": "Live export API returns deterministic HTTP 403 for Engineer EVM and cross-project Rivergate requests",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "evmEng=403 crossEng=403"
+    },
+    {
+      "id": "RO-12",
+      "title": "All 8 Owner database preservation fingerprints match pre-change forensic baseline 100% (zero mutations)",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "{\"accomplishments\":true,\"billings\":true,\"payments\":true,\"subcontracts\":true,\"protectedPo\":true,\"ablk\":true,\"protectedMrfs\":true,\"variationOrders\":true,\"counts\":{\"accomplishments\":2,\"billings\":2,\"payments\":2,\"subcontracts\":3,\"variationOrders\":2}}"
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "notification": "PROGRESS_BILLING_READY",
+  "startedAtManila": "2026-12-23T03:43:07+08:00",
+  "completedAtManila": "2026-12-23T03:46:27+08:00",
+  "environmentClassification": "HOSTED_ISOLATED_QA_PREVIEW",
+  "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+  "qaBackendUrl": "https://one-systems-erp-backend-preview-j08301g7r.vercel.app",
+  "qaNeonBranchId": "br-summer-lake-bm68qgjn",
+  "tests": [
+    {
+      "testId": "A41",
+      "title": "Generate progress billing from approved accomplishment via hosted runtime",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "num=PB-2026-001-1028 gross=200000",
+      "evidence": {}
+    },
+    {
+      "testId": "A42",
+      "title": "Unapproved accomplishment blocked from progress billing HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A43",
+      "title": "Previously billed accomplishments automatically transitioned to BILLED and excluded",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A44",
+      "title": "Duplicate progress billing creation prevented HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409",
+      "evidence": {}
+    },
+    {
+      "testId": "A45",
+      "title": "Concurrent progress billing protection yields exactly 1 HTTP 200 and 1 HTTP 409",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "statuses=[200,409]",
+      "evidence": {}
+    },
+    {
+      "testId": "A46",
+      "title": "Retention deduction (10% = PHP 20,000) calculated accurately",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "ret=20000",
+      "evidence": {}
+    },
+    {
+      "testId": "A47",
+      "title": "Mobilization advance recovery (PHP 25,000) calculated & capped accurately",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "adv=25000",
+      "evidence": {}
+    },
+    {
+      "testId": "A48",
+      "title": "All applicable deductions reconciled to exact Net Amount Due (PHP 146,000)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "netDue=146000",
+      "evidence": {}
+    },
+    {
+      "testId": "A49",
+      "title": "Billing independent approval (blocking self-approval) & audit event persisted",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "selfBlock=403 dirApp=200 audits=1",
+      "evidence": {}
+    },
+    {
+      "testId": "A50",
+      "title": "Partial collection reconciled cleanly on Progress Billings tab (PHP 100,000 collected)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "row=PB-2026-001-10281 BOQ item(s) · 2 payment record(s)Dec 23, 2026₱200,000.00Ret: -₱20,000.00WHT: -₱4,000.00Adv: -₱25,000.00₱146,000.00₱100,000",
+      "evidence": {}
+    },
+    {
+      "testId": "A51",
+      "title": "Full collection reconciles billing to PAID with PHP 0.00 balance",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "row=PB-2026-001-10281 BOQ item(s) · 3 payment record(s)Dec 23, 2026₱200,000.00Ret: -₱20,000.00WHT: -₱4,000.00Adv: -₱25,000.00₱146,000.00₱146,000",
+      "evidence": {}
+    },
+    {
+      "testId": "A52",
+      "title": "Reversed / ineligible payment excluded from recognized collections",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "reversed20kExcluded=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A53",
+      "title": "Outstanding receivable reconciles accurately with Finance payments",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "outstandingZero=true",
+      "evidence": {}
+    }
+  ],
+  "allPass": true
+}

@@ -1,0 +1,220 @@
+{
+  "notification": "ACCOMPLISHMENT_INTEGRATION_READY",
+  "startedAtManila": "2026-12-23T03:43:07+08:00",
+  "completedAtManila": "2026-12-23T03:46:27+08:00",
+  "environmentClassification": "HOSTED_ISOLATED_QA_PREVIEW",
+  "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+  "qaBackendUrl": "https://one-systems-erp-backend-preview-j08301g7r.vercel.app",
+  "qaNeonBranchId": "br-summer-lake-bm68qgjn",
+  "tests": [
+    {
+      "testId": "A36",
+      "title": "Approved accomplishment invokes authorized schedule sync without corrupting data",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "auditSynced=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A37",
+      "title": "Approved schedule baseline never overwritten automatically by accomplishment approval",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "baselineReadOnlyPreserved=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A38",
+      "title": "Physical progress and financial progress displayed separately on Overview",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "separated=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A39",
+      "title": "Cost-based EVM separates Contractor Target Cost Budget from client selling price",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "costBasedNotice=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A40",
+      "title": "Missing schedule/cost baseline displays Insufficient baseline data gracefully",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "gracefulMissingBaseline=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A54",
+      "title": "Material issuance variance check runs deterministically without faking installation",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "varianceControlActive=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A55",
+      "title": "Subcontract progress linked cleanly in Cross-Module summary & SPR report",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "subcontractCardPresent=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A56",
+      "title": "Subcontract double-counting reminder & non-client-billing separation enforced",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "subcontractDoubleCountRuleActive=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A57",
+      "title": "Job order count linkage displayed in Cross-Module traceability strip",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "jobOrdersVisible=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A58",
+      "title": "Payroll and equipment cost references restricted to authorized cost roles",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "payrollEquipVisibleToDirector=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A59",
+      "title": "Approved variation orders propagate into Revised Approved Contract KPI",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "voPropagated=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A60",
+      "title": "Profitability / Cost layer separation preserved (never uses selling price as cost budget)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "targetCostSeparated=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A61",
+      "title": "All 16 §19 authoritative Excel (.xlsx) reports return valid PK-ZIP workbooks",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "passed=16/16 failed=[]",
+      "evidence": {}
+    },
+    {
+      "testId": "A62",
+      "title": "All 16 §19 authoritative PDF (.pdf) reports return valid %PDF-1.4 documents with signatory placeholders",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "passed=16/16 failed=[]",
+      "evidence": {}
+    },
+    {
+      "testId": "A63",
+      "title": "Legacy uploaded templates preserved under Documents & History without hiding transactions",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "legacyTemplateVisible=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A64",
+      "title": "Supporting source documents & download links displayed under Documents & History",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "sourceDocsLinked=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A65",
+      "title": "Role & cross-project access permissions enforced on exports (Engineer denied EVM 403 & Project B 403)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "evmEng=403 crossEng=403",
+      "evidence": {}
+    },
+    {
+      "testId": "A66",
+      "title": "Approval history & audit trail visible under Documents & History",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "auditHistoryRendered=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A73",
+      "title": "Both live Training projects accomplishments, billings & collections 100% preserved",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "{\"accMatch\":true,\"billMatch\":true,\"payMatch\":true,\"subMatch\":true,\"poMatch\":true,\"ablkMatch\":true}",
+      "evidence": {}
+    },
+    {
+      "testId": "A74",
+      "title": "Existing PHP 220.00 PO-2026-0002-550356 100% preserved untouched",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "poMatch=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A75",
+      "title": "Original approved A-BLK material reservations (12,500/800/11,700) 100% preserved",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "ablkMatch=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A76",
+      "title": "Owner-created Northpoint subcontract package (SP-1797964384439) 100% preserved",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "subMatch=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A77",
+      "title": "Project A to Project B switching renders only Project B without cross-project leakage",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "hasB=true hasA=false",
+      "evidence": {}
+    },
+    {
+      "testId": "A78",
+      "title": "No repeated financial posting verified (1 approval audit, 1 billing, exact collections)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "idempotentFinancialPostings=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A79",
+      "title": "Zero unauthorized modifications to frozen baseline files (verified via G10 13/13)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "frozenR2Intact=true",
+      "evidence": {}
+    },
+    {
+      "testId": "A80",
+      "title": "Final hosted navigation and end-to-end transaction reconciliation passed cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "priorFailures=0",
+      "evidence": {}
+    }
+  ],
+  "allPass": true
+}
