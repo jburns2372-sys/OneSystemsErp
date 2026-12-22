@@ -1,17 +1,17 @@
 {
   "notificationCode": "MRF_HOSTED_EXECUTION_VERIFIED",
   "directive": "ONESYSTEMSERP — Section 62.18.3 V1.0 Priority Zero Hosted MRF Approval Qualification",
-  "manilaTimestamp": "2026-12-22T16:22:50+08:00",
-  "startedAtManila": "2026-12-22T16:18:26+08:00",
+  "manilaTimestamp": "2026-12-22T16:50:49+08:00",
+  "startedAtManila": "2026-12-22T16:46:21+08:00",
   "overallClassification": "HOSTED_IDENTICAL_BUILD_PASS",
   "environmentClassification": "HOSTED_IDENTICAL_BUILD_EPHEMERAL_TRAINING_BRANCH",
   "isolationDisclosure": "Executed through real Playwright UI clicks on an identical-build Vercel Preview deployment (qa-e2e-v11-verify @ df0867e59c7c) backed by an ephemeral Neon CoW child branch (br-silent-scene-bm0k2xak) under non-privileged oserp_preview_runtime_app + 184 FORCE RLS tables. Direct mutation against the Owner live branch br-hidden-snow-bmzwam9u was structurally avoided because phase9_list_authorized_project_ids grants SUPER_ADMIN global visibility over all Project rows.",
   "testedApplicationUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
   "stableTrainingAlias": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
   "deployedBuildParity": {
-    "commitSha": "df0867e59c7c005c6e27fb7ce347e8c14ac22e30",
-    "qaFrontendDeployId": "dpl_9yZngfTEKLtTc7LpwsaNb7sbzVkr",
-    "qaBackendDeployId": "dpl_3saGV4oYkZREsZNuVAuQMKHsm8mC",
+    "commitSha": "a01a0eb8ea9c7e7f4a9f8c786ee395610e746a16",
+    "qaFrontendDeployId": "dpl_HkjDeiiJ8MJstijmN27L2HAuc2H2",
+    "qaBackendDeployId": "dpl_22Dd8iJkyFqYruGW6TBAtadDix5C",
     "stableTrainingCommitSha": "df0867e59c7c005c6e27fb7ce347e8c14ac22e30",
     "runtimeRole": "oserp_preview_runtime_app",
     "migrationsCount": 62,
@@ -19,35 +19,35 @@
     "parityVerified": true
   },
   "isolatedTestFixture": {
-    "runId": "RYFMGJA",
-    "projectId": "1eb500b8-22f7-4095-bd78-2d2bbea794cb",
-    "projectCode": "QA-E2E-A-RYFMGJA",
-    "projectName": "QA-E2E-A-RYFMGJA Northpoint-Equivalent Commercial Building",
-    "canonicalResourceId": "cra_qa_a_ablk_RYFMGJA",
+    "runId": "RYGMD63",
+    "projectId": "71431622-21f7-41eb-afa0-1f2daa6163e4",
+    "projectCode": "QA-E2E-A-RYGMD63",
+    "projectName": "QA-E2E-A-RYGMD63 Northpoint-Equivalent Commercial Building",
+    "canonicalResourceId": "cra_qa_a_ablk_RYGMD63",
     "resourceCode": "A-BLK",
     "physicalUnit": "pc"
   },
   "approvedTransactions": {
     "mrf1": {
-      "id": "cmxyfof7y0001o3029qmzzfy8",
-      "mrNumber": "MR-2026-0001-7F472B",
+      "id": "cmxygoe8s0001qi02nh0iyopk",
+      "mrNumber": "MR-2026-0001-0C46A7",
       "qty": 300,
       "unit": "pc",
       "approverRole": "PROJECT_DIRECTOR",
-      "approverId": "qa_dir_RYFMGJA"
+      "approverId": "qa_dir_RYGMD63"
     },
     "mrf2": {
-      "id": "cmxyfqldo0001o402muey7ck8",
-      "mrNumber": "MR-2026-0002-2A286F",
+      "id": "cmxygqjwn0007mv02p0rukc1z",
+      "mrNumber": "MR-2026-0002-E72A80",
       "qty": 500,
       "unit": "pc",
       "approverRole": "PROJECT_MANAGER",
-      "approverId": "qa_pm_RYFMGJA"
+      "approverId": "qa_pm_RYGMD63"
     },
     "canvass1": {
-      "id": "cmxyfrh0y0001p602lbmqw9h0",
-      "canvassNumber": "CANV-2026-0001-7F68FA",
-      "sourceMrId": "cmxyfof7y0001o3029qmzzfy8"
+      "id": "cmxygrgzm0001qk02rgctcmrv",
+      "canvassNumber": "CANV-2026-0001-28CFD9",
+      "sourceMrId": "cmxygoe8s0001qi02nh0iyopk"
     }
   },
   "physicalBalanceReconciliation": {
@@ -135,7 +135,7 @@
       "qId": "Q124/Q125",
       "name": "Hosted UI MRF creation, physical A-BLK/pc/12500 verification, requester+preparer accountability, AI check & Submit",
       "status": "HOSTED_IDENTICAL_BUILD_PASS",
-      "detail": "mrId=cmxyfof7y0001o3029qmzzfy8, mrNumber=MR-2026-0001-7F472B, status=SUBMITTED, requesterId=qa_enga_RYFMGJA, preparerId=qa_admin_RYFMGJA, onBehalfNotice=true, pickerOk=true, 5xx=0",
+      "detail": "mrId=cmxygoe8s0001qi02nh0iyopk, mrNumber=MR-2026-0001-0C46A7, status=SUBMITTED, requesterId=qa_enga_RYGMD63, preparerId=qa_admin_RYGMD63, onBehalfNotice=true, pickerOk=true, 5xx=0",
       "executionMode": "HOSTED_UI_TRANSACTION"
     },
     {
@@ -143,7 +143,7 @@
       "qId": "Q124",
       "name": "Hosted UI independent checking & endorsement to FOR_REVIEW",
       "status": "HOSTED_IDENTICAL_BUILD_PASS",
-      "detail": "mrNumber=MR-2026-0001-7F472B, status=FOR_REVIEW, checkerId=qa_pm_RYFMGJA, badge=\"FOR REVIEW\", 5xx=0",
+      "detail": "mrNumber=MR-2026-0001-0C46A7, status=FOR_REVIEW, checkerId=qa_pm_RYGMD63, badge=\"FOR REVIEW\", 5xx=0",
       "executionMode": "HOSTED_UI_TRANSACTION"
     },
     {
@@ -159,15 +159,15 @@
       "qId": "Q127/Q128",
       "name": "Actual hosted UI Final Approval click by independent Project Director + atomic reservation (12,500 -> 12,200 pc)",
       "status": "HOSTED_IDENTICAL_BUILD_PASS",
-      "detail": "mrNumber=MR-2026-0001-7F472B, btnEnabled=true, successBanner=true (\"✅ Material Request MR-2026-0001-7F472B approved. Physical resource quantities reserved ato\"), badgeAfterReload=\"APPROVED\", dbStatus=APPROVED, approverId=qa_dir_RYFMGJA, reserveLedgers=1 (qty=300), reserved=300, remaining=12200, audits=5, 5xx=0",
+      "detail": "mrNumber=MR-2026-0001-0C46A7, btnEnabled=true, successBanner=true (\"✅ Material Request MR-2026-0001-0C46A7 approved. Physical resource quantities reserved ato\"), badgeAfterReload=\"APPROVED\", dbStatus=APPROVED, approverId=qa_dir_RYGMD63, reserveLedgers=1 (qty=300), reserved=300, remaining=12200, audits=5, 5xx=0",
       "executionMode": "HOSTED_UI_TRANSACTION",
       "evidence": {
-        "mrId": "cmxyfof7y0001o3029qmzzfy8",
-        "mrNumber": "MR-2026-0001-7F472B",
-        "approverId": "qa_dir_RYFMGJA",
-        "approvedTimestamp": "2026-12-22T00:21:24.569Z",
+        "mrId": "cmxygoe8s0001qi02nh0iyopk",
+        "mrNumber": "MR-2026-0001-0C46A7",
+        "approverId": "qa_dir_RYGMD63",
+        "approvedTimestamp": "2026-12-22T00:49:22.847Z",
         "beforeBalance": {
-          "id": "cra_qa_a_ablk_RYFMGJA",
+          "id": "cra_qa_a_ablk_RYGMD63",
           "resourceCode": "A-BLK",
           "resourceUomNormalized": "pc",
           "activeApprovedQty": 12500,
@@ -179,7 +179,7 @@
           "remainingProcurementQty": 12500
         },
         "afterBalance": {
-          "id": "cra_qa_a_ablk_RYFMGJA",
+          "id": "cra_qa_a_ablk_RYGMD63",
           "resourceCode": "A-BLK",
           "resourceUomNormalized": "pc",
           "activeApprovedQty": 12500,
@@ -207,14 +207,14 @@
       "qId": "Q127/Q128",
       "name": "Second independent MRF (500 pc A-BLK) approved via UI by Project Manager -> cumulative 800 reserved / 11,700 remaining",
       "status": "HOSTED_IDENTICAL_BUILD_PASS",
-      "detail": "mrNumber=MR-2026-0002-2A286F, approverId=qa_pm_RYFMGJA, status=APPROVED, led2=1 (qty=500), cumulativeReserved=800, remaining=11700, 5xx=0",
+      "detail": "mrNumber=MR-2026-0002-E72A80, approverId=qa_pm_RYGMD63, status=APPROVED, led2=1 (qty=500), cumulativeReserved=800, remaining=11700, 5xx=0",
       "executionMode": "HOSTED_UI_TRANSACTION",
       "evidence": {
-        "mrId": "cmxyfqldo0001o402muey7ck8",
-        "mrNumber": "MR-2026-0002-2A286F",
-        "approverId": "qa_pm_RYFMGJA",
+        "mrId": "cmxygqjwn0007mv02p0rukc1z",
+        "mrNumber": "MR-2026-0002-E72A80",
+        "approverId": "qa_pm_RYGMD63",
         "afterBalance": {
-          "id": "cra_qa_a_ablk_RYFMGJA",
+          "id": "cra_qa_a_ablk_RYGMD63",
           "resourceCode": "A-BLK",
           "resourceUomNormalized": "pc",
           "activeApprovedQty": 12500,
@@ -232,13 +232,13 @@
       "qId": "Q130",
       "name": "Hosted UI Canvassing visibility for both approved MRFs + draft canvass creation with A-BLK/pc/300 & no duplicate allocation",
       "status": "HOSTED_IDENTICAL_BUILD_PASS",
-      "detail": "bothVisible=true, canvassId=cmxyfrh0y0001p602lbmqw9h0, canvassNo=CANV-2026-0001-7F68FA, physicalDetailOk=true, noDupAllocation=true, 5xx=0",
+      "detail": "bothVisible=true, canvassId=cmxygrgzm0001qk02rgctcmrv, canvassNo=CANV-2026-0001-28CFD9, physicalDetailOk=true, noDupAllocation=true, 5xx=0",
       "executionMode": "HOSTED_UI_TRANSACTION",
       "evidence": {
-        "canvass1Id": "cmxyfrh0y0001p602lbmqw9h0",
-        "canvass1Number": "CANV-2026-0001-7F68FA",
-        "mr1Id": "cmxyfof7y0001o3029qmzzfy8",
-        "mr2Id": "cmxyfqldo0001o402muey7ck8"
+        "canvass1Id": "cmxygrgzm0001qk02rgctcmrv",
+        "canvass1Number": "CANV-2026-0001-28CFD9",
+        "mr1Id": "cmxygoe8s0001qi02nh0iyopk",
+        "mr2Id": "cmxygqjwn0007mv02p0rukc1z"
       }
     },
     {

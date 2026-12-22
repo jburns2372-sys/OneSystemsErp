@@ -1,0 +1,595 @@
+{
+  "executedAtManila": "2026-12-22T16:56:04+08:00",
+  "startedAtManila": "2026-12-22T16:50:54+08:00",
+  "directive": "ONESYSTEMSERP — Section 62.18.3 V1.0 Hosted 18-Chain Execution Receipt",
+  "environmentClassification": "HOSTED_IDENTICAL_BUILD_EPHEMERAL_TRAINING_BRANCH",
+  "testedApplicationUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+  "testedBackendUrl": "https://one-systems-erp-backend-preview-8ed2i5lo9.vercel.app",
+  "stableTrainingAlias": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+  "commitSha": "a01a0eb8ea9c7e7f4a9f8c786ee395610e746a16",
+  "qaFrontendDeployId": "dpl_HkjDeiiJ8MJstijmN27L2HAuc2H2",
+  "qaBackendDeployId": "dpl_22Dd8iJkyFqYruGW6TBAtadDix5C",
+  "qaNeonBranchId": "br-silent-scene-bm0k2xak",
+  "runId": "RYGMD63",
+  "summary": {
+    "chainsPassed": 18,
+    "chainsTotal": 18,
+    "negativeTestsPassed": 20,
+    "negativeTestsTotal": 20,
+    "defectsDiscovered": 0,
+    "ownerLiveNeonPreserved": true
+  },
+  "inventoryParitySnapshot": {
+    "resourceCode": "A-BLK",
+    "unit": "pc",
+    "expectedFinal": {
+      "activeApprovedQty": 12500,
+      "openMrReservedQty": 500,
+      "openCommittedPoQty": 0,
+      "deliveredReceivedQty": 300,
+      "consumedIssuedQty": 80,
+      "damagedReturnedQty": 5,
+      "availablePhysicalStockQty": 220,
+      "remainingProcurementQty": 11700
+    },
+    "actualFinal": {
+      "activeApprovedQty": 12500,
+      "openMrReservedQty": 500,
+      "openCommittedPoQty": 0,
+      "deliveredReceivedQty": 300,
+      "consumedIssuedQty": 80,
+      "damagedReturnedQty": 5,
+      "availablePhysicalStockQty": 220,
+      "remainingProcurementQty": 11700
+    },
+    "snapshots": {
+      "afterPriorityZero": {
+        "activeApprovedQty": 12500,
+        "openMrReservedQty": 800,
+        "openCommittedPoQty": 0,
+        "deliveredReceivedQty": 0,
+        "consumedIssuedQty": 0,
+        "damagedReturnedQty": 0,
+        "availablePhysicalStockQty": 0,
+        "remainingProcurementQty": 11700
+      },
+      "afterPoApproved": {
+        "activeApprovedQty": 12500,
+        "openMrReservedQty": 500,
+        "openCommittedPoQty": 300,
+        "deliveredReceivedQty": 0,
+        "consumedIssuedQty": 0,
+        "damagedReturnedQty": 0,
+        "availablePhysicalStockQty": 0,
+        "remainingProcurementQty": 11700
+      },
+      "afterDeliveries": {
+        "activeApprovedQty": 12500,
+        "openMrReservedQty": 500,
+        "openCommittedPoQty": 0,
+        "deliveredReceivedQty": 300,
+        "consumedIssuedQty": 0,
+        "damagedReturnedQty": 0,
+        "availablePhysicalStockQty": 300,
+        "remainingProcurementQty": 11700
+      },
+      "afterIssuanceAndReturn": {
+        "activeApprovedQty": 12500,
+        "openMrReservedQty": 500,
+        "openCommittedPoQty": 0,
+        "deliveredReceivedQty": 300,
+        "consumedIssuedQty": 80,
+        "damagedReturnedQty": 5,
+        "availablePhysicalStockQty": 220,
+        "remainingProcurementQty": 11700
+      }
+    }
+  },
+  "financialSummarySnapshot": {
+    "poCommittedAmount": 6600,
+    "supplierApCreated": 6600,
+    "supplierApSettled": 3960,
+    "supplierApOpen": 2640,
+    "subcontractContractAmount": 400000,
+    "subcontractGrossBilled": 100000,
+    "subcontractRetention": 10000,
+    "subcontractDpRecoup": 15000,
+    "subcontractEwt": 2000,
+    "subcontractNetSettled": 73000,
+    "jobOrderNonGoverned": 45000,
+    "pettyCashExpenseAndReplenished": 1250,
+    "equipmentOperatingCost": 1680,
+    "clientBillingGross": 450000,
+    "voNetAmount": 80000,
+    "finalProfitabilityPayloadAvailable": true
+  },
+  "ownerPreservation": {
+    "liveOwnerBranchId": "br-hidden-snow-bmzwam9u",
+    "ownerMrfsBefore": [
+      {
+        "id": "cmxy2tjai0001mq027snk57nr",
+        "mrNumber": "MR-2026-0003-05CB41",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null,
+        "updatedAt": "2026-12-22T02:20:33.733"
+      },
+      {
+        "id": "cmxy4ux8d0001me02nl6ixek5",
+        "mrNumber": "MR-2026-0004-41CEB7",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null,
+        "updatedAt": "2026-12-22T03:17:38.958"
+      }
+    ],
+    "ownerMrfsAfter": [
+      {
+        "id": "cmxy2tjai0001mq027snk57nr",
+        "mrNumber": "MR-2026-0003-05CB41",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null,
+        "updatedAt": "2026-12-22T02:20:33.733"
+      },
+      {
+        "id": "cmxy4ux8d0001me02nl6ixek5",
+        "mrNumber": "MR-2026-0004-41CEB7",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null,
+        "updatedAt": "2026-12-22T03:17:38.958"
+      }
+    ],
+    "ownerLiveAblkRemaining": 12500,
+    "ownerLiveProjectsCount": 2,
+    "ownerLiveDocsCount": 99,
+    "preserved100Pct": true
+  },
+  "chains": [
+    {
+      "chainId": "CHAIN-01",
+      "qId": "Q121/Q123",
+      "name": "Project Intake, Team Scope, Dates & Downstream Availability (QA-E2E-A/B/C)",
+      "executionMode": "HOSTED_API_AND_UI",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PROJECT_DIRECTOR",
+        "PROJECT_MANAGER",
+        "PROJECT_ENGINEER"
+      ],
+      "transactionsExecuted": [
+        "QA-E2E-A/B/C dashboard-stats",
+        "POST /api/projects/71431622-21f7-41eb-afa0-1f2daa6163e4/dates (270d)"
+      ],
+      "reconciliationEvidence": "A=200, B=200, C=200, datesUpdate=200",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-02",
+      "qId": "Q146",
+      "name": "Universal BOQ, Decomposed Physical MML & 20% Profitability Policy Verification (UI + API)",
+      "executionMode": "HOSTED_UI_AND_API",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "UI /projects/71431622-21f7-41eb-afa0-1f2daa6163e4?tab=consolidation",
+        "POST /api/profitabilityActions/getProjectProfitability (A & B)"
+      ],
+      "reconciliationEvidence": "mmlRevisedBudget=\"₱ 925,000.00\" (selling price 11.2M excluded), profA HTTP=200, profB HTTP=200",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-03",
+      "qId": "Q124–Q129",
+      "name": "MRF Full Lifecycle (Priority Zero 300+500 Approved + Return->Resubmit->Cancel + Over-Balance Block)",
+      "executionMode": "HOSTED_UI_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "SUPER_ADMIN",
+        "PROJECT_ENGINEER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "MR-2026-0001-0C46A7 (300 pc APPROVED)",
+        "MR-2026-0002-E72A80 (500 pc APPROVED)",
+        "MRF-3 cmxygt6gs0001np027pncpgle (Returned->Resubmitted->Cancelled)"
+      ],
+      "reconciliationEvidence": "openMrReservedQty=800, remainingProcurementQty=11700, over-balance UI blocked",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-04",
+      "qId": "Q131",
+      "name": "Canvassing Multi-Supplier Quotations -> Lowest-Bid Selection -> Endorse -> Approve (UI + API)",
+      "executionMode": "HOSTED_UI_AND_API",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PURCHASING_OFFICER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "Canvass=CANV-2026-0001-28CFD9",
+        "Quote1=PHP 22/pc (6,600)",
+        "Quote2=PHP 25/pc (7,500)",
+        "Endorse + Approve"
+      ],
+      "reconciliationEvidence": "Lowest compliant supplier selected (PHP 6,600.00 vs PHP 7,500.00), APPROVED & verified on live UI",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-05",
+      "qId": "Q132",
+      "name": "Purchase Order Create from Canvass -> Submit -> Approve -> Atomic MRF-to-PO Commitment",
+      "executionMode": "HOSTED_UI_AND_API",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PURCHASING_OFFICER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "PO=PO-2026-0001-F0D2A0 (cmxygud740009qd02n4bhyzpx, 300 pc @ PHP 22 = PHP 6,600)"
+      ],
+      "reconciliationEvidence": "status=APPROVED, openMrReserved=500, openCommittedPo=300, remaining=11700",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-06",
+      "qId": "Q133/Q134",
+      "name": "Partial (180) + Complete (120) Delivery Receiving -> Over-Delivery Guard -> Stock Posting + Auto AP",
+      "executionMode": "HOSTED_UI_AND_API",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "WAREHOUSEMAN",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "DR-QA-RYGMD63-001 (180 pc, PDF vault proof)",
+        "DR-QA-RYGMD63-002 (120 pc)",
+        "Auto AP=2 (PHP 6600.00)"
+      ],
+      "reconciliationEvidence": "delivered=300, onHandStock=300, openCommittedPo=0, AP=PHP 6600.00, /inventory/stocks verified live",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-07",
+      "qId": "Q135",
+      "name": "Material Issuance (100 pc) + Over-Stock Guard + Material Return (20 GOOD / 5 DAMAGED) + Over-Return Guard",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "WAREHOUSEMAN",
+        "PROJECT_MANAGER",
+        "PROJECT_ENGINEER"
+      ],
+      "transactionsExecuted": [
+        "Issuance=cmxygvbzn001dqd02u4sl4hxl (100 pc)",
+        "Return=cmxygvdih001jqd02ix1hu3n3 (20 GOOD + 5 DAMAGED)"
+      ],
+      "reconciliationEvidence": "availableStock=220 (300-100+20=220), damaged=5, consumed=80",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-08",
+      "qId": "Q136",
+      "name": "Supplier Accounts Payable Voucher -> Submit -> Approve -> SoD Guard -> Simulated Settlement -> Duplicate Guard",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "FINANCE_OFFICER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "AP1=cmxyguwhf000vqd02b3ll1i7y (PHP 3,960 PAID)",
+        "AP2=cmxyguxsi0019qd02986jrcbc (PHP 2,640 OPEN)"
+      ],
+      "reconciliationEvidence": "AP1 paid=PHP 3960, status=PAID; AP2 open=PHP 2640; SoD 403 + duplicate settlement blocked",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-09",
+      "qId": "Q137",
+      "name": "Governed Subcontracting (Package -> SoD -> Approve -> Accomplishment -> Billing -> Retention -> 409 Dup Guard)",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR",
+        "PROJECT_ENGINEER",
+        "FINANCE_OFFICER"
+      ],
+      "transactionsExecuted": [
+        "Pkg=2bdd4f68-4188-4e35-9711-c9b743c33088 (PHP 400k)",
+        "Bill=bd25ee1d-a856-4424-aad0-f09d799a42e2 (Gross 100k -> Net 73k settled)"
+      ],
+      "reconciliationEvidence": "Gross 100,000 - Retention 10,000 - DP 15,000 - EWT 2,000 = Net 73,000; SoD + 409 duplicate payment verified live",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-10",
+      "qId": "Q138",
+      "name": "Job Orders (Governed H02 403 Boundary + Non-Governed Create/Update/List Lifecycle)",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PROJECT_MANAGER"
+      ],
+      "transactionsExecuted": [
+        "Governed H02 403 verified",
+        "JobOrder=e0e91ab4-898f-4e6d-8422-4699f18a9d25 (PHP 45,000)"
+      ],
+      "reconciliationEvidence": "Governed H02=403 (H02_GOVERNED_JOB_ORDER_RESTRICTED); Non-governed JobOrder created, updated & queried live",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-11",
+      "qId": "Q139",
+      "name": "Payroll Period -> Manual DTR (+400 Invalid Guard) -> Compute -> Submit -> Approve & Lock",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PAYROLL_OFFICER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "PayrollPeriod=cmxygvw4k0027qd02qzwd2jvb",
+        "Worker=qa_wrk_RYGMD63 (8h reg + 2h OT)"
+      ],
+      "reconciliationEvidence": "status=APPROVED, payrollRows=1, grossPay=PHP 984.375",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-12",
+      "qId": "Q140",
+      "name": "Equipment Master Register (+RBAC 403) -> Deploy (+400 Date Guard) -> Approve -> Utilization Costing",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "SUPER_ADMIN",
+        "EQUIPMENT_MANAGER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "Equipment=cmxygw20p002gqd020wu8nnbj",
+        "Deployment APPROVED",
+        "Utilization 8h (Fuel PHP 780 + Op PHP 900)"
+      ],
+      "reconciliationEvidence": "Fleet RBAC 403 + Date 400 + Deployment APPROVED + Operating cost PHP 1,680 logged",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-13",
+      "qId": "Q141/Q142",
+      "name": "Accomplishments, Schedule Baseline & Progress Synchronization (UI + DB)",
+      "executionMode": "HOSTED_UI_AND_API",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PROJECT_ENGINEER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "Schedule=qa_sched_RYGMD63 (1 activity)",
+        "Approved Accomplishment count=1"
+      ],
+      "reconciliationEvidence": "scheds=1, acts=1, approvedAccomplishments=1, schedule UI 0 errors",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-14",
+      "qId": "Q143",
+      "name": "Client Progress Billing & Collections Live Hosted 3-Step UI Wizard (Partial 200k + Final 250k + Over-Collect Guard)",
+      "executionMode": "HOSTED_UI_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "FINANCE_OFFICER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "PB-QA-RYGMD63 (PHP 450,000)",
+        "UI Partial 200k + Final 250k (2 wizard posts)",
+        "Over-collect blocked=true"
+      ],
+      "reconciliationEvidence": "Total collected via live UI=PHP 450000.00 == Net Billing PHP 450,000.00; remaining=PHP 0.00",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-15",
+      "qId": "Q144",
+      "name": "Variation Order (Additive +100k & Deductive -20k = Net +80k) -> Recalculate -> Submit (HD-02 Verified)",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PROJECT_ENGINEER"
+      ],
+      "transactionsExecuted": [
+        "VO=CO-QA-E2E-A-RYGMD63-2026-0001 (+100,000 / -20,000 = +80,000)"
+      ],
+      "reconciliationEvidence": "status=SUBMITTED, additive=100000, deductive=20000, net=80000, revisedContract=11280000",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-16",
+      "qId": "Q145",
+      "name": "Petty Cash Expense (+400 Guard) -> Replenishment -> RLS 404 Boundary (HD-03) -> Finance Approve & Release",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "FINANCE_OFFICER",
+        "PROJECT_DIRECTOR (RLS boundary verified)"
+      ],
+      "transactionsExecuted": [
+        "PCExpense=cmxygxc7u002tqd02fzud14ra (PHP 1,250)",
+        "Replenishment=cmxygxckl002vqd028v9wo6wo (CLOSED)"
+      ],
+      "reconciliationEvidence": "Petty Cash PHP 1,250 liquidated & replenished; fund restored to PHP 50000; HD-03 HTTP 404 verified",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-17",
+      "qId": "Q146/Q147",
+      "name": "Financial Consolidation, Profitability, Documents & Executive/Report UI Verification",
+      "executionMode": "HOSTED_UI_AND_API",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "getProjectProfitability",
+        "getAllDocuments",
+        "UI: /executive/home, /executive/portfolio, profitability tab, /documents, /reports"
+      ],
+      "reconciliationEvidence": "profA HTTP=200, docs HTTP=200, 5 UI views HTTP 200 with 0 server errors",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-18",
+      "qId": "Q148/Q149/Q150",
+      "name": "Hosted Role/Cross-Project Negative Security Matrix & Disposable Closeout/Archive (QA-E2E-C)",
+      "executionMode": "HOSTED_API_TRANSACTION",
+      "classification": "HOSTED_IDENTICAL_BUILD_PASS",
+      "rolesExercised": [
+        "GUEST_USER",
+        "PROJECT_ENGINEER (Cross-Project)",
+        "UNASSIGNED",
+        "SUPER_ADMIN"
+      ],
+      "transactionsExecuted": [
+        "Guest write=403",
+        "Cross-project=403",
+        "Unassigned=403",
+        "H02 User boundary=403",
+        "QA-E2E-C archived=ARCHIVED"
+      ],
+      "reconciliationEvidence": "4/4 negative security denials HTTP 403; disposable QA-E2E-C=ARCHIVED; TRN-A & TRN-B untouched",
+      "defectsFound": []
+    }
+  ],
+  "negativeTests": [
+    {
+      "id": "N01",
+      "name": "Hosted UI MRF over-balance request blocked (99,999 > 11,700 pc)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "Requested quantity exceeds remaining approved PRR balance for: A-BLK (99999 pc > 11700 pc remaining)."
+    },
+    {
+      "id": "N02",
+      "name": "Hosted over-MRF PO allocation blocked",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=409"
+    },
+    {
+      "id": "N03",
+      "name": "Hosted over-delivery (> remaining 120 pc) blocked",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=409"
+    },
+    {
+      "id": "N04",
+      "name": "Hosted negative-stock issuance (9,999 pc) blocked",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=409"
+    },
+    {
+      "id": "N05",
+      "name": "Hosted over-return (> issued qty) blocked",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=409"
+    },
+    {
+      "id": "N06",
+      "name": "Hosted Finance Officer self-release of AP payment blocked (SoD 403)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=403"
+    },
+    {
+      "id": "N07",
+      "name": "Hosted duplicate supplier AP settlement blocked",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=409"
+    },
+    {
+      "id": "N08",
+      "name": "Hosted governed subcontract creator self-approval returns clean HTTP 403 SoD denial (HD-01)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=403 code=H02_SUBCONTRACT_SELF_APPROVAL_DENIED"
+    },
+    {
+      "id": "N09",
+      "name": "Hosted duplicate subcontract billing settlement blocked (HTTP 409)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=409"
+    },
+    {
+      "id": "N10",
+      "name": "Hosted governed project direct JobOrder write returns clean HTTP 403 H02 boundary",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=403 code=H02_GOVERNED_JOB_ORDER_RESTRICTED"
+    },
+    {
+      "id": "N11",
+      "name": "Hosted invalid DTR regularHours (>24h) rejected cleanly with HTTP 400",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=400"
+    },
+    {
+      "id": "N12",
+      "name": "Hosted non-global EQUIPMENT_MANAGER blocked from creating global fleet asset (403)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=403"
+    },
+    {
+      "id": "N13",
+      "name": "Hosted equipment deployment invalid date rejected cleanly with HTTP 400",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=400"
+    },
+    {
+      "id": "N19",
+      "name": "Hosted UI over-collection beyond net billing balance blocked",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "paidBefore=450000, paidAfter=450000"
+    },
+    {
+      "id": "N14",
+      "name": "Hosted invalid negative petty cash amount rejected with HTTP 400",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=400"
+    },
+    {
+      "id": "N20",
+      "name": "Hosted Petty Cash RLS boundary returns clean HTTP 404 (never 500) for role outside PETTY_CASH scope (HD-03)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=404 code=PETTY_CASH_REQUEST_NOT_FOUND_OR_UNAUTHORIZED"
+    },
+    {
+      "id": "N15",
+      "name": "Hosted GUEST_USER write denied (HTTP 403)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=403"
+    },
+    {
+      "id": "N16",
+      "name": "Hosted cross-project engB denied QA-E2E-A issuance (HTTP 403)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=403"
+    },
+    {
+      "id": "N17",
+      "name": "Hosted unassigned user denied QA-E2E-A issuance (HTTP 403)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "HTTP=403"
+    },
+    {
+      "id": "N18",
+      "name": "Hosted non-admin user creation denied (403) + deactivated user session denied (401)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "nonAdminCreate=403, superAdminCreate=200, deactivatedBlocked401=true"
+    }
+  ],
+  "defects": []
+}

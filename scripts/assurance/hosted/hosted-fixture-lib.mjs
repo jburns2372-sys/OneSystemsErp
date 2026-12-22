@@ -86,15 +86,24 @@ export async function getVercelProtectionBypasses() {
     path.join(process.env.LOCALAPPDATA || '', 'com.vercel.cli', 'Data', 'auth.json'),
     path.join(process.env.USERPROFILE || '', '.local', 'share', 'com.vercel.cli', 'auth.json'),
   ];
-  const authFile = authPaths.find((p) => fs.existsSync(p));
-  const { token } = JSON.parse(fs.readFileSync(authFile, 'utf8'));
+  const readTok = () => JSON.parse(fs.readFileSync(authPaths.find((p) => fs.existsSync(p)), 'utf8')).token;
   const fetchMeta = async (pid) => {
-    const res = await fetch(`https://vercel.com/api/v9/projects/${pid}?teamId=${TEAM_ID}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(30000),
-    });
-    const j = await res.json();
-    return Object.keys(j.protectionBypass || {})[0] || '';
+    let token = readTok();
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await fetch(`https://vercel.com/api/v9/projects/${pid}?teamId=${TEAM_ID}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(30000),
+      });
+      const text = await res.text();
+      if (res.status === 403 && /invalidToken/i.test(text) && attempt < 3) {
+        try { execFileSync('cmd.exe', ['/c', 'vercel', 'whoami', '--scope', 'jburns2372-sys-projects'], { stdio: 'pipe', cwd: REPO_ROOT }); } catch {}
+        token = readTok();
+        continue;
+      }
+      const j = text ? JSON.parse(text) : {};
+      return Object.keys(j.protectionBypass || {})[0] || '';
+    }
+    return '';
   };
   const [feBypass, beBypass] = await Promise.all([fetchMeta(FE_PROJECT_ID), fetchMeta(BE_PROJECT_ID)]);
   return { feBypass, beBypass };

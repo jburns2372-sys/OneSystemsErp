@@ -20,6 +20,9 @@ const QUAL_Q31_Q45_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section6
 const QUAL_Q46_Q55_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-18-q46-q55-qualification-receipt.json');
 const QUAL_Q56_Q70_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'SECTION_62_18_1_Q56_Q70_ASSURANCE_RECEIPT.json');
 const QUAL_Q71_Q120_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'Q71_Q120_QUALIFICATION_RECEIPT.json');
+const QUAL_Q121_Q150_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'Q121_Q150_HOSTED_QUALIFICATION_RECEIPT.json');
+const HOSTED_18_CHAIN_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'HOSTED_18_CHAIN_EXECUTION_RECEIPT.json');
+const HOSTED_MRF_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'SECTION_62_18_3_HOSTED_MRF_RECEIPT.json');
 
 export const MANDATORY_G10_CHECKS = [
   { id: 'FROZEN_BASELINE_INTEGRITY', gate: 'G10 / G15', severity: 'CRITICAL', desc: '13/13 frozen R2 baseline source files exact LF-SHA256 match' },
@@ -34,6 +37,7 @@ export const MANDATORY_G10_CHECKS = [
   { id: 'FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Separated cost layers (Contract vs ADE vs Full-Cost Target vs Decomposed Physical MML vs Benchmark), VAT-consistent profitability, and Q46-Q55 qualified PASS' },
   { id: 'UNIVERSAL_COSTING_PROFITABILITY_POLICY_AND_Q56_Q70_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Configurable 20% margin policy, VO cost bridge, weighted portfolio profitability, universal BOQ classifier, executive confidentiality, and Q56-Q70 + unseen 3rd project qualified PASS' },
   { id: 'SYSTEM_WIDE_TRANSACTION_EXECUTION_AND_Q71_Q120_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Layer A 18/18 real end-to-end chains, MRF approval recovery, consolidated-scope parity, Subcontracting/Finance/Payroll/Equipment H02 & SoD governance, and Q71-Q120 qualified PASS' },
+  { id: 'HOSTED_TRANSACTION_EXECUTION_AND_Q121_Q150_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Layer C actual hosted Vercel+Neon Priority Zero MRF UI (9/9), 18/18 hosted chains, 20/20 negative controls, Owner preservation, and Q121-Q150 qualified PASS' },
 ];
 
 export const VALID_CHECK_STATES = new Set(['PASS', 'FAIL', 'MISSING', 'SKIPPED', 'CANCELLED']);
@@ -269,6 +273,35 @@ export async function collectLiveReleaseEvidence({
           findings: (q71Obj.scenarios || []).filter((s) => s.status !== 'PASS'),
         };
 
+  // Section 62.18.3 V1.0 Check #13: Actual Hosted Transaction Execution & Q121-Q150 Guard
+  const q121Obj = fs.existsSync(QUAL_Q121_Q150_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(QUAL_Q121_Q150_RECEIPT_PATH, 'utf8')) : null;
+  const hosted18Obj = fs.existsSync(HOSTED_18_CHAIN_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(HOSTED_18_CHAIN_RECEIPT_PATH, 'utf8')) : null;
+  const hostedMrfObj = fs.existsSync(HOSTED_MRF_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(HOSTED_MRF_RECEIPT_PATH, 'utf8')) : null;
+  const hostedOk = Boolean(
+    q121Obj &&
+      q121Obj.passedCount === 30 &&
+      q121Obj.totalCount === 30 &&
+      hosted18Obj &&
+      hosted18Obj.summary?.chainsPassed === 18 &&
+      hosted18Obj.summary?.negativeTestsPassed === hosted18Obj.summary?.negativeTestsTotal &&
+      hosted18Obj.summary?.ownerLiveNeonPreserved === true &&
+      hostedMrfObj &&
+      hostedMrfObj.notificationCode === 'MRF_HOSTED_EXECUTION_VERIFIED'
+  );
+  const hostedTxEntry = !q121Obj || !hosted18Obj || !hostedMrfObj
+    ? { status: 'MISSING', detail: 'Section 62.18.3 hosted execution receipts (Q121-Q150 / 18-chain / MRF) missing', findings: [] }
+    : hostedOk
+      ? {
+          status: 'PASS',
+          detail: `Q121-Q150 30/30 PASS + Hosted 18/18 chains + ${hosted18Obj.summary.negativeTestsPassed}/${hosted18Obj.summary.negativeTestsTotal} negative controls + Priority Zero MRF_HOSTED_EXECUTION_VERIFIED (Owner preserved=true)`,
+          findings: [],
+        }
+      : {
+          status: 'FAIL',
+          detail: `Q121-Q150=${q121Obj.passedCount}/${q121Obj.totalCount}, HostedChains=${hosted18Obj.summary?.chainsPassed}/${hosted18Obj.summary?.chainsTotal}, OwnerPreserved=${hosted18Obj.summary?.ownerLiveNeonPreserved}`,
+          findings: hosted18Obj.defects || [],
+        };
+
   return {
     FROZEN_BASELINE_INTEGRITY: {
       status: frozen.fail === 0 ? 'PASS' : 'FAIL',
@@ -300,6 +333,7 @@ export async function collectLiveReleaseEvidence({
     FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD: costLayerEntry,
     UNIVERSAL_COSTING_PROFITABILITY_POLICY_AND_Q56_Q70_GUARD: universalCostingEntry,
     SYSTEM_WIDE_TRANSACTION_EXECUTION_AND_Q71_Q120_GUARD: sysTxEntry,
+    HOSTED_TRANSACTION_EXECUTION_AND_Q121_Q150_GUARD: hostedTxEntry,
   };
 }
 
