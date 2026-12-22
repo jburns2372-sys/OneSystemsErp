@@ -1,8 +1,8 @@
 {
-  "executedAt": "2026-12-22T13:39:04.470Z",
+  "executedAt": "2026-12-22T18:33:56.486Z",
   "directive": "Section 62.18.3 V1.0 — Verified Hosted Defect Fix Promotion (HD-01/HD-02/HD-03)",
   "branch": "training-v11",
-  "commitSha": "cea2386a181a873709d56b0761ebe9ebc4323830",
+  "commitSha": "23edee547c58bd80f621b5d5757ddd280a5e48e6",
   "neonProjectId": "bitter-wave-87411914",
   "neonEndpointId": "ep-aged-flower-bmjb61en",
   "vaultNamespace": "training-v11-hosted",
@@ -10,18 +10,18 @@
   "authSecretPreserved": true,
   "ownerWalkthroughProtected": true,
   "backend": {
-    "id": "dpl_5b8dHuVHnad8w9ZnMKoo71wLqvLb",
+    "id": "dpl_2CLWRuuhBPxbcvG7ywrjFzQ8ASma",
     "state": "READY",
-    "url": "https://one-systems-erp-backend-preview-ksyzpj9ko.vercel.app",
+    "url": "https://one-systems-erp-backend-preview-anauz4o86.vercel.app",
     "branchAlias": "https://one-systems-erp-backend-prev-git-6a21b6-jburns2372-sys-projects.vercel.app",
-    "sha": "cea2386a181a873709d56b0761ebe9ebc4323830"
+    "sha": "23edee547c58bd80f621b5d5757ddd280a5e48e6"
   },
   "frontend": {
-    "id": "dpl_9VNgHqB1oMBYAzSofKRySSwa8tsW",
+    "id": "dpl_75LPM6kqwrcLe8xY5ZYFQ2TzHYTz",
     "state": "READY",
-    "url": "https://one-systems-pm02k6pww-jburns2372-sys-projects.vercel.app",
+    "url": "https://one-systems-jrv92zmm5-jburns2372-sys-projects.vercel.app",
     "branchAlias": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
-    "sha": "cea2386a181a873709d56b0761ebe9ebc4323830"
+    "sha": "23edee547c58bd80f621b5d5757ddd280a5e48e6"
   },
   "stableTrainingUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
   "healthChecks": {
