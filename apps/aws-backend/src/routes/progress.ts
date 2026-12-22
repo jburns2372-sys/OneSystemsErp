@@ -27,13 +27,17 @@ router.post('/accomplishments', async (req, res) => {
 router.put('/accomplishments/:id/approve', async (req, res) => {
   try {
     const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'SUBCONTRACTING', 'canEdit', simulatedRole);
+    await requirePermission(userId!, 'SUBCONTRACTING', 'canApprove', simulatedRole);
     const result = await prisma.subcontractAccomplishment.update({
       where: { id: req.params.id },
       data: { status: 'APPROVED' }
     });
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    const msg = String(error?.message || 'Failed to approve accomplishment');
+    const code = /Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied/i.test(msg) ? 403 : 500;
+    res.status(code).json({ success: false, error: msg });
+  }
 });
 
 router.post('/billings', async (req, res) => {
@@ -64,16 +68,38 @@ router.post('/billings', async (req, res) => {
   } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
 });
 
+function resolveProgressErrorStatus(err: unknown): number {
+  const msg = String((err as any)?.message || '');
+  if (/Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied/i.test(msg)) return 403;
+  if (/ALREADY_PAID|H02_|CONFLICT|INVALID_TRANSITION/i.test(msg)) return 409;
+  if (/not found/i.test(msg)) return 404;
+  return 500;
+}
+
 router.put('/billings/:id/process-payment', async (req, res) => {
   try {
     const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'PAYMENT_ISSUANCE', 'canEdit', simulatedRole);
+    await requirePermission(userId!, 'PAYMENT_ISSUANCE', 'canReleasePayment', simulatedRole);
     const billingId = req.params.id;
+
+    const existingBilling: any = await prisma.subcontractBilling.findUnique({
+      where: { id: billingId },
+      include: { subcontractor: true, package: true },
+    });
+    if (!existingBilling) {
+      return res.status(404).json({ success: false, error: 'Subcontract billing not found' });
+    }
+    if (existingBilling.status === 'PAID' || existingBilling.paymentStatus === 'PAID') {
+      return res.status(409).json({
+        success: false,
+        error: 'SUBCONTRACT_BILLING_ALREADY_PAID: Duplicate payment blocked to prevent duplicate expense recognition.',
+      });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const billing = await tx.subcontractBilling.update({
         where: { id: billingId },
-        data: { paymentStatus: 'PAID', status: 'APPROVED' },
+        data: { paymentStatus: 'PAID', status: 'PAID' } as any,
         include: { subcontractor: true, package: true }
       }) as any;
 
@@ -107,18 +133,14 @@ router.put('/billings/:id/process-payment', async (req, res) => {
         }
       });
 
-      if (billing.packageId) {
-        await tx.subcontractPackage.update({
-          where: { id: billing.packageId },
-          data: { status: 'FULLY_PAID' }
-        });
-      }
-
+      // Preserve H02 approved/locked SubcontractPackage governance — payment state is authoritative on SubcontractBilling.
       return billing;
     });
 
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    res.status(resolveProgressErrorStatus(error)).json({ success: false, error: error.message });
+  }
 });
 
 router.put('/billings/:id/submit', async (req, res) => {
@@ -130,7 +152,9 @@ router.put('/billings/:id/submit', async (req, res) => {
       data: { status: 'SUBMITTED' }
     });
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    res.status(resolveProgressErrorStatus(error)).json({ success: false, error: error.message });
+  }
 });
 
 router.put('/billings/:id/endorse', async (req, res) => {
@@ -142,28 +166,25 @@ router.put('/billings/:id/endorse', async (req, res) => {
       data: { status: 'FOR_VALIDATION' }
     });
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    res.status(resolveProgressErrorStatus(error)).json({ success: false, error: error.message });
+  }
 });
 
 router.put('/billings/:id/approve-request', async (req, res) => {
   try {
     const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'SUBCONTRACTING', 'canEdit', simulatedRole);
+    await requirePermission(userId!, 'SUBCONTRACTING', 'canApprove', simulatedRole);
     const result = await prisma.subcontractBilling.update({
       where: { id: req.params.id },
       data: { status: 'APPROVED_FOR_PAYMENT' }
     });
 
-    const billing = await prisma.subcontractBilling.findUnique({ where: { id: req.params.id } });
-    if (billing?.packageId) {
-      await prisma.subcontractPackage.update({
-        where: { id: billing.packageId },
-        data: { status: 'BILLED' }
-      });
-    }
-
+    // Preserve H02 approved/locked SubcontractPackage governance — billing state is authoritative on SubcontractBilling.
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    res.status(resolveProgressErrorStatus(error)).json({ success: false, error: error.message });
+  }
 });
 
 router.put('/billings/:id/endorse-payment', async (req, res) => {
@@ -175,20 +196,30 @@ router.put('/billings/:id/endorse-payment', async (req, res) => {
       data: {}
     });
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    res.status(resolveProgressErrorStatus(error)).json({ success: false, error: error.message });
+  }
 });
 
 router.put('/billings/:id/approve-payment', async (req, res) => {
   try {
     const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'PAYMENT_ISSUANCE', 'canEdit', simulatedRole);
+    await requirePermission(userId!, 'PAYMENT_ISSUANCE', 'canApprove', simulatedRole);
     const billingId = req.params.id;
 
     const billing: any = await prisma.subcontractBilling.findUnique({
       where: { id: billingId },
       include: { subcontractor: true, package: true, jobOrder: true }
     });
-    if (!billing) throw new Error('Billing record not found');
+    if (!billing) {
+      return res.status(404).json({ success: false, error: 'Billing record not found' });
+    }
+    if (billing.status === 'PAID' || billing.paymentStatus === 'PAID') {
+      return res.status(409).json({
+        success: false,
+        error: 'SUBCONTRACT_BILLING_ALREADY_PAID: Duplicate payment blocked to prevent duplicate expense recognition.',
+      });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const updatedBilling = await tx.subcontractBilling.update({
@@ -262,33 +293,14 @@ router.put('/billings/:id/approve-payment', async (req, res) => {
         });
       }
 
-      if (billing.jobOrderId) {
-        const allBillings = await tx.subcontractBilling.findMany({
-          where: { jobOrderId: billing.jobOrderId, paymentStatus: 'PAID' }
-        });
-        const totalGrossPaid = allBillings.reduce((sum, b) => sum + (b.currentGross || 0), 0);
-        
-        const jobOrder = await tx.jobOrder.findUnique({ where: { id: billing.jobOrderId } });
-        if (jobOrder && totalGrossPaid >= (jobOrder.contractAmount || 0) - 0.01) {
-          await tx.jobOrder.update({
-            where: { id: jobOrder.id },
-            data: { status: 'PAID' as any }
-          });
-        }
-      }
-
-      if (billing.packageId) {
-        await tx.subcontractPackage.update({
-          where: { id: billing.packageId },
-          data: { status: 'FULLY_PAID' }
-        });
-      }
-
+      // Preserve H02 approved/locked SubcontractPackage & JobOrder governance — payment settlement is authoritative on SubcontractBilling & PaymentRecord.
       return updatedBilling;
     });
 
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    res.status(resolveProgressErrorStatus(error)).json({ success: false, error: error.message });
+  }
 });
 
 router.put('/billings/:id/reject-payment', async (req, res) => {

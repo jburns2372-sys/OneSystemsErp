@@ -1,10 +1,9 @@
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
-import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import styles from '../../projects/page.module.css';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
-import { cookies } from 'next/headers';
 import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
 
@@ -16,12 +15,12 @@ export default async function ProcurementPage() {
   const {userId,role,sessionVersion} = actor;
   const permissions = await getUserPermissions(userId);
   if (!permissions.IS_ADMIN && !permissions.PURCHASE_ORDER?.canView) return <p role="alert">Purchase order access restricted.</p>;
-  const active = (await cookies()).get('activeProjectId')?.value;
   const canCreate = permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canCreate || permissions.PURCHASE_ORDER?.canSubmit;
+  const scope = await resolveAuthoritativeProjectScope();
   const load = async () => {
-    const dir = active && active !== 'ALL' ? {projects:[{id:active}],status:'OK'} :
-      await listAuthorizedProjectsBasic(prisma,{userId,sessionVersion},{previewRecent:true});
-    const rows = await Promise.all(dir.projects.map(({id:projectId}) =>
+    const projectIds = scope.activeProjectId ? [scope.activeProjectId] : scope.authorizedProjectIds;
+    if (!projectIds.length) return { rows: [], limited: false };
+    const rows = await Promise.all(projectIds.map((projectId) =>
       withUboqRlsContext({userId,sessionVersion,projectId},async()=>{
         await assertProjectGraphOwnership(prisma,{userId,userRole:role,projectId});
         const orders = await prisma.purchaseOrder.findMany({
@@ -35,7 +34,7 @@ export default async function ProcurementPage() {
         return {orders,requests};
       })
     ));
-    return {rows,limited:dir.status !== 'OK'};
+    return {rows,limited:scope.discoveryStatus !== 'OK'};
   };
   const result = await load().catch(()=>null);
   if (!result) return <p role="alert">Purchase orders unavailable. Check project access and retry.</p>;

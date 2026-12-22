@@ -13,7 +13,8 @@ export default async function NewDeliveryPage() {
     where:{status:{in:['APPROVED','ISSUED','PARTIAL_DELIVERY']},mr:{projectId},
       OR:[{canvassFormId:null},{canvassForm:{projectId}}]},
     select:{id:true,poNumber:true,supplier:{select:{name:true}},mr:{select:{project:{select:{name:true}}}},
-      items:{select:{id:true,quantity:true,deliveredApprovedQty:true,pendingDeliveryQty:true,
+      items:{select:{id:true,quantity:true,deliveredApprovedQty:true,pendingDeliveryQty:true,resourceUnit:true,
+        canonicalResource:{select:{resourceCode:true,resourceDescription:true,resourceUomNormalized:true,resourceClass:true}},
         consolidatedBoqItem:{select:{id:true,category:true,description:true,unit:true}}}}},
     orderBy:{createdAt:'desc'}
   })).catch(()=>null);

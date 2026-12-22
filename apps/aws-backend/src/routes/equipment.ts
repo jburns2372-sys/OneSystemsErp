@@ -252,7 +252,13 @@ router.post('/deployment/request', async (req, res) => {
     assertAuthorizedProjectAccess(actor, projectId);
 
     const start = new Date(targetDate);
+    if (!targetDate || Number.isNaN(start.getTime())) {
+      return res.status(400).json({ success: false, error: 'A valid targetDate is required for equipment deployment.' });
+    }
     const end = expectedReturnDate ? new Date(expectedReturnDate) : null;
+    if (end && Number.isNaN(end.getTime())) {
+      return res.status(400).json({ success: false, error: 'Invalid expectedReturnDate supplied.' });
+    }
 
     const overlaps = await prisma.equipmentDeployment.findMany({
       where: {

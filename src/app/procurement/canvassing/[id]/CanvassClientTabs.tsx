@@ -199,7 +199,7 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
             
             <p><strong>Request for quotation · {canvass.canvassNumber}</strong></p>
             <p>Please quote the following items for {canvass.project?.name}. Include delivery period, payment terms and quotation validity.</p>
-            <ul>{canvass.items.map((i:any)=><li key={i.id}>{i.consolidatedBoqItem?.description || 'Item'} · {i.quantityRequired} {i.consolidatedBoqItem?.unit || i.resourceUnit}</li>)}</ul>
+            <ul>{canvass.items.map((i:any)=><li key={i.id}>{i.canonicalResource ? `${i.canonicalResource.resourceCode} — ${i.canonicalResource.resourceDescription}` : (i.consolidatedBoqItem?.description || 'Item')} · {i.quantityRequired} {i.resourceUnit || i.canonicalResource?.resourceUomNormalized || i.consolidatedBoqItem?.unit}</li>)}</ul>
             <p>Recipients selected: {emailSelectedSuppliers.length}</p>
             <div style={{ maxHeight: '300px', overflowY: 'auto', background: 'rgba(255,255,255,0.05)', padding: '15px', borderRadius: '8px', marginBottom: '20px' }}>
               <div style={{ marginBottom: '10px', borderBottom: '1px solid var(--glass-border)', paddingBottom: '10px' }}>
@@ -405,9 +405,14 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
           <tbody>
             {canvass.items.map((item: any) => (
               <tr key={item.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                <td style={{ padding: '12px 8px', color: '#fff' }}>{item.consolidatedBoqItem?.itemCode}</td>
-                <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>{item.consolidatedBoqItem?.description}</td>
-                <td style={{ padding: '12px 8px' }}>{item.quantityRequired} {item.consolidatedBoqItem?.unit}</td>
+                <td style={{ padding: '12px 8px', color: '#fff', fontWeight: 600 }}>{item.canonicalResource?.resourceCode || item.consolidatedBoqItem?.itemCode}</td>
+                <td style={{ padding: '12px 8px', color: 'var(--text-secondary)' }}>
+                  <div style={{ color: '#fff' }}>{item.canonicalResource?.resourceDescription || item.consolidatedBoqItem?.description}</div>
+                  {item.canonicalResource && item.consolidatedBoqItem && (
+                    <div style={{ fontSize: '0.78rem', marginTop: '2px' }}>Work Group: {item.consolidatedBoqItem.itemCode} · {item.consolidatedBoqItem.description}</div>
+                  )}
+                </td>
+                <td style={{ padding: '12px 8px' }}>{item.quantityRequired} {item.resourceUnit || item.canonicalResource?.resourceUomNormalized || item.consolidatedBoqItem?.unit}</td>
               </tr>
             ))}
           </tbody>
@@ -468,8 +473,8 @@ export default function CanvassClientTabs({ canvass, suppliers }: { canvass: any
                 <tbody>
                   {canvass.items.map((item: any) => (
                     <tr key={item.id}>
-                      <td style={{ padding: '8px', color: '#fff' }}>{item.consolidatedBoqItem?.description}</td>
-                      <td style={{ padding: '8px' }}>{item.quantityRequired}</td>
+                      <td style={{ padding: '8px', color: '#fff' }}>{item.canonicalResource ? `${item.canonicalResource.resourceCode} — ${item.canonicalResource.resourceDescription}` : item.consolidatedBoqItem?.description}</td>
+                      <td style={{ padding: '8px' }}>{item.quantityRequired} {item.resourceUnit || item.canonicalResource?.resourceUomNormalized || item.consolidatedBoqItem?.unit}</td>
                       <td style={{ padding: '8px' }}>
                         <input 
                           type="number" 

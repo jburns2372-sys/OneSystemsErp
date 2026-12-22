@@ -241,12 +241,17 @@ router.post('/create', async (req, res) => {
     const count = await prisma.materialIssuance.count({ where: { projectId: data.projectId } });
     const misNumber = `MIS-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}-${Date.now().toString().slice(-4)}`;
 
+    const activityText = String(data.activity || data.purpose || '').trim();
+    if (!activityText) {
+      return res.status(400).json({ success: false, error: 'Activity / purpose is required to create a Material Issuance Slip.' });
+    }
+
     const issuance = await prisma.materialIssuance.create({
       data: {
         misNumber,
         projectId: data.projectId,
         foremanId: userId,
-        activity: data.activity,
+        activity: activityText,
         items: { create: createLines },
       },
       include: { items: true },

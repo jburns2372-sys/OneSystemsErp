@@ -27,7 +27,7 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
           supplier:{select:{name:true,contactPerson:true,email:true}},
           mr:{select:{mrNumber:true,projectId:true,project:{select:{name:true}}}},
           canvassForm:{select:{canvassNumber:true}},
-          items:{include:{consolidatedBoqItem:{select:{description:true,unit:true}}}}
+          items:{include:{consolidatedBoqItem:{select:{itemCode:true,description:true,unit:true}},canonicalResource:{select:{resourceCode:true,resourceDescription:true,resourceUomNormalized:true}}}}
         }
       });
     });
@@ -93,14 +93,26 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
             </tr>
           </thead>
           <tbody>
-            {po.items.map(item => (
+            {po.items.map(item => {
+              const res = (item as any).canonicalResource;
+              const displayDesc = res ? `${res.resourceCode} — ${res.resourceDescription}` : item.consolidatedBoqItem.description;
+              const displayUnit = (item as any).resourceUnit || res?.resourceUomNormalized || item.consolidatedBoqItem.unit;
+              return (
               <tr key={item.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                <td style={{ padding: '12px 8px', color: '#fff' }}>{item.consolidatedBoqItem.description}</td>
-                <td style={{ padding: '12px 8px', textAlign: 'center', color: 'var(--text-secondary)' }}>{item.quantity} {item.consolidatedBoqItem.unit}</td>
+                <td style={{ padding: '12px 8px', color: '#fff' }}>
+                  <div>{displayDesc}</div>
+                  {res && (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                      Work Group: {item.consolidatedBoqItem.itemCode} · {item.consolidatedBoqItem.description}
+                    </div>
+                  )}
+                </td>
+                <td style={{ padding: '12px 8px', textAlign: 'center', color: 'var(--text-secondary)' }}>{item.quantity} {displayUnit}</td>
                 <td style={{ padding: '12px 8px', textAlign: 'right', color: 'var(--text-secondary)' }}>₱{item.unitCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                 <td style={{ padding: '12px 8px', textAlign: 'right', color: '#fff', fontWeight: 'bold' }}>₱{(item.quantity * item.unitCost).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
           <tfoot>
             <tr>

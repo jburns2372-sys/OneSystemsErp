@@ -231,10 +231,15 @@ export default function LogDeliveryForm({ purchaseOrders }: { purchaseOrders: an
                     const actualQty = actualQuantities[item.id] || 0;
                     const mismatch = drQty !== actualQty;
 
+                    const displayCategory = item.canonicalResource?.resourceCode || item.consolidatedBoqItem.category;
+                    const displayDesc = item.canonicalResource
+                      ? `${item.canonicalResource.resourceDescription} (${item.resourceUnit || item.canonicalResource.resourceUomNormalized})`
+                      : `${item.consolidatedBoqItem.description} (${item.consolidatedBoqItem.unit})`;
+
                     return (
                       <tr key={item.id}>
-                        <td>{item.consolidatedBoqItem.category}</td>
-                        <td>{item.consolidatedBoqItem.description} ({item.consolidatedBoqItem.unit})</td>
+                        <td>{displayCategory}</td>
+                        <td>{displayDesc}</td>
                         <td>{ordered}</td><td>{item.deliveredApprovedQty || 0}</td><td>{item.pendingDeliveryQty || 0}</td>
                         <td>
                           {isDone ? <span style={{ color: 'var(--accent-color)' }}>Fully Delivered</span> : remaining}

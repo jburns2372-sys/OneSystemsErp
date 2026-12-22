@@ -75,7 +75,15 @@ router.post('/createJobOrder', async (req, res) => {
     res.json({ success: true, data: jobOrder });
   } catch (error: any) {
     console.error("Error creating job order:", error);
-    res.status(500).json({ success: false, error: error.message });
+    const msg = String(error?.message || 'Failed to create job order');
+    if (msg.includes('H02_ORDINARY_WRITE_DENIED')) {
+      return res.status(403).json({
+        success: false,
+        code: 'H02_GOVERNED_JOB_ORDER_RESTRICTED',
+        error: 'Direct Job Order writes on UBOQ-governed projects are protected by H02 governance. Use governed Subcontract Packages or DBA-approved governed workflow.',
+      });
+    }
+    res.status(500).json({ success: false, error: msg });
   }
 });
 

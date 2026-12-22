@@ -1,11 +1,10 @@
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { getUserPermissions } from '@/lib/permissions';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
-import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import styles from '../../projects/page.module.css';
-import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,30 +19,65 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
   if (!permissions.IS_ADMIN && !permissions.INVENTORY?.canView) {
     return <p role="alert">Inventory access restricted.</p>;
   }
-  const selected = (await cookies()).get('activeProjectId')?.value;
+  const scope = await resolveAuthoritativeProjectScope();
   const load = async () => {
-    const directory = selected && selected !== 'ALL'
-      ? {projects:[{id:selected}],status:'OK'}
-      : await listAuthorizedProjectsBasic(prisma,{userId,sessionVersion},{previewRecent:true});
-    const groups = await Promise.all(directory.projects.map(({id:projectId}) =>
+    const projectIds = scope.activeProjectId ? [scope.activeProjectId] : scope.authorizedProjectIds;
+    if (!projectIds.length) return { rows: [], limited: false };
+    const groups = await Promise.all(projectIds.map((projectId) =>
       withUboqRlsContext({projectId,userId,sessionVersion},async()=>{
         await assertProjectGraphOwnership(prisma,{userId,userRole:role,projectId});
-        return prisma.consolidatedBOQItem.findMany({
-          where:{projectId},
-          select:{id:true,itemCode:true,category:true,description:true,unit:true,quantity:true,
-            deliveredQty:true,consumedQty:true,project:{select:{name:true}}},
-          orderBy:{itemCode:'asc'}
-        });
+        const [proj, resources, boqItems] = await Promise.all([
+          prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, uboqGovernanceEnabled: true } }),
+          prisma.uboqCanonicalResourceAccount.findMany({
+            where: { projectId },
+            select: {
+              id: true,
+              resourceCode: true,
+              resourceClass: true,
+              resourceDescription: true,
+              resourceUomNormalized: true,
+              activeApprovedQty: true,
+              deliveredReceivedQty: true,
+              consumedIssuedQty: true,
+              availablePhysicalStockQty: true,
+            },
+            orderBy: { resourceCode: 'asc' },
+          }),
+          prisma.consolidatedBOQItem.findMany({
+            where:{projectId},
+            select:{id:true,itemCode:true,category:true,description:true,unit:true,quantity:true,
+              deliveredQty:true,consumedQty:true,project:{select:{name:true}}},
+            orderBy:{itemCode:'asc'}
+          }),
+        ]);
+        if (proj?.uboqGovernanceEnabled && resources.length > 0) {
+          return resources.map((r) => ({
+            id: r.id,
+            itemCode: r.resourceCode,
+            category: String(r.resourceClass || 'MATERIAL'),
+            description: r.resourceDescription,
+            unit: r.resourceUomNormalized,
+            quantity: Number(r.activeApprovedQty || 0),
+            deliveredQty: Number(r.deliveredReceivedQty || 0),
+            consumedQty: Number(r.consumedIssuedQty || 0),
+            stockOnHandOverride: Number(r.availablePhysicalStockQty || 0),
+            project: { name: proj.name },
+          }));
+        }
+        return boqItems.map((b) => ({ ...b, stockOnHandOverride: null as number | null }));
       })
     ));
-    return {rows:groups.flat(),limited:directory.status!=='OK'};
+    return {rows:groups.flat(),limited:scope.discoveryStatus!=='OK'};
   };
   const result = await load().catch(()=>null);
   if (!result) return <section role="alert"><h1>Site Stocks &amp; Materials</h1>
     <p>Inventory could not be loaded. Check your selected project and access.</p>
     <Link href="/inventory">Back to Inventory Hub</Link></section>;
   const items = result.rows.map(item=>({
-    ...item,stockOnHand:Number((item.deliveredQty-item.consumedQty).toFixed(4))
+    ...item,
+    stockOnHand: item.stockOnHandOverride !== null
+      ? Number(item.stockOnHandOverride.toFixed(4))
+      : Number((item.deliveredQty-item.consumedQty).toFixed(4))
   })).filter(item=>!inStockOnly || item.stockOnHand>0);
 
   return (

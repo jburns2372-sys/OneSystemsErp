@@ -57,8 +57,11 @@ export default async function RetentionPage() {
   // 3. The cookie is only a *requested* project; it is never proof of authorization.
   const cookieStore = await cookies();
   const requestedProjectId = cookieStore.get('activeProjectId')?.value?.trim() || undefined;
+  const reqUpper = (requestedProjectId || '').toUpperCase();
   const scopedRequestedProjectId =
-    requestedProjectId && requestedProjectId.toUpperCase() !== 'ALL' ? requestedProjectId : undefined;
+    requestedProjectId && reqUpper !== 'ALL' && reqUpper !== 'ALL_ASSIGNED' && reqUpper !== 'ALL_COMPANY'
+      ? requestedProjectId
+      : undefined;
 
   if (!scopedRequestedProjectId && !hasGlobalProjectScope) {
     return (

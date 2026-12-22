@@ -388,9 +388,13 @@ router.post('/dtr/save-manual', async (req, res) => {
     const period = await backendPrisma.payrollPeriod.findUnique({ where: { id: payrollPeriodId }, select: { projectId: true } });
     if (!period) return res.status(404).json({ error: 'Payroll period not found' });
     if (period.projectId) assertAuthorizedProjectAccess(actor, period.projectId);
-    const { workerId, date, timeIn, timeOut, regularHours, overtimeHours } = data;
-
+    const { workerId, date, timeIn, timeOut, regularHours, overtimeHours } = data || {};
     const parsedDate = new Date(date);
+    const regHrs = Number(regularHours);
+    const otHrs = Number(overtimeHours ?? 0);
+    if (!workerId || Number.isNaN(parsedDate.getTime()) || !Number.isFinite(regHrs) || regHrs < 0 || regHrs > 24 || !Number.isFinite(otHrs) || otHrs < 0 || otHrs > 16) {
+      return res.status(400).json({ success: false, error: 'Valid workerId, date, regularHours (0-24), and overtimeHours (0-16) are required.' });
+    }
     let parsedTimeIn = null;
     let parsedTimeOut = null;
     

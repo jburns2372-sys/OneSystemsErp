@@ -254,7 +254,15 @@ router.post('/createUser', async (req: AuthenticatedRequest, res: Response) => {
 
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'An unexpected database error occurred.' });
+    const msg = String(err?.message || '');
+    if (/permission denied for table User/i.test(msg)) {
+      return res.status(403).json({
+        success: false,
+        code: 'DBA_LEAST_PRIVILEGE_USER_PROVISIONING_REQUIRED',
+        error: 'Direct runtime account creation is restricted by database least-privilege policy. Use DBA-governed user provisioning.',
+      });
+    }
+    res.status(500).json({ success: false, error: 'Unable to create user account.' });
   }
 });
 
@@ -348,7 +356,15 @@ router.post('/updateUser', async (req: AuthenticatedRequest, res: Response) => {
 
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'An unexpected database error occurred.' });
+    const msg = String(err?.message || '');
+    if (/permission denied for table User/i.test(msg)) {
+      return res.status(403).json({
+        success: false,
+        code: 'DBA_LEAST_PRIVILEGE_USER_PROVISIONING_REQUIRED',
+        error: 'Direct runtime account creation is restricted by database least-privilege policy. Use DBA-governed user provisioning.',
+      });
+    }
+    res.status(500).json({ success: false, error: 'Unable to create user account.' });
   }
 });
 
@@ -385,7 +401,15 @@ router.post('/deleteUser', async (req: AuthenticatedRequest, res: Response) => {
     
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'An unexpected database error occurred.' });
+    const msg = String(err?.message || '');
+    if (/permission denied for table User/i.test(msg)) {
+      return res.status(403).json({
+        success: false,
+        code: 'DBA_LEAST_PRIVILEGE_USER_PROVISIONING_REQUIRED',
+        error: 'Direct runtime account creation is restricted by database least-privilege policy. Use DBA-governed user provisioning.',
+      });
+    }
+    res.status(500).json({ success: false, error: 'Unable to create user account.' });
   }
 });
 

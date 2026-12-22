@@ -74,6 +74,9 @@ router.post('/logPettyCashExpense', async (req, res) => {
     const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canCreate' });
     const rawData = req.body;
     const data = convertDatesInBody(rawData, ['date']); // Ensure date is a Date object
+    if (!data.accountId || !data.date || Number.isNaN(new Date(data.date).getTime()) || !data.payee || !data.purpose || !data.category || !Number.isFinite(Number(data.amount)) || Number(data.amount) <= 0) {
+      return res.status(400).json({ success: false, error: 'Valid accountId, date, payee, purpose, category, and positive amount are required.' });
+    }
     const targetAcc = await prisma.pettyCashAccount.findUnique({ where: { id: data.accountId }, select: { projectId: true } });
     if (!targetAcc) return res.status(404).json({ success: false, error: 'Account not found' });
     assertAuthorizedProjectAccess(actor, targetAcc.projectId ?? data.projectId);
@@ -102,6 +105,7 @@ router.post('/logPettyCashExpense', async (req, res) => {
     }
     // =================================
 
+    let createdExpenseId = '';
     await prisma.$transaction(async (tx) => {
       // 1. Get the account and check balance
       const account = await tx.pettyCashAccount.findUnique({ where: { id: data.accountId } });
@@ -148,18 +152,19 @@ router.post('/logPettyCashExpense', async (req, res) => {
           purpose: data.purpose,
           category: data.category,
           amount: data.amount,
-          isVat: data.isVat,
-          netAmount: data.netAmount,
-          vatAmount: data.vatAmount,
-          billingEligibility: data.billingEligibility,
+          isVat: Boolean(data.isVat),
+          netAmount: Number(data.netAmount ?? data.amount),
+          vatAmount: Number(data.vatAmount ?? 0),
+          billingEligibility: data.billingEligibility || 'NON_BILLABLE',
           receiptNumber: data.receiptNumber || null,
           attachmentUrl: data.attachmentUrl || null,
-          isNoReceipt: data.isNoReceipt,
+          isNoReceipt: Boolean(data.isNoReceipt),
           remarks: data.remarks || null,
           status: 'PENDING',
           ...(generalExpenseId ? { expense: { connect: { id: generalExpenseId } } } : {})
         }
       });
+      createdExpenseId = pcExpense.id;
 
       // 4. Update Account Balance
       await tx.pettyCashAccount.update({
@@ -168,7 +173,7 @@ router.post('/logPettyCashExpense', async (req, res) => {
       });
     });
 
-    return res.json({ success: true });
+    return res.json({ success: true, id: createdExpenseId });
   } catch (error: any) {
     return handleModuleRouteError(res, error);
   }

@@ -26,7 +26,7 @@ export default async function CanvassDetailsPage({ params }: { params: Promise<{
       mr: true,
       project: true,
       items: {
-        include: { consolidatedBoqItem: true }
+        include: { consolidatedBoqItem: true, canonicalResource: true }
       },
       quotations: {
         include: {

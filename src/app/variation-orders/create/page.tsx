@@ -71,7 +71,8 @@ export default function CreateVariationOrderPage() {
         }
         return getGlobalProjectsAndContext().then((fallback) => {
           setProjects(fallback.projects);
-          if (!initialProjectId && fallback.currentProjectId !== 'ALL' && fallback.currentProjectId) {
+          const upper = (fallback.currentProjectId || '').toUpperCase();
+          if (!initialProjectId && fallback.currentProjectId && !['ALL', 'ALL_ASSIGNED', 'ALL_COMPANY'].includes(upper)) {
             setFormData((prev) => ({ ...prev, projectId: fallback.currentProjectId }));
           }
         });
@@ -79,7 +80,8 @@ export default function CreateVariationOrderPage() {
       .catch(() => {
         getGlobalProjectsAndContext().then((fallback) => {
           setProjects(fallback.projects);
-          if (!initialProjectId && fallback.currentProjectId !== 'ALL' && fallback.currentProjectId) {
+          const upper = (fallback.currentProjectId || '').toUpperCase();
+          if (!initialProjectId && fallback.currentProjectId && !['ALL', 'ALL_ASSIGNED', 'ALL_COMPANY'].includes(upper)) {
             setFormData((prev) => ({ ...prev, projectId: fallback.currentProjectId }));
           }
         });

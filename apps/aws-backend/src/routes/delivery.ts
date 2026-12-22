@@ -267,8 +267,9 @@ router.post('/encode', async (req, res) => {
     res.json({ success: true, deliveryId: delivery.id });
   } catch (error: any) {
     console.error('Error encoding delivery:', error);
-    const status = error.message?.includes('UBOQ_PBAC') ? 403 : error.message?.startsWith('UBOQ_') ? 409 : 500;
-    res.status(status).json({ error: error.message || 'Failed to encode delivery' });
+    const msg = String(error?.message || 'Failed to encode delivery');
+    const status = /Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied/i.test(msg) ? 403 : msg.startsWith('UBOQ_') ? 409 : 500;
+    res.status(status).json({ error: msg });
   }
 });
 
@@ -550,7 +551,7 @@ router.post('/:id/approve', async (req, res) => {
   } catch (error: any) {
     console.error('Error approving delivery:', error);
     const msg = error.message || 'Failed to approve delivery';
-    const status = msg.includes('UBOQ_PBAC') ? 403 : msg.includes('UBOQ_') ? 409 : 500;
+    const status = /Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied/i.test(msg) ? 403 : msg.includes('UBOQ_') ? 409 : 500;
     res.status(status).json({ error: msg });
   }
 });
@@ -726,7 +727,7 @@ router.post('/:id/reverse', async (req, res) => {
   } catch (error: any) {
     console.error('Error reversing delivery:', error);
     const msg = error.message || 'Failed to reverse delivery';
-    const status = msg.includes('UBOQ_PBAC') ? 403 : msg.includes('UBOQ_') ? 409 : 500;
+    const status = /Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied/i.test(msg) ? 403 : msg.includes('UBOQ_') ? 409 : 500;
     res.status(status).json({ error: msg });
   }
 });

@@ -1,0 +1,355 @@
+{
+  "executedAt": "2026-12-22T05:19:14.192Z",
+  "environment": "Layer A Isolated Disposable Local PG18 (oserp_sec62_18_2_layer_a_test) + Real Express Backend under oserp_preview_runtime_app (FORCE RLS ON)",
+  "passedChains": 18,
+  "totalChains": 18,
+  "chains": [
+    {
+      "chainId": "CHAIN-01",
+      "name": "Project, Contract, BOQ & Schedule Baseline Setup + Unseen 3rd Project",
+      "moduleAreas": [
+        "9.02",
+        "9.03",
+        "9.04"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PROJECT_DIRECTOR",
+        "PROJECT_ENGINEER"
+      ],
+      "transactionsExecuted": [
+        "GET /api/projects/dashboard-stats (TRN-A & Unseen 3rd)",
+        "POST /api/projects/:id/dates"
+      ],
+      "reconciliationEvidence": "TRN-A=ACTIVE (51 docs, 1 snap), TRN-B=ACTIVE (48 docs, 1 snap), Unseen3rd HTTP=200",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-02",
+      "name": "Awarded BOQ -> ADE -> Contractor Direct Cost -> Decomposed MML -> Profitability Separation",
+      "moduleAreas": [
+        "9.05",
+        "9.06",
+        "9.07",
+        "9.08",
+        "9.25"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "POST /api/profitabilityActions/getProjectProfitability (TRN-A & TRN-B)",
+        "Unseen 3rd MML + Profitability Engine"
+      ],
+      "reconciliationEvidence": "TRN-A & TRN-B live profitability HTTP 200; Unseen 3rd Ex-VAT=5,000,000 vs Target Mat=420,000 (8.4% share, selling price excluded)",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-03",
+      "name": "MRF Create -> AI Check -> Submit -> Return -> Resubmit -> Check -> SoD Guard -> Independent Approval & Reservation",
+      "moduleAreas": [
+        "9.09"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PROJECT_ENGINEER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "MRF cmxy97i3w0001vc04e5qcvb1i (500 pc A-BLK)"
+      ],
+      "reconciliationEvidence": "openMrReservedQty: 0 -> 500; remainingProcurementQty: 12500 -> 12000",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-04",
+      "name": "Suppliers -> Canvass Form -> Multi-Supplier Quotations -> Endorse -> Approve",
+      "moduleAreas": [
+        "9.10",
+        "9.11"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PURCHASING_OFFICER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "Supplier1=cmxy97ijs0000vc4wmqw824af",
+        "Supplier2=cmxy97ikf0001vc4wbfcrkgs3",
+        "Canvass=cmxy97imj0003vc4wkg8di13f"
+      ],
+      "reconciliationEvidence": "2 supplier quotes (PHP 11,000 vs PHP 12,500) -> lowest bid endorsed & approved",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-05",
+      "name": "Canvass Award -> Purchase Order -> Submit -> Approve -> MRF-to-PO Atomic Commitment",
+      "moduleAreas": [
+        "9.12"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PURCHASING_OFFICER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "PO=cmxy97j9l000fvc4w3f8r2eq5 (500 pc @ PHP 22 = PHP 11,000)"
+      ],
+      "reconciliationEvidence": "openMrReservedQty=0 (converted), openCommittedPoQty=500 (+500), over-MRF PO blocked",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-06",
+      "name": "Partial & Full Delivery Receiving -> Over-Delivery Guard -> Stock Posting -> Auto Supplier AP",
+      "moduleAreas": [
+        "9.13",
+        "9.14"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "WAREHOUSEMAN",
+        "FINANCE_OFFICER"
+      ],
+      "transactionsExecuted": [
+        "DR-2027-E2E-001 (300 pc)",
+        "DR-2027-E2E-002 (200 pc)",
+        "Auto AP count=2 (PHP 11000)"
+      ],
+      "reconciliationEvidence": "delivered=+500, onHandStock=500, openCommittedPo=0, AP=PHP 11000.00",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-07",
+      "name": "Material Issuance -> Approve -> Process -> Stock Deduction & Negative-Stock Block",
+      "moduleAreas": [
+        "9.14",
+        "9.15"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "WAREHOUSEMAN",
+        "PROJECT_MANAGER"
+      ],
+      "transactionsExecuted": [
+        "Issuance=cmxy97lck001jvc4w0ri5eie6 (200 pc A-BLK)"
+      ],
+      "reconciliationEvidence": "availableStock: +500 -> +300 (300), consumedIssuedQty: +200 (200), over-stock blocked",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-08",
+      "name": "Material Return (40 GOOD -> Usable Stock Restored, 10 DAMAGED -> Quarantined) & Over-Return Guard",
+      "moduleAreas": [
+        "9.14",
+        "9.15"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "WAREHOUSEMAN",
+        "PROJECT_ENGINEER"
+      ],
+      "transactionsExecuted": [
+        "MRS GOOD 40 pc + DAMAGED 10 pc",
+        "Over-return 160 pc blocked"
+      ],
+      "reconciliationEvidence": "availableStock=340 (+340), damagedReturnedQty=10 (+10), consumed=160",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-09",
+      "name": "Subcontract Package -> Activate -> Accomplishment -> Approve -> Billing -> Retention -> Settlement",
+      "moduleAreas": [
+        "9.16"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PROJECT_DIRECTOR",
+        "PROJECT_ENGINEER",
+        "PROJECT_MANAGER",
+        "FINANCE_OFFICER"
+      ],
+      "transactionsExecuted": [
+        "Package=c2c9976e-e74c-47ac-9765-d7f25a5f9247 (PHP 400k, 10% ret, 15% DP)",
+        "Accomplishment 25% (PHP 100k)",
+        "Billing Net PHP 73k settled"
+      ],
+      "reconciliationEvidence": "Gross 100,000 - Retention 10,000 - DP Recoup 15,000 - EWT 2,000 = Net 73,000",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-10",
+      "name": "Job Orders (Governed H02 Guard on TRN-A + Full Draft/Update/List Lifecycle on Non-Governed Project)",
+      "moduleAreas": [
+        "9.17"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PROJECT_MANAGER"
+      ],
+      "transactionsExecuted": [
+        "Governed H02 403 verified",
+        "JobOrder=83e4eb6b-d270-4a7e-90bf-8d2eb8b61055 (PHP 45,000) created, updated & listed"
+      ],
+      "reconciliationEvidence": "TRN-A H02 guard HTTP 403 intact; Non-governed JobOrder persisted & updated under RLS",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-11",
+      "name": "Payroll Period -> DTR Entry -> Compute -> Submit -> Approve & Lock",
+      "moduleAreas": [
+        "9.18"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PAYROLL_OFFICER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "PayrollPeriod=cmxy97n7j0023vc4ww2arwnb1",
+        "Worker=cmxx6m6pw0039vc4wivtdgpbu"
+      ],
+      "reconciliationEvidence": "DTR -> Engine Compute -> Review Submit -> Director Approve & Lock completed under RLS",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-12",
+      "name": "Equipment Register -> Deployment Request -> Approve -> Utilization & Operating Cost",
+      "moduleAreas": [
+        "9.19"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "EQUIPMENT_MANAGER",
+        "PROJECT_MANAGER"
+      ],
+      "transactionsExecuted": [
+        "Equipment=cmxy97ngh002cvc4wds5yewyo",
+        "Deployment ACTIVE",
+        "Utilization 8h + fuel PHP 780"
+      ],
+      "reconciliationEvidence": "Equipment operating cost recorded separately from permanent material inventory",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-13",
+      "name": "Accomplishments, Earned Value & Autonomous Schedule Baseline Integrity",
+      "moduleAreas": [
+        "9.20",
+        "9.21"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PROJECT_ENGINEER",
+        "PROJECT_MANAGER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "Verified 1 schedule(s), 25 activities, 8 BOQ links"
+      ],
+      "reconciliationEvidence": "schedules=1, activities=25, uboqLinks=8",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-14",
+      "name": "Client Progress Billing -> Partial & Full Collection under ALL_ASSIGNED Scope -> Over-Collection Block",
+      "moduleAreas": [
+        "9.22"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "FINANCE_OFFICER"
+      ],
+      "transactionsExecuted": [
+        "Billing=cmxy97nr1000jvc04ao4jk2k7 (Net PHP 450,000)",
+        "Partial PHP 200k + Final PHP 250k",
+        "Over-collection blocked"
+      ],
+      "reconciliationEvidence": "Total collected=PHP 450000.00 == Net Billing PHP 450,000.00; consolidated scope ALL_ASSIGNED passed",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-15",
+      "name": "Supplier AP Payment Request -> Approve -> Release -> Duplicate Guard & Petty Cash Liquidation/Replenishment",
+      "moduleAreas": [
+        "9.23"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "FINANCE_OFFICER",
+        "PROJECT_DIRECTOR"
+      ],
+      "transactionsExecuted": [
+        "AP=cmxy97kpl0011vc4w2bitr71w settled",
+        "PettyCash=cmxx67ov60029vc4wn5yjj0gg PHP 1,250 liquidated & replenished"
+      ],
+      "reconciliationEvidence": "AP settled & overpayment blocked; Petty Cash fund replenished cleanly",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-16",
+      "name": "Variation Order (Additive + Deductive) -> Recalculate -> Submit Workflow",
+      "moduleAreas": [
+        "9.24"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PROJECT_ENGINEER"
+      ],
+      "transactionsExecuted": [
+        "VO=cmxy97p8j002xvc4wyywfqpcv (+100,000 / -20,000 = +80,000 net)"
+      ],
+      "reconciliationEvidence": "VO created, additive & deductive items added, totals recalculated & submitted",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-17",
+      "name": "Document Listing, H02 User-Table Least-Privilege Boundary, Session Denial & Audit Trail",
+      "moduleAreas": [
+        "9.26",
+        "9.27",
+        "9.28",
+        "9.29"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "PROJECT_DIRECTOR",
+        "SUPER_ADMIN"
+      ],
+      "transactionsExecuted": [
+        "POST /api/documentActions/getAllDocuments",
+        "H02 User INSERT blocked=true",
+        "Deactivated session denied"
+      ],
+      "reconciliationEvidence": "Docs HTTP 200, H02 User-table runtime INSERT boundary verified=true, deactivated=401, AuditLog total=347",
+      "defectsFound": []
+    },
+    {
+      "chainId": "CHAIN-18",
+      "name": "Negative Security Matrix (Guest / Cross-Project / Unassigned / Deactivated) & Disposable Project Closeout/Archive",
+      "moduleAreas": [
+        "9.01",
+        "9.04",
+        "9.28"
+      ],
+      "status": "PASS",
+      "rolesExercised": [
+        "GUEST_USER",
+        "PROJECT_ENGINEER (Cross-Project)",
+        "UNASSIGNED",
+        "DEACTIVATED"
+      ],
+      "transactionsExecuted": [
+        "Guest write blocked",
+        "Cross-project engB blocked",
+        "Unassigned blocked",
+        "Deactivated blocked",
+        "Unseen 3rd archived"
+      ],
+      "reconciliationEvidence": "guest=403, crossProj=403, unassigned=403, deactivated=401, unseenStatus=ARCHIVED",
+      "defectsFound": []
+    }
+  ]
+}

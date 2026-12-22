@@ -304,7 +304,7 @@ export async function listAuthorizedProjects<T>(
   if (discovery.status === 'DISCOVERY_RPC_UNAVAILABLE') {
     let fallbackProjects: T[] = [];
     const activePid = (options.fallbackActiveProjectId || '').trim();
-    if (activePid && activePid.toUpperCase() !== 'ALL') {
+    if (activePid && !['ALL', 'ALL_ASSIGNED', 'ALL_COMPANY'].includes(activePid.toUpperCase())) {
       try {
         const one = await withUboqRlsContext(
           { userId: actor.userId, sessionVersion: sv, projectId: activePid },

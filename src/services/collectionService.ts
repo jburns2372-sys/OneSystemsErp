@@ -171,13 +171,15 @@ async function resolveAuthorizedProjectIds(
   discoveryStatus: string;
 }> {
   const sessionVersion = actor.sessionVersion ?? 0;
+  const isConsolidatedScopeVal = (v?: string | null) =>
+    !v || ['ALL', 'ALL_ASSIGNED', 'ALL_COMPANY'].includes(v.trim().toUpperCase());
   const explicit =
-    requestedProjectId && requestedProjectId !== 'ALL'
-      ? requestedProjectId.trim()
+    !isConsolidatedScopeVal(requestedProjectId)
+      ? requestedProjectId!.trim()
       : scope === 'COMPANY'
         ? null
-        : actor.activeProjectId && actor.activeProjectId !== 'ALL'
-          ? actor.activeProjectId.trim()
+        : !isConsolidatedScopeVal(actor.activeProjectId)
+          ? actor.activeProjectId!.trim()
           : null;
 
   const discovered = await listAuthorizedProjectsBasic(
@@ -1713,7 +1715,10 @@ export async function fetchOutstandingReceivables(actor?: CollectionActorContext
 
   const isGlobal = isGlobalTenantAdminRole(actor.role);
   const sessionVersion = actor.sessionVersion ?? 0;
-  const preferred = actor.activeProjectId && actor.activeProjectId !== 'ALL' ? actor.activeProjectId : null;
+  const preferred =
+    actor.activeProjectId && !['ALL', 'ALL_ASSIGNED', 'ALL_COMPANY'].includes(actor.activeProjectId.trim().toUpperCase())
+      ? actor.activeProjectId.trim()
+      : null;
 
   let projectIds: string[] = [];
   if (preferred) {
@@ -1819,8 +1824,11 @@ export async function recordCollection(
   const sessionVersion = actor.sessionVersion ?? 0;
   let billingHeader: { id: string; projectId: string } | null = null;
   const candidateProjects: string[] = [];
-  if (actor.activeProjectId && actor.activeProjectId !== 'ALL') {
-    candidateProjects.push(actor.activeProjectId);
+  if (
+    actor.activeProjectId &&
+    !['ALL', 'ALL_ASSIGNED', 'ALL_COMPANY'].includes(actor.activeProjectId.trim().toUpperCase())
+  ) {
+    candidateProjects.push(actor.activeProjectId.trim());
   } else {
     const discovered = await listAuthorizedProjectsBasic(
       prisma,

@@ -19,6 +19,7 @@ const QUAL_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-16-qua
 const QUAL_Q31_Q45_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-18-q31-q45-qualification-receipt.json');
 const QUAL_Q46_Q55_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-18-q46-q55-qualification-receipt.json');
 const QUAL_Q56_Q70_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'SECTION_62_18_1_Q56_Q70_ASSURANCE_RECEIPT.json');
+const QUAL_Q71_Q120_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'Q71_Q120_QUALIFICATION_RECEIPT.json');
 
 export const MANDATORY_G10_CHECKS = [
   { id: 'FROZEN_BASELINE_INTEGRITY', gate: 'G10 / G15', severity: 'CRITICAL', desc: '13/13 frozen R2 baseline source files exact LF-SHA256 match' },
@@ -32,6 +33,7 @@ export const MANDATORY_G10_CHECKS = [
   { id: 'MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Production (#14-#62) and Preview (#46-#62) migration plans verified against authoritative 62-migration manifest (Q45)' },
   { id: 'FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Separated cost layers (Contract vs ADE vs Full-Cost Target vs Decomposed Physical MML vs Benchmark), VAT-consistent profitability, and Q46-Q55 qualified PASS' },
   { id: 'UNIVERSAL_COSTING_PROFITABILITY_POLICY_AND_Q56_Q70_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Configurable 20% margin policy, VO cost bridge, weighted portfolio profitability, universal BOQ classifier, executive confidentiality, and Q56-Q70 + unseen 3rd project qualified PASS' },
+  { id: 'SYSTEM_WIDE_TRANSACTION_EXECUTION_AND_Q71_Q120_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Layer A 18/18 real end-to-end chains, MRF approval recovery, consolidated-scope parity, Subcontracting/Finance/Payroll/Equipment H02 & SoD governance, and Q71-Q120 qualified PASS' },
 ];
 
 export const VALID_CHECK_STATES = new Set(['PASS', 'FAIL', 'MISSING', 'SKIPPED', 'CANCELLED']);
@@ -85,6 +87,28 @@ export function evaluateReleaseGate(checkResults = {}) {
   };
 
   const technicalGatePassed = blockingReasons.length === 0;
+
+  // Section 62.18.2 V2.0 Check #12: System-Wide Actual Transaction Execution & Q71-Q120 Guard
+  const q71Obj = fs.existsSync(QUAL_Q71_Q120_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(QUAL_Q71_Q120_RECEIPT_PATH, 'utf8')) : null;
+  const q71Ok = Boolean(
+    q71Obj &&
+      q71Obj.verdict === 'PASS' &&
+      q71Obj.qualifiedPassed === 50 &&
+      q71Obj.layerA18ChainsPassed === 18
+  );
+  const sysTxEntry = !q71Obj
+    ? { status: 'MISSING', detail: 'Q71-Q120 system-wide transaction qualification receipt missing', findings: [] }
+    : q71Ok
+      ? {
+          status: 'PASS',
+          detail: `Q71-Q120 50/50 PASS + Layer A 18/18 end-to-end chains PASS (${q71Obj.discoveredExecutableSurfaces} surfaces inventoried)`,
+          findings: [],
+        }
+      : {
+          status: 'FAIL',
+          detail: `Q71-Q120=${q71Obj.qualifiedPassed}/${q71Obj.applicableScenarios}, LayerA=${q71Obj.layerA18ChainsPassed}/${q71Obj.layerA18ChainsTotal}`,
+          findings: (q71Obj.scenarios || []).filter((s) => s.status !== 'PASS'),
+        };
 
   return {
     evaluatedAt: new Date().toISOString(),
@@ -223,6 +247,28 @@ export async function collectLiveReleaseEvidence({
           findings: (q56Obj.scenarios || []).filter((s) => s.status !== 'PASS'),
         };
 
+  // Section 62.18.2 V2.0 Check #12: System-Wide Actual Transaction Execution & Q71-Q120 Guard
+  const q71Obj = fs.existsSync(QUAL_Q71_Q120_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(QUAL_Q71_Q120_RECEIPT_PATH, 'utf8')) : null;
+  const q71Ok = Boolean(
+    q71Obj &&
+      q71Obj.verdict === 'PASS' &&
+      q71Obj.qualifiedPassed === 50 &&
+      q71Obj.layerA18ChainsPassed === 18
+  );
+  const sysTxEntry = !q71Obj
+    ? { status: 'MISSING', detail: 'Q71-Q120 system-wide transaction qualification receipt missing', findings: [] }
+    : q71Ok
+      ? {
+          status: 'PASS',
+          detail: `Q71-Q120 50/50 PASS + Layer A 18/18 end-to-end chains PASS (${q71Obj.discoveredExecutableSurfaces} surfaces inventoried)`,
+          findings: [],
+        }
+      : {
+          status: 'FAIL',
+          detail: `Q71-Q120=${q71Obj.qualifiedPassed}/${q71Obj.applicableScenarios}, LayerA=${q71Obj.layerA18ChainsPassed}/${q71Obj.layerA18ChainsTotal}`,
+          findings: (q71Obj.scenarios || []).filter((s) => s.status !== 'PASS'),
+        };
+
   return {
     FROZEN_BASELINE_INTEGRITY: {
       status: frozen.fail === 0 ? 'PASS' : 'FAIL',
@@ -253,6 +299,7 @@ export async function collectLiveReleaseEvidence({
     MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD: migPlanEntry,
     FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD: costLayerEntry,
     UNIVERSAL_COSTING_PROFITABILITY_POLICY_AND_Q56_Q70_GUARD: universalCostingEntry,
+    SYSTEM_WIDE_TRANSACTION_EXECUTION_AND_Q71_Q120_GUARD: sysTxEntry,
   };
 }
 
@@ -296,6 +343,28 @@ export async function runReleaseGateRehearsal(liveEvidence) {
     stepC.counts.SKIPPED === 1 &&
     stepC.counts.CANCELLED === 1 &&
     stepD.decision === 'ALLOW_G10_TECHNICAL_PROMOTION';
+
+  // Section 62.18.2 V2.0 Check #12: System-Wide Actual Transaction Execution & Q71-Q120 Guard
+  const q71Obj = fs.existsSync(QUAL_Q71_Q120_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(QUAL_Q71_Q120_RECEIPT_PATH, 'utf8')) : null;
+  const q71Ok = Boolean(
+    q71Obj &&
+      q71Obj.verdict === 'PASS' &&
+      q71Obj.qualifiedPassed === 50 &&
+      q71Obj.layerA18ChainsPassed === 18
+  );
+  const sysTxEntry = !q71Obj
+    ? { status: 'MISSING', detail: 'Q71-Q120 system-wide transaction qualification receipt missing', findings: [] }
+    : q71Ok
+      ? {
+          status: 'PASS',
+          detail: `Q71-Q120 50/50 PASS + Layer A 18/18 end-to-end chains PASS (${q71Obj.discoveredExecutableSurfaces} surfaces inventoried)`,
+          findings: [],
+        }
+      : {
+          status: 'FAIL',
+          detail: `Q71-Q120=${q71Obj.qualifiedPassed}/${q71Obj.applicableScenarios}, LayerA=${q71Obj.layerA18ChainsPassed}/${q71Obj.layerA18ChainsTotal}`,
+          findings: (q71Obj.scenarios || []).filter((s) => s.status !== 'PASS'),
+        };
 
   return {
     executedAt: new Date().toISOString(),

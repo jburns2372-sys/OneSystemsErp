@@ -123,9 +123,12 @@ router.delete('/job-orders/:id', async (req, res) => {
 router.put('/job-orders/:id/status', async (req, res) => {
   try {
     const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'SUBCONTRACTING', 'canEdit', simulatedRole);
     const { id } = req.params;
     const { newStatus } = req.body;
+    const reqPerm = ['APPROVED', 'ACTIVE', 'REJECTED'].includes(String(newStatus || '').toUpperCase())
+      ? 'canApprove'
+      : 'canEdit';
+    await requirePermission(userId!, 'SUBCONTRACTING', reqPerm, simulatedRole);
 
     const jo = await backendPrisma.jobOrder.findUnique({ where: { id }, include: { project: true, subcontractor: true } });
     if (!jo) throw new Error("Job order not found");
@@ -152,7 +155,11 @@ router.put('/job-orders/:id/status', async (req, res) => {
     }
 
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    const msg = String(error?.message || 'Failed to update job order status');
+    const code = /Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied/i.test(msg) ? 403 : 500;
+    res.status(code).json({ success: false, error: msg });
+  }
 });
 
 router.put('/job-orders/:id/unlock', async (req, res) => {
@@ -330,9 +337,12 @@ router.delete('/packages/:id', async (req, res) => {
 router.put('/packages/:id/status', async (req, res) => {
   try {
     const { userId, simulatedRole } = getPbacContext(req);
-    await requirePermission(userId!, 'SUBCONTRACTING', 'canEdit', simulatedRole);
     const { id } = req.params;
     const { status } = req.body;
+    const reqPerm = ['APPROVED', 'ACTIVE', 'REJECTED'].includes(String(status || '').toUpperCase())
+      ? 'canApprove'
+      : 'canEdit';
+    await requirePermission(userId!, 'SUBCONTRACTING', reqPerm, simulatedRole);
     const isApproved = status === 'APPROVED';
     
     const pkg = await backendPrisma.subcontractPackage.findUnique({ where: { id }, include: { project: true, subcontractor: true } });
@@ -362,7 +372,11 @@ router.put('/packages/:id/status', async (req, res) => {
     }
     
     res.json({ success: true, data: result });
-  } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error: any) {
+    const msg = String(error?.message || 'Failed to update package status');
+    const code = /Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied/i.test(msg) ? 403 : 500;
+    res.status(code).json({ success: false, error: msg });
+  }
 });
 
 router.put('/packages/:id/unlock', async (req, res) => {
