@@ -1,0 +1,254 @@
+{
+  "notificationCode": "MRF_HOSTED_EXECUTION_VERIFIED",
+  "directive": "ONESYSTEMSERP — Section 62.18.3 V1.0 Priority Zero Hosted MRF Approval Qualification",
+  "manilaTimestamp": "2026-12-22T16:22:50+08:00",
+  "startedAtManila": "2026-12-22T16:18:26+08:00",
+  "overallClassification": "HOSTED_IDENTICAL_BUILD_PASS",
+  "environmentClassification": "HOSTED_IDENTICAL_BUILD_EPHEMERAL_TRAINING_BRANCH",
+  "isolationDisclosure": "Executed through real Playwright UI clicks on an identical-build Vercel Preview deployment (qa-e2e-v11-verify @ df0867e59c7c) backed by an ephemeral Neon CoW child branch (br-silent-scene-bm0k2xak) under non-privileged oserp_preview_runtime_app + 184 FORCE RLS tables. Direct mutation against the Owner live branch br-hidden-snow-bmzwam9u was structurally avoided because phase9_list_authorized_project_ids grants SUPER_ADMIN global visibility over all Project rows.",
+  "testedApplicationUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+  "stableTrainingAlias": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+  "deployedBuildParity": {
+    "commitSha": "df0867e59c7c005c6e27fb7ce347e8c14ac22e30",
+    "qaFrontendDeployId": "dpl_9yZngfTEKLtTc7LpwsaNb7sbzVkr",
+    "qaBackendDeployId": "dpl_3saGV4oYkZREsZNuVAuQMKHsm8mC",
+    "stableTrainingCommitSha": "df0867e59c7c005c6e27fb7ce347e8c14ac22e30",
+    "runtimeRole": "oserp_preview_runtime_app",
+    "migrationsCount": 62,
+    "forceRlsTables": 184,
+    "parityVerified": true
+  },
+  "isolatedTestFixture": {
+    "runId": "RYFMGJA",
+    "projectId": "1eb500b8-22f7-4095-bd78-2d2bbea794cb",
+    "projectCode": "QA-E2E-A-RYFMGJA",
+    "projectName": "QA-E2E-A-RYFMGJA Northpoint-Equivalent Commercial Building",
+    "canonicalResourceId": "cra_qa_a_ablk_RYFMGJA",
+    "resourceCode": "A-BLK",
+    "physicalUnit": "pc"
+  },
+  "approvedTransactions": {
+    "mrf1": {
+      "id": "cmxyfof7y0001o3029qmzzfy8",
+      "mrNumber": "MR-2026-0001-7F472B",
+      "qty": 300,
+      "unit": "pc",
+      "approverRole": "PROJECT_DIRECTOR",
+      "approverId": "qa_dir_RYFMGJA"
+    },
+    "mrf2": {
+      "id": "cmxyfqldo0001o402muey7ck8",
+      "mrNumber": "MR-2026-0002-2A286F",
+      "qty": 500,
+      "unit": "pc",
+      "approverRole": "PROJECT_MANAGER",
+      "approverId": "qa_pm_RYFMGJA"
+    },
+    "canvass1": {
+      "id": "cmxyfrh0y0001p602lbmqw9h0",
+      "canvassNumber": "CANV-2026-0001-7F68FA",
+      "sourceMrId": "cmxyfof7y0001o3029qmzzfy8"
+    }
+  },
+  "physicalBalanceReconciliation": {
+    "startingApprovedQty": 12500,
+    "afterMrf1Approved300": {
+      "reservedQty": 300,
+      "remainingQty": 12200,
+      "reserveLedgerCount": 1
+    },
+    "afterMrf2Approved500": {
+      "reservedQty": 800,
+      "remainingQty": 11700,
+      "totalApprovedQty": 12500
+    },
+    "parityExact": true
+  },
+  "ownerTransactionPreservation": {
+    "liveOwnerBranchId": "br-hidden-snow-bmzwam9u",
+    "ownerMrfsBefore": [
+      {
+        "id": "cmxy2tjai0001mq027snk57nr",
+        "mrNumber": "MR-2026-0003-05CB41",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null,
+        "updatedAt": "2026-12-22T02:20:33.733"
+      },
+      {
+        "id": "cmxy4ux8d0001me02nl6ixek5",
+        "mrNumber": "MR-2026-0004-41CEB7",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null,
+        "updatedAt": "2026-12-22T03:17:38.958"
+      }
+    ],
+    "ownerMrfsAfter": [
+      {
+        "id": "cmxy2tjai0001mq027snk57nr",
+        "mrNumber": "MR-2026-0003-05CB41",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null,
+        "updatedAt": "2026-12-22T02:20:33.733"
+      },
+      {
+        "id": "cmxy4ux8d0001me02nl6ixek5",
+        "mrNumber": "MR-2026-0004-41CEB7",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null,
+        "updatedAt": "2026-12-22T03:17:38.958"
+      }
+    ],
+    "ownerLiveAblkRemaining": 12500,
+    "ownerLiveProjectsCount": 2,
+    "ownerLiveDocsCount": 99,
+    "qaBranchTrnAAlsoUntouched": {
+      "ownerMrfs": [
+        {
+          "mrNumber": "MR-2026-0003-05CB41",
+          "status": "FOR_REVIEW",
+          "approverId": null
+        },
+        {
+          "mrNumber": "MR-2026-0004-41CEB7",
+          "status": "FOR_REVIEW",
+          "approverId": null
+        }
+      ],
+      "aBlkRem": 12500
+    },
+    "ownerData100PctPreserved": true
+  },
+  "checks": [
+    {
+      "id": "ISO-01",
+      "qId": "Q121",
+      "name": "Hosted synthetic fixture structural isolation before first transaction",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "ownerDirHiddenFromQa=true, qaEngIsolated=true, unassignedBlocked=true, liveNeonZeroLeak=true"
+    },
+    {
+      "id": "MRF-01A",
+      "qId": "Q124/Q125",
+      "name": "Hosted UI MRF creation, physical A-BLK/pc/12500 verification, requester+preparer accountability, AI check & Submit",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "mrId=cmxyfof7y0001o3029qmzzfy8, mrNumber=MR-2026-0001-7F472B, status=SUBMITTED, requesterId=qa_enga_RYFMGJA, preparerId=qa_admin_RYFMGJA, onBehalfNotice=true, pickerOk=true, 5xx=0",
+      "executionMode": "HOSTED_UI_TRANSACTION"
+    },
+    {
+      "id": "MRF-01B",
+      "qId": "Q124",
+      "name": "Hosted UI independent checking & endorsement to FOR_REVIEW",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "mrNumber=MR-2026-0001-7F472B, status=FOR_REVIEW, checkerId=qa_pm_RYFMGJA, badge=\"FOR REVIEW\", 5xx=0",
+      "executionMode": "HOSTED_UI_TRANSACTION"
+    },
+    {
+      "id": "MRF-02",
+      "qId": "Q126",
+      "name": "Hosted graceful self-approval prevention (preparer, requester, read-only, cross-project) with zero reservations",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "sodVisible=true, prepDisabled=true, reqDisabled=true, guestNoApprove=true, crossProjDenied=true, dbStatus=FOR_REVIEW, ledgers=0, reserved=0",
+      "executionMode": "HOSTED_UI_TRANSACTION"
+    },
+    {
+      "id": "MRF-03",
+      "qId": "Q127/Q128",
+      "name": "Actual hosted UI Final Approval click by independent Project Director + atomic reservation (12,500 -> 12,200 pc)",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "mrNumber=MR-2026-0001-7F472B, btnEnabled=true, successBanner=true (\"✅ Material Request MR-2026-0001-7F472B approved. Physical resource quantities reserved ato\"), badgeAfterReload=\"APPROVED\", dbStatus=APPROVED, approverId=qa_dir_RYFMGJA, reserveLedgers=1 (qty=300), reserved=300, remaining=12200, audits=5, 5xx=0",
+      "executionMode": "HOSTED_UI_TRANSACTION",
+      "evidence": {
+        "mrId": "cmxyfof7y0001o3029qmzzfy8",
+        "mrNumber": "MR-2026-0001-7F472B",
+        "approverId": "qa_dir_RYFMGJA",
+        "approvedTimestamp": "2026-12-22T00:21:24.569Z",
+        "beforeBalance": {
+          "id": "cra_qa_a_ablk_RYFMGJA",
+          "resourceCode": "A-BLK",
+          "resourceUomNormalized": "pc",
+          "activeApprovedQty": 12500,
+          "openMrReservedQty": 0,
+          "openCommittedPoQty": 0,
+          "deliveredReceivedQty": 0,
+          "consumedIssuedQty": 0,
+          "availablePhysicalStockQty": 0,
+          "remainingProcurementQty": 12500
+        },
+        "afterBalance": {
+          "id": "cra_qa_a_ablk_RYFMGJA",
+          "resourceCode": "A-BLK",
+          "resourceUomNormalized": "pc",
+          "activeApprovedQty": 12500,
+          "openMrReservedQty": 300,
+          "openCommittedPoQty": 0,
+          "deliveredReceivedQty": 0,
+          "consumedIssuedQty": 0,
+          "availablePhysicalStockQty": 0,
+          "remainingProcurementQty": 12200
+        },
+        "reserveLedgerCount": 1,
+        "auditCount": 5
+      }
+    },
+    {
+      "id": "MRF-04",
+      "qId": "Q129",
+      "name": "Hosted duplicate approval prevention & single-reservation idempotency",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "approveBtnRemovedAfterApproval=true, reserveLedgers=1, reserved=300, remaining=12200",
+      "executionMode": "HOSTED_UI_TRANSACTION"
+    },
+    {
+      "id": "MRF-05",
+      "qId": "Q127/Q128",
+      "name": "Second independent MRF (500 pc A-BLK) approved via UI by Project Manager -> cumulative 800 reserved / 11,700 remaining",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "mrNumber=MR-2026-0002-2A286F, approverId=qa_pm_RYFMGJA, status=APPROVED, led2=1 (qty=500), cumulativeReserved=800, remaining=11700, 5xx=0",
+      "executionMode": "HOSTED_UI_TRANSACTION",
+      "evidence": {
+        "mrId": "cmxyfqldo0001o402muey7ck8",
+        "mrNumber": "MR-2026-0002-2A286F",
+        "approverId": "qa_pm_RYFMGJA",
+        "afterBalance": {
+          "id": "cra_qa_a_ablk_RYFMGJA",
+          "resourceCode": "A-BLK",
+          "resourceUomNormalized": "pc",
+          "activeApprovedQty": 12500,
+          "openMrReservedQty": 800,
+          "openCommittedPoQty": 0,
+          "deliveredReceivedQty": 0,
+          "consumedIssuedQty": 0,
+          "availablePhysicalStockQty": 0,
+          "remainingProcurementQty": 11700
+        }
+      }
+    },
+    {
+      "id": "MRF-06",
+      "qId": "Q130",
+      "name": "Hosted UI Canvassing visibility for both approved MRFs + draft canvass creation with A-BLK/pc/300 & no duplicate allocation",
+      "status": "HOSTED_IDENTICAL_BUILD_PASS",
+      "detail": "bothVisible=true, canvassId=cmxyfrh0y0001p602lbmqw9h0, canvassNo=CANV-2026-0001-7F68FA, physicalDetailOk=true, noDupAllocation=true, 5xx=0",
+      "executionMode": "HOSTED_UI_TRANSACTION",
+      "evidence": {
+        "canvass1Id": "cmxyfrh0y0001p602lbmqw9h0",
+        "canvass1Number": "CANV-2026-0001-7F68FA",
+        "mr1Id": "cmxyfof7y0001o3029qmzzfy8",
+        "mr2Id": "cmxyfqldo0001o402muey7ck8"
+      }
+    },
+    {
+      "id": "PRESERVE-01",
+      "qId": "Q122",
+      "name": "Owner live Neon branch (br-hidden-snow-bmzwam9u) & both pending Owner MRFs 100% untouched",
+      "status": "HOSTED_READ_ONLY_PASS",
+      "detail": "projects=2, totalMrfs=6, docs=99, ownerMrfs=[\"MR-2026-0003-05CB41:FOR_REVIEW:null\",\"MR-2026-0004-41CEB7:FOR_REVIEW:null\"], aBlkRemaining=12500"
+    }
+  ],
+  "defectsFound": [],
+  "remainingWork": "Hosted cross-module chains H01–H18, negative/failure tests, Q121–Q150 qualification, financial/inventory parity, cleanup, and final readiness deliverables."
+}
