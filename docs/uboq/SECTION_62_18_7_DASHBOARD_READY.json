@@ -1,0 +1,115 @@
+{
+  "notification": "ACCOMPLISHMENT_DASHBOARD_READY",
+  "verifiedAtManila": "2026-12-23T03:17:27+08:00",
+  "startedAtManila": "2026-12-23T03:16:48+08:00",
+  "environmentClassification": "HOSTED_STABLE_READ_ONLY_VERIFICATION",
+  "stableTrainingUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+  "directLinks": {
+    "accomplishmentsHub": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app/accomplishments",
+    "northpoint": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app/accomplishments?projectId=080a0f20-8f96-59e1-82c1-be0c65a91933",
+    "rivergate": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app/accomplishments?projectId=c25e07ac-2f5f-5073-937e-428fb95ef72e",
+    "progressBillings": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app/progress-billings"
+  },
+  "deployedSha": "9999e69239e3574f6d1acc2f3d285517690012ee",
+  "frontendDeployId": "dpl_EuceAMoRVXuhcB5VFaGkzzk2pMEq",
+  "backendDeployId": "dpl_7Kg6okCAaDifZhmeF2mBT2wYe5yb",
+  "testedRoles": [
+    "PROJECT_DIRECTOR (director@training.onesystemserp.local)",
+    "PROJECT_ENGINEER (eng.a@training.onesystemserp.local)"
+  ],
+  "verifiedCounts": {
+    "northpoint": {
+      "accomplishments": 1,
+      "billings": 1,
+      "collections": 1,
+      "originalContract": 11200000,
+      "revisedContract": 11760000,
+      "approvedAccomplishment": 2520000,
+      "netDue": 2217600,
+      "collected": 1500000,
+      "outstanding": 717600,
+      "status": "PARTIALLY_PAID"
+    },
+    "rivergate": {
+      "accomplishments": 1,
+      "billings": 1,
+      "collections": 1,
+      "originalContract": 16800000,
+      "revisedContract": 17080000,
+      "approvedAccomplishment": 3920000,
+      "netDue": 3449600,
+      "collected": 2000000,
+      "outstanding": 1449600,
+      "status": "PARTIALLY_PAID"
+    }
+  },
+  "preservation": {
+    "accMatch": true,
+    "billMatch": true,
+    "payMatch": true,
+    "poMatch": true,
+    "ablkMatch": true,
+    "accCount": 2,
+    "billCount": 2,
+    "payCount": 2
+  },
+  "allPass": true,
+  "checks": [
+    {
+      "id": "DASH-01",
+      "title": "Authorized Director portfolio view displays both Northpoint and Rivergate once (no duplicate cards)",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "rowA=1 rowB=1"
+    },
+    {
+      "id": "DASH-02",
+      "title": "Northpoint single-project view displays TRN-A Claim 1, PB-2026-001-9731, reconciled balances, and zero Rivergate leakage",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "claim=true billing=true contracts=true noLeak=true"
+    },
+    {
+      "id": "DASH-03",
+      "title": "Empty legacy templates show non-misleading message and do not hide existing transactions",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "msg=\"Existing accomplishments and billings are available. No optional templates uploaded.\""
+    },
+    {
+      "id": "DASH-04",
+      "title": "Northpoint Progress Billings tab reconciles Gross, Retention (252k), WHT (50.4k), Net Due (2,217.6k), Collected (1.5M), Outstanding (717.6k)",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "row=\"PB-2026-001-97313 BOQ item(s) · 1 payment record(s)Dec 21, 2026₱2,520,000.00Ret: -₱252,000.00WHT: -₱50,400.00₱2,217,600.00₱1,500,000.00₱717,\""
+    },
+    {
+      "id": "DASH-05",
+      "title": "Universal Back Button works cleanly from single-project accomplishment drill-down",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "returned=https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app/accomplishments"
+    },
+    {
+      "id": "DASH-06",
+      "title": "Rivergate single-project view displays TRN-B Claim 1, PB-2026-001-6904, reconciled balances, and zero Northpoint leakage",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "claim=true billing=true contracts=true noLeak=true"
+    },
+    {
+      "id": "DASH-07",
+      "title": "Project Engineer A sees only Northpoint and is blocked with ACCESS RESTRICTED when requesting Rivergate URL",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "onlyNorthpoint=true crossDenied=true"
+    },
+    {
+      "id": "DASH-08",
+      "title": "Live Owner Neon br-hidden-snow-bmzwam9u fingerprints 100% preserved (zero mutations or duplicates)",
+      "status": "PASS",
+      "classification": "HOSTED_STABLE_READ_ONLY_PASS",
+      "detail": "{\"accMatch\":true,\"billMatch\":true,\"payMatch\":true,\"poMatch\":true,\"ablkMatch\":true,\"accCount\":2,\"billCount\":2,\"payCount\":2}"
+    }
+  ]
+}

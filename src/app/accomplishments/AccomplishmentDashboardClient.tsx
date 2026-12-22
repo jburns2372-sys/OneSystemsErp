@@ -31,6 +31,7 @@ import {
 import ProjectAccomplishmentRowActions from '@/app/projects/[id]/ProjectAccomplishmentRowActions';
 import ProjectBillingRowActions from '@/app/projects/[id]/ProjectBillingRowActions';
 import ApplicableRulesPanel from '@/components/ApplicableRulesPanel';
+import { ACCOMPLISHMENT_REPORT_CATALOG } from '@/lib/accomplishments/report-catalog';
 import type {
   AccomplishmentDashboardTab,
   UnifiedAccomplishmentsWorkspaceData,
@@ -1015,6 +1016,11 @@ export default function AccomplishmentDashboardClient({
                             accomplishmentId={acc.id}
                             status={acc.status}
                             allItemsInspected={acc.allItemsInspected}
+                            canInspect={caps.canInspect}
+                            canEndorse={caps.canEndorse}
+                            canApprove={caps.canApproveAccomplishment}
+                            isSelfPreparer={Boolean(acc.preparedById && acc.preparedById === workspace.actorUserId)}
+                            hasEndorsement={Boolean(acc.endorsedById)}
                           />
                           {acc.status === 'APPROVED' && caps.canGenerateBilling && (
                             <Link
@@ -1243,6 +1249,66 @@ export default function AccomplishmentDashboardClient({
       {/* =================================================================== */}
       {activeTab === 'documents' && (
         <section data-testid="panel-accomplishments-documents" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* Automatic Authoritative Excel & PDF Report Generation (All 16 §19 Reports) */}
+          <div data-testid="accomplishments-report-exports-panel" style={{ background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '18px' }}>
+            <div style={{ marginBottom: '12px' }}>
+              <h2 style={{ margin: '0 0 4px', fontSize: '1.05rem', color: '#fff' }}>
+                Automatic Authoritative Document Generation (Excel &amp; PDF — 16 Reports)
+              </h2>
+              <p style={{ margin: 0, fontSize: '0.82rem', color: '#94a3b8' }}>
+                Generated directly from verified ERP accomplishment, billing, collection, and schedule records. Includes project identity, cut-off date, DRAFT watermark when unapproved, and blank signatory lines (never fabricated signatures).
+              </p>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '10px' }}>
+              {ACCOMPLISHMENT_REPORT_CATALOG.map((rep) => {
+                const blockedEvm = rep.code === 'EVM' && !caps.canViewCostingAndEvm;
+                return (
+                  <div
+                    key={rep.code}
+                    data-testid={`report-export-card-${rep.code}`}
+                    style={{
+                      padding: '12px',
+                      borderRadius: '10px',
+                      background: 'rgba(0,0,0,0.25)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '10px',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}>
+                        {rep.number}. {rep.title}
+                      </div>
+                      <div style={{ fontSize: '0.73rem', color: '#94a3b8', marginTop: '2px' }}>{rep.description}</div>
+                    </div>
+                    {blockedEvm ? (
+                      <span style={{ fontSize: '0.72rem', color: '#fbbf24', whiteSpace: 'nowrap' }}>Cost Role Only</span>
+                    ) : (
+                      <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                        <a
+                          href={`/api/accomplishments/export?projectId=${project.id}&report=${rep.code}&format=xlsx`}
+                          data-testid={`export-xlsx-${rep.code}`}
+                          style={{ padding: '6px 10px', borderRadius: '6px', background: '#059669', color: '#fff', fontSize: '0.74rem', fontWeight: 700, textDecoration: 'none' }}
+                        >
+                          XLSX
+                        </a>
+                        <a
+                          href={`/api/accomplishments/export?projectId=${project.id}&report=${rep.code}&format=pdf`}
+                          data-testid={`export-pdf-${rep.code}`}
+                          style={{ padding: '6px 10px', borderRadius: '6px', background: '#2563eb', color: '#fff', fontSize: '0.74rem', fontWeight: 700, textDecoration: 'none' }}
+                        >
+                          PDF
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Templates and Legacy Files (Preserved Optional Compatibility) */}
           <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '18px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
