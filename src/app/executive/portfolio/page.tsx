@@ -70,7 +70,8 @@ export default async function ExecutivePortfolioPage() {
               <tr style={{ backgroundColor: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
                 <th style={{ padding: '16px 24px', fontSize: '0.75rem', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase' }}>Project Name</th>
                 <th style={{ padding: '16px 24px', fontSize: '0.75rem', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase' }}>Status</th>
-                <th style={{ padding: '16px 24px', fontSize: '0.75rem', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase' }}>Contract Amounts</th>
+                <th style={{ padding: '16px 24px', fontSize: '0.75rem', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase' }}>Contract &amp; Materials Budget</th>
+                <th style={{ padding: '16px 24px', fontSize: '0.75rem', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase' }}>Forecast Margin</th>
                 <th style={{ padding: '16px 24px', fontSize: '0.75rem', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase' }}>Billed Progress</th>
                 <th style={{ padding: '16px 24px', fontSize: '0.75rem', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase' }}>Timeline</th>
                 <th style={{ padding: '16px 24px', fontSize: '0.75rem', fontWeight: 600, color: '#4b5563', textTransform: 'uppercase' }}>AI Risk Level</th>
@@ -95,10 +96,50 @@ export default async function ExecutivePortfolioPage() {
                       </span>
                     </td>
                     <td style={{ padding: '16px 24px', fontWeight: 500, color: '#374151' }}>
-                      <div><strong style={{color: '#111827'}}>Revised:</strong> {formatCurrency(project.revisedAmount)}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '4px' }}>
-                        <strong>Materials:</strong> {formatCurrency(project.consolidatedCost)}
+                      <div><strong style={{color: '#111827'}}>Revised Contract:</strong> {formatCurrency(project.revisedAmount)}</div>
+                      <div data-testid={`portfolio-materials-${project.id}`} style={{ fontSize: '0.75rem', color: '#475569', marginTop: '4px' }}>
+                        <strong>Materials (Target):</strong>{' '}
+                        {project.hasDecomposedMaterials && project.consolidatedCost != null
+                          ? formatCurrency(project.consolidatedCost)
+                          : 'Pending Decomposition'}
                       </div>
+                    </td>
+                    <td style={{ padding: '16px 24px', whiteSpace: 'nowrap' }}>
+                      {project.profitabilityHealthTier === 'RESTRICTED' ? (
+                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Role-Scoped</span>
+                      ) : project.forecastMarginPct != null ? (
+                        <div>
+                          <div style={{ fontWeight: 700, color: '#0f172a' }}>{Number(project.forecastMarginPct).toFixed(2)}%</div>
+                          <span
+                            style={{
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              padding: '2px 7px',
+                              borderRadius: '9999px',
+                              backgroundColor:
+                                project.profitabilityHealthTier === 'GREEN'
+                                  ? '#d1fae5'
+                                  : project.profitabilityHealthTier === 'AMBER'
+                                    ? '#fef3c7'
+                                    : project.profitabilityHealthTier === 'ORANGE'
+                                      ? '#ffedd5'
+                                      : '#fee2e2',
+                              color:
+                                project.profitabilityHealthTier === 'GREEN'
+                                  ? '#065f46'
+                                  : project.profitabilityHealthTier === 'AMBER'
+                                    ? '#92400e'
+                                    : project.profitabilityHealthTier === 'ORANGE'
+                                      ? '#9a3412'
+                                      : '#991b1b',
+                            }}
+                          >
+                            {project.profitabilityHealthTier}
+                          </span>
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Incomplete</span>
+                      )}
                     </td>
                     <td style={{ padding: '16px 24px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

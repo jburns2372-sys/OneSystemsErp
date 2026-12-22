@@ -3,8 +3,12 @@ import { Router, Request, Response } from 'express';
 import { backendPrisma } from '../lib/prismaRls';
 import { assertBackendProjectAccess } from '../lib/uboq/backendResourceGuard';
 import {
+  buildVariationOrderBridgeItems,
   computeCanonicalProjectProfitability,
+  DEFAULT_OSIPI_PROFITABILITY_POLICY,
+  evaluateProfitabilityHealthTier,
   isNonMaterialWorkActivityLabel,
+  resolveEffectivePolicy,
   round2,
   stripVat,
 } from '../lib/uboq/costIntegrityEngine';
@@ -57,11 +61,16 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       billings,
       payments,
       commitmentLedger,
+      policyRows,
+      scenarioRows,
     ] = await Promise.all([
       prisma.project.findUniqueOrThrow({
         where: { id: projectId },
         include: {
-          variationOrders: { where: { currentStatus: 'APPROVED' } },
+          variationOrders: {
+            where: { currentStatus: 'APPROVED' },
+            include: { items: true },
+          },
         },
       }),
       prisma.awardedBOQItem.findMany({
@@ -83,7 +92,18 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       prisma.uboqCanonicalResourceAccount
         .findMany({
           where: { projectId },
-          include: { prrVersions: { orderBy: { versionNumber: 'asc' } } },
+          include: {
+            prrVersions: {
+              orderBy: { versionNumber: 'asc' },
+              include: {
+                workItemAllocations: {
+                  include: {
+                    phaseLine: { select: { itemCode: true, awardedBoqItemId: true } },
+                  },
+                },
+              },
+            },
+          },
         })
         .catch(() => []),
       prisma.procurementBenchmarkItem
@@ -171,6 +191,21 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       prisma.commitmentLedger.findMany({
         where: { projectId, status: 'ACTIVE' },
       }),
+      prisma.projectProfitabilityPolicy
+        .findMany({
+          where: {
+            isActive: true,
+            OR: [{ projectId }, { projectId: null, policyScope: 'COMPANY_DEFAULT' }],
+          },
+          orderBy: { updatedAt: 'desc' },
+        })
+        .catch(() => []),
+      prisma.projectCostScenario
+        .findMany({
+          where: { projectId, status: 'ACTIVE_SCENARIO' },
+          orderBy: [{ versionNumber: 'desc' }, { createdAt: 'desc' }],
+        })
+        .catch(() => []),
     ]);
 
     const approvedAwarded = awardedItemsRaw.filter((i) => i.status === 'APPROVED');
@@ -195,10 +230,87 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       contractorTargetRows.map((t) => t.supersedesId).filter(Boolean)
     );
     const activeTargetRows = contractorTargetRows.filter((t) => !supersededTargetIds.has(t.id));
-    const contractorTargetDirectCost = activeTargetRows.reduce((s, t) => s + Number(t.targetDirectCostAmt || 0), 0);
-    const contractorTargetTotalCost = activeTargetRows.reduce((s, t) => s + Number(t.targetTotalCost || 0), 0);
-    const contractorTargetRestrictedByRole =
-      activeTargetRows.length === 0 && !EXECUTIVE_TARGET_BUDGET_ROLES.has(userRole);
+    const isExecutiveActor = EXECUTIVE_TARGET_BUDGET_ROLES.has(userRole);
+    const contractorTargetDirectCost = isExecutiveActor
+      ? activeTargetRows.reduce((s, t) => s + Number(t.targetDirectCostAmt || 0), 0)
+      : 0;
+    const contractorTargetTotalCost = isExecutiveActor
+      ? activeTargetRows.reduce((s, t) => s + Number(t.targetTotalCost || 0), 0)
+      : 0;
+    const contractorTargetRestrictedByRole = !isExecutiveActor;
+
+    // Resolve active Profitability Policy (project override -> company default -> OSIPI 20% fallback)
+    const projectPolicyRow = (policyRows || []).find((p: any) => p.projectId === projectId);
+    const companyPolicyRow = (policyRows || []).find((p: any) => p.projectId === null && p.policyScope === 'COMPANY_DEFAULT');
+    const selectedPolicyRow = projectPolicyRow || companyPolicyRow || null;
+    const effectivePolicy = resolveEffectivePolicy(
+      selectedPolicyRow
+        ? {
+            policyName: selectedPolicyRow.policyName,
+            policyScope: selectedPolicyRow.policyScope,
+            minTargetMarginPct: Number(selectedPolicyRow.minTargetMarginPct),
+            maxTotalCostRatioPct: Number(selectedPolicyRow.maxTotalCostRatioPct),
+            greenThresholdPct: Number(selectedPolicyRow.greenThresholdPct),
+            amberThresholdPct: Number(selectedPolicyRow.amberThresholdPct),
+            orangeThresholdPct: Number(selectedPolicyRow.orangeThresholdPct),
+            redThresholdPct: Number(selectedPolicyRow.redThresholdPct),
+            taxMode: selectedPolicyRow.taxMode,
+            applicableVatRatePct:
+              selectedPolicyRow.applicableVatRatePct !== null && selectedPolicyRow.applicableVatRatePct !== undefined
+                ? Number(selectedPolicyRow.applicableVatRatePct)
+                : vatRatePct,
+            profitDefinition: selectedPolicyRow.profitDefinition,
+            indirectOverheadPctRef: Number(selectedPolicyRow.indirectOverheadPctRef),
+            adminAllocationPctRef: Number(selectedPolicyRow.adminAllocationPctRef),
+            contingencyPctRef: Number(selectedPolicyRow.contingencyPctRef),
+          }
+        : DEFAULT_OSIPI_PROFITABILITY_POLICY,
+      vatRatePct
+    );
+
+    // Independent Variation Order Cost Bridge (executive-only; reconstructed from explicit VO cost fields or PRR v1->v2 + DUPA)
+    const voBridgeItems = isExecutiveActor
+      ? buildVariationOrderBridgeItems({
+          approvedVariationOrders: project.variationOrders || [],
+          awardedItems: activeAwardedItems,
+          agencyBaselines,
+          canonicalAccounts,
+        })
+      : [];
+
+    // Separately Versioned Training / Recovery Scenarios (strictly executive-only — stripped completely for non-exec!)
+    const mappedScenarios = isExecutiveActor
+      ? (scenarioRows || []).map((sc: any) => {
+          const marginPct = Number(sc.targetMarginPct || 0);
+          return {
+            id: sc.id,
+            scenarioCode: sc.scenarioCode,
+            scenarioName: sc.scenarioName,
+            scenarioType: sc.scenarioType,
+            isSynthetic: Boolean(sc.isSynthetic),
+            versionNumber: Number(sc.versionNumber || 1),
+            status: sc.status,
+            netRevenueBasis: Number(sc.netRevenueBasis || 0),
+            materialsBudget: Number(sc.materialsBudget || 0),
+            directLaborBudget: Number(sc.directLaborBudget || 0),
+            equipmentBudget: Number(sc.equipmentBudget || 0),
+            subcontractBudget: Number(sc.subcontractBudget || 0),
+            otherDirectBudget: Number(sc.otherDirectBudget || 0),
+            totalDirectCost: Number(sc.totalDirectCost || 0),
+            projectOverheadBudget: Number(sc.projectOverheadBudget || 0),
+            administrationBudget: Number(sc.administrationBudget || 0),
+            contingencyBudget: Number(sc.contingencyBudget || 0),
+            otherIndirectBudget: Number(sc.otherIndirectBudget || 0),
+            totalIndirectCost: Number(sc.totalIndirectCost || 0),
+            totalBudgetedCost: Number(sc.totalBudgetedCost || 0),
+            targetProfit: Number(sc.targetProfit || 0),
+            targetMarginPct: marginPct,
+            targetMarkupPct: Number(sc.targetMarkupPct || 0),
+            healthTier: evaluateProfitabilityHealthTier(marginPct, effectivePolicy, 'COMPLETE'),
+            assumptions: sc.assumptionsJson && typeof sc.assumptionsJson === 'object' ? sc.assumptionsJson : undefined,
+          };
+        })
+      : [];
 
     // Layer D & E — Master Materials List & Consumption vs Warehouse Inventory Asset
     let masterMaterialsOriginalAgency = 0;
@@ -366,7 +478,9 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
     const result = computeCanonicalProjectProfitability({
       projectId,
       uboqGovernanceEnabled: Boolean(project.uboqGovernanceEnabled),
-      vatRatePct,
+      vatRatePct: effectivePolicy.applicableVatRatePct,
+      taxMode: effectivePolicy.taxMode,
+      policy: effectivePolicy,
       originalContractGross,
       approvedVoAdditiveGross,
       approvedVoDeductiveGross,
@@ -378,8 +492,11 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       agencyBaselineRowCount: agencyBaselines.length,
       contractorTargetDirectCost,
       contractorTargetTotalCost,
-      contractorTargetRowCount: activeTargetRows.length,
+      contractorTargetRowCount: isExecutiveActor ? activeTargetRows.length : 0,
       contractorTargetRestrictedByRole,
+      voBridgeItems,
+      voCostsAlreadyBakedInTarget: false,
+      scenarios: mappedScenarios,
       masterMaterialsOriginalAgency,
       masterMaterialsRevisedAgency,
       masterMaterialsOriginalTarget,
@@ -409,6 +526,51 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       suspectedWorkActivityNamesInMml,
     });
 
+    // Strict Section 14 Confidentiality Stripping: non-executive payloads MUST contain ZERO target cost/profit/markup/scenario values!
+    const sanitizedResult = isExecutiveActor
+      ? result
+      : {
+          ...result,
+          contractorTargetBudget: {
+            directCost: 0,
+            indirectAndOverhead: 0,
+            fullCostTarget: null,
+            available: false,
+            restrictedByRole: true,
+          },
+          variationOrderBridge: null,
+          scenarios: [],
+          targetProfit: null,
+          targetMarginPct: null,
+          targetMarkupPct: null,
+          forecastProfit: null,
+          forecastMarginPct: null,
+          forecastMarkupPct: null,
+          staticBaselineEac: null,
+          staticBaselineProfit: null,
+          staticBaselineMarginPct: null,
+          estimateAtCompletionEac: null,
+          uncommittedEtc: null,
+          executionVarianceVsTarget: null,
+          budgetRemainingVsTarget: null,
+          targetExecutionCost: 0,
+          targetProfitMargin: 0,
+          veSavings: 0,
+          policyMetrics: {
+            ...result.policyMetrics,
+            forecastMarginPct: null,
+            forecastMarkupPct: null,
+            targetMarginPct: null,
+            targetMarkupPct: null,
+            forecastCostRatioPct: null,
+            profitShortfall: null,
+            requiredCostRecovery: null,
+            meetsMarginPolicy: null,
+            availableContingency: null,
+            remainingSpendingCapacity: null,
+          },
+        };
+
     // Per-WBS / BOQ-Level Profitability (Consistent Ex-VAT Basis + ADE & Contractor Target breakdown!)
     const adeByAwardedId = new Map<string, number>();
     for (const b of agencyBaselines) {
@@ -416,9 +578,11 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       if (aid) adeByAwardedId.set(aid, (adeByAwardedId.get(aid) || 0) + Number(b.estimatedDirectCost || 0));
     }
     const targetByAwardedId = new Map<string, number>();
-    for (const t of activeTargetRows) {
-      const aid = t.phaseLine?.awardedBoqItemId;
-      if (aid) targetByAwardedId.set(aid, (targetByAwardedId.get(aid) || 0) + Number(t.targetTotalCost || 0));
+    if (isExecutiveActor) {
+      for (const t of activeTargetRows) {
+        const aid = t.phaseLine?.awardedBoqItemId;
+        if (aid) targetByAwardedId.set(aid, (targetByAwardedId.get(aid) || 0) + Number(t.targetTotalCost || 0));
+      }
     }
 
     const boqLevelDetails = activeAwardedItems.map((item) => {
@@ -429,12 +593,20 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
         .filter((entry) => entry.awardedBoqItemId === item.id)
         .reduce((sum, entry) => sum + Number(entry.remainingCommitment || 0), 0);
 
-      const awardedGross = Number(item.revisedContractAmount || item.totalCost || 0);
-      const awardedExVat = stripVat(awardedGross, vatRatePct);
+      const awardedGross = Number(
+        item.revisedContractAmount !== null && item.revisedContractAmount !== undefined && Number(item.approvedClientVoQuantity || 0) !== 0
+          ? item.revisedContractAmount
+          : item.revisedContractAmount || item.totalCost || 0
+      );
+      const awardedExVat = stripVat(awardedGross, effectivePolicy.applicableVatRatePct);
       const itemAde = round2(adeByAwardedId.get(item.id) || 0);
-      const itemTarget = targetByAwardedId.has(item.id) ? round2(targetByAwardedId.get(item.id)!) : null;
+      const itemTarget = isExecutiveActor && targetByAwardedId.has(item.id) ? round2(targetByAwardedId.get(item.id)!) : null;
       const eacItem = itemTarget !== null ? round2(Math.max(itemTarget, itemActualCost + itemCommittedCost)) : null;
-      const forecastVariance = eacItem !== null ? round2(awardedExVat - eacItem) : round2(awardedExVat - (itemActualCost + itemCommittedCost));
+      const forecastVariance = isExecutiveActor
+        ? eacItem !== null
+          ? round2(awardedExVat - eacItem)
+          : round2(awardedExVat - (itemActualCost + itemCommittedCost))
+        : null;
 
       return {
         id: item.id,
@@ -446,14 +618,14 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
         contractorTargetCost: itemTarget,
         actualCost: round2(itemActualCost + itemCommittedCost),
         variance: forecastVariance,
-        status: forecastVariance >= 0 ? 'PROFITABLE' : 'OVERRUN',
+        status: !isExecutiveActor ? 'ROLE_SCOPED' : (forecastVariance ?? 0) >= 0 ? 'PROFITABLE' : 'OVERRUN',
       };
     });
 
     return res.json({
       success: true,
       data: {
-        ...result,
+        ...sanitizedResult,
         boqLevelDetails,
       },
     });

@@ -18,18 +18,20 @@ const REPO_ROOT = path.resolve(path.dirname(__filename), '..', '..');
 const QUAL_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-16-qualification-receipt.json');
 const QUAL_Q31_Q45_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-18-q31-q45-qualification-receipt.json');
 const QUAL_Q46_Q55_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-18-q46-q55-qualification-receipt.json');
+const QUAL_Q56_Q70_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'SECTION_62_18_1_Q56_Q70_ASSURANCE_RECEIPT.json');
 
 export const MANDATORY_G10_CHECKS = [
   { id: 'FROZEN_BASELINE_INTEGRITY', gate: 'G10 / G15', severity: 'CRITICAL', desc: '13/13 frozen R2 baseline source files exact LF-SHA256 match' },
   { id: 'FINANCIAL_AND_INVENTORY_RECONCILIATION', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Zero unexplained financial variance (PHP 0.00), zero duplicate postings, zero cross-project contamination' },
   { id: 'MANDATORY_NEXT_ACTION_HANDOFFS', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'All non-terminal business transactions have an eligible authorized next action and zero self-approval' },
-  { id: 'DB_SECURITY_RLS_AND_PERMISSION_DRIFT', gate: 'G10 / G14', severity: 'CRITICAL', desc: '57/57 migrations, >=182 FORCE RLS tables, 0/9 internal tables readable, 0 OBS-PERM-01..04 drift' },
+  { id: 'DB_SECURITY_RLS_AND_PERMISSION_DRIFT', gate: 'G10 / G14', severity: 'CRITICAL', desc: '62/62 migrations, >=184 FORCE RLS tables, 0/9 internal tables readable, 0 OBS-PERM-01..04 drift' },
   { id: 'DOCUMENT_STORAGE_AND_ACCESS_CONTROL', gate: 'G10 / G14', severity: 'CRITICAL', desc: 'Vault document references intact and role/confidentiality policies enforced' },
   { id: 'CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30', gate: 'G10', severity: 'CRITICAL', desc: 'All applicable Q01-Q30 controlled failure detectors qualified PASS' },
   { id: 'INDEPENDENT_DELTA_SECURITY_AND_REGRESSIONS', gate: 'G10 / G11', severity: 'CRITICAL', desc: 'Independent delta security review PASS (0 CRITICAL/HIGH) and mandatory regression suites PASS' },
   { id: 'BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD', gate: 'G10 / G11', severity: 'CRITICAL', desc: 'All mandatory business scenarios populated (zero-record false-pass prevented) and Q31-Q45 qualified PASS' },
-  { id: 'MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Production (#14-#61) and Preview (#46-#61) migration plans verified against authoritative 61-migration manifest (Q45)' },
+  { id: 'MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Production (#14-#62) and Preview (#46-#62) migration plans verified against authoritative 62-migration manifest (Q45)' },
   { id: 'FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Separated cost layers (Contract vs ADE vs Full-Cost Target vs Decomposed Physical MML vs Benchmark), VAT-consistent profitability, and Q46-Q55 qualified PASS' },
+  { id: 'UNIVERSAL_COSTING_PROFITABILITY_POLICY_AND_Q56_Q70_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Configurable 20% margin policy, VO cost bridge, weighted portfolio profitability, universal BOQ classifier, executive confidentiality, and Q56-Q70 + unseen 3rd project qualified PASS' },
 ];
 
 export const VALID_CHECK_STATES = new Set(['PASS', 'FAIL', 'MISSING', 'SKIPPED', 'CANCELLED']);
@@ -199,6 +201,28 @@ export async function collectLiveReleaseEvidence({
           ),
         };
 
+  // Section 62.18.1 Check #11: Universal Costing, 20% Policy Governance, VO Bridge & Q56-Q70 Guard
+  const q56Obj = fs.existsSync(QUAL_Q56_Q70_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(QUAL_Q56_Q70_RECEIPT_PATH, 'utf8')) : null;
+  const q56Ok = Boolean(
+    q56Obj &&
+      q56Obj.verdict === 'PASS' &&
+      q56Obj.qualifiedPassed === 15 &&
+      q56Obj.unseenThirdProjectValidation?.verdict === 'PASS'
+  );
+  const universalCostingEntry = !q56Obj
+    ? { status: 'MISSING', detail: 'Q56-Q70 universal costing qualification receipt missing', findings: [] }
+    : q56Ok
+      ? {
+          status: 'PASS',
+          detail: `Q56-Q70 15/15 PASS + unseen 3rd project (${q56Obj.unseenThirdProjectValidation.projectCode}) PASS`,
+          findings: [],
+        }
+      : {
+          status: 'FAIL',
+          detail: `Q56-Q70=${q56Obj.qualifiedPassed}/${q56Obj.applicableScenarios}, unseen3rd=${q56Obj.unseenThirdProjectValidation?.verdict}`,
+          findings: (q56Obj.scenarios || []).filter((s) => s.status !== 'PASS'),
+        };
+
   return {
     FROZEN_BASELINE_INTEGRITY: {
       status: frozen.fail === 0 ? 'PASS' : 'FAIL',
@@ -228,6 +252,7 @@ export async function collectLiveReleaseEvidence({
     BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD: completenessEntry,
     MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD: migPlanEntry,
     FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD: costLayerEntry,
+    UNIVERSAL_COSTING_PROFITABILITY_POLICY_AND_Q56_Q70_GUARD: universalCostingEntry,
   };
 }
 

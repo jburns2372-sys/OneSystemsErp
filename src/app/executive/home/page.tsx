@@ -134,12 +134,104 @@ export default async function ExecutiveHomePage() {
         <KpiCard 
           title="Total Actual Costs" 
           value={formatCurrency(data.totalActualCost)} 
-          subValue={`Cost to Date: ${formatPercent(data.costToDateRatio)}`}
+          subValue={`Cost to Date (Consumption Basis): ${formatPercent(data.costToDateRatio)}`}
           icon="💸" 
           trend={data.totalContractAmount > 0 && data.costToDateRatio > data.overallProgressPercentage ? 'Costs exceed billing progress' : undefined}
           trendPositive={data.costToDateRatio <= data.overallProgressPercentage}
         />
       </div>
+
+      {/* Executive-Only Weighted Consolidated Portfolio Profitability & 20% Policy Governance */}
+      {data.canViewExecutiveProfitability && data.portfolioProfitability && (
+        <div
+          data-testid="executive-weighted-portfolio-profitability"
+          style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '12px',
+            padding: '22px 24px',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+            border: '1px solid #cbd5e1',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a' }}>
+                Weighted Consolidated Portfolio Profitability (Ex-VAT · Reconciled Post-VO Forecast)
+              </h3>
+              <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: '#475569' }}>
+                {data.portfolioProfitability.policyName} (Min Margin {Number(data.portfolioProfitability.minTargetMarginPct).toFixed(0)}% / Max Cost{' '}
+                {Number(data.portfolioProfitability.maxTotalCostRatioPct).toFixed(0)}%) &bull; Weighted Formula: SUM(Forecast Profit) ÷ SUM(Net Revenue)
+              </p>
+            </div>
+            <span
+              data-testid="executive-portfolio-health-badge"
+              style={{
+                padding: '5px 12px',
+                borderRadius: '999px',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                backgroundColor:
+                  data.portfolioProfitability.healthTier === 'GREEN'
+                    ? '#d1fae5'
+                    : data.portfolioProfitability.healthTier === 'AMBER'
+                      ? '#fef3c7'
+                      : data.portfolioProfitability.healthTier === 'ORANGE'
+                        ? '#ffedd5'
+                        : data.portfolioProfitability.healthTier === 'INCOMPLETE'
+                          ? '#f1f5f9'
+                          : '#fee2e2',
+                color:
+                  data.portfolioProfitability.healthTier === 'GREEN'
+                    ? '#065f46'
+                    : data.portfolioProfitability.healthTier === 'AMBER'
+                      ? '#92400e'
+                      : data.portfolioProfitability.healthTier === 'ORANGE'
+                        ? '#9a3412'
+                        : data.portfolioProfitability.healthTier === 'INCOMPLETE'
+                          ? '#334155'
+                          : '#991b1b',
+              }}
+            >
+              HEALTH: {data.portfolioProfitability.healthTier}
+            </span>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '16px' }}>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Net Revenue (Ex-VAT)</div>
+              <div data-testid="exec-net-rev" style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                {formatCurrency(data.portfolioProfitability.totalNetRevenueExVat)}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Reconciled Forecast EAC</div>
+              <div data-testid="exec-forecast-eac" style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                {data.portfolioProfitability.totalForecastEac != null ? formatCurrency(data.portfolioProfitability.totalForecastEac) : 'Incomplete'}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Forecast Profit (Before Tax)</div>
+              <div data-testid="exec-forecast-profit" style={{ fontSize: '1.25rem', fontWeight: 700, color: (data.portfolioProfitability.totalForecastProfit ?? 0) >= 0 ? '#059669' : '#dc2626', marginTop: '4px' }}>
+                {data.portfolioProfitability.totalForecastProfit != null ? formatCurrency(data.portfolioProfitability.totalForecastProfit) : 'Incomplete'}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Weighted Margin / Markup</div>
+              <div data-testid="exec-weighted-margin" style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a', marginTop: '4px' }}>
+                {data.portfolioProfitability.weightedForecastMarginPct != null
+                  ? `${Number(data.portfolioProfitability.weightedForecastMarginPct).toFixed(2)}% (Markup ${Number(data.portfolioProfitability.weightedForecastMarkupPct ?? 0).toFixed(2)}%)`
+                  : 'Incomplete'}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Policy Shortfall vs 20%</div>
+              <div data-testid="exec-policy-shortfall" style={{ fontSize: '1.25rem', fontWeight: 700, color: (data.portfolioProfitability.totalProfitShortfall ?? 0) > 0 ? '#c2410c' : '#059669', marginTop: '4px' }}>
+                {data.portfolioProfitability.totalProfitShortfall != null ? formatCurrency(data.portfolioProfitability.totalProfitShortfall) : '—'}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Secondary Financial KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>

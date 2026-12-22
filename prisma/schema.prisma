@@ -228,6 +228,8 @@ model Project {
   uboqSignedRoundTripPackages     UboqSignedRoundTripPackage[]
   uboqRoundTripImportSubmissions  UboqRoundTripImportSubmission[]
   uboqTreasuryOpeningBalances     UboqTreasuryOpeningBalance[]
+  profitabilityPolicies           ProjectProfitabilityPolicy[]
+  costScenarios                   ProjectCostScenario[]
 
   employerId                     String?
   employerOwnershipEvidenceRef    String?
@@ -5582,6 +5584,70 @@ model UboqContractorTargetBudget {
 
   @@index([projectId])
   @@index([projectId, snapshotId])
+}
+
+model ProjectProfitabilityPolicy {
+  id                     String    @id @default(cuid())
+  projectId              String?
+  policyScope            String    @default("PROJECT_OVERRIDE")
+  policyName             String
+  minTargetMarginPct     Decimal   @default(20.0000) @db.Decimal(9, 4)
+  maxTotalCostRatioPct   Decimal   @default(80.0000) @db.Decimal(9, 4)
+  greenThresholdPct      Decimal   @default(20.0000) @db.Decimal(9, 4)
+  amberThresholdPct      Decimal   @default(15.0000) @db.Decimal(9, 4)
+  orangeThresholdPct     Decimal   @default(10.0000) @db.Decimal(9, 4)
+  redThresholdPct        Decimal   @default(0.0000) @db.Decimal(9, 4)
+  taxMode                String    @default("VAT_INCLUSIVE")
+  applicableVatRatePct   Decimal?  @db.Decimal(9, 4)
+  profitDefinition       String    @default("BEFORE_CORPORATE_INCOME_TAX")
+  indirectOverheadPctRef Decimal   @default(5.0000) @db.Decimal(9, 4)
+  adminAllocationPctRef  Decimal   @default(3.0000) @db.Decimal(9, 4)
+  contingencyPctRef      Decimal   @default(2.0000) @db.Decimal(9, 4)
+  isActive               Boolean   @default(true)
+  approvedById           String?
+  approvedAt             DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId])
+}
+
+model ProjectCostScenario {
+  id                    String   @id @default(cuid())
+  projectId             String
+  scenarioCode          String
+  scenarioName          String
+  scenarioType          String   @default("SYNTHETIC_TRAINING_SCENARIO")
+  isSynthetic           Boolean  @default(true)
+  versionNumber         Int      @default(1)
+  status                String   @default("ACTIVE_SCENARIO")
+  netRevenueBasis       Decimal  @default(0) @db.Decimal(18, 2)
+  materialsBudget       Decimal  @default(0) @db.Decimal(18, 2)
+  directLaborBudget     Decimal  @default(0) @db.Decimal(18, 2)
+  equipmentBudget       Decimal  @default(0) @db.Decimal(18, 2)
+  subcontractBudget     Decimal  @default(0) @db.Decimal(18, 2)
+  otherDirectBudget     Decimal  @default(0) @db.Decimal(18, 2)
+  totalDirectCost       Decimal  @default(0) @db.Decimal(18, 2)
+  projectOverheadBudget Decimal  @default(0) @db.Decimal(18, 2)
+  administrationBudget  Decimal  @default(0) @db.Decimal(18, 2)
+  contingencyBudget     Decimal  @default(0) @db.Decimal(18, 2)
+  otherIndirectBudget   Decimal  @default(0) @db.Decimal(18, 2)
+  totalIndirectCost     Decimal  @default(0) @db.Decimal(18, 2)
+  totalBudgetedCost     Decimal  @default(0) @db.Decimal(18, 2)
+  targetProfit          Decimal  @default(0) @db.Decimal(18, 2)
+  targetMarginPct       Decimal  @default(0) @db.Decimal(9, 4)
+  targetMarkupPct       Decimal  @default(0) @db.Decimal(9, 4)
+  assumptionsJson       Json     @default("{}")
+  createdById           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, scenarioCode, versionNumber])
+  @@index([projectId, status])
 }
 
 model UboqClientReceipt {

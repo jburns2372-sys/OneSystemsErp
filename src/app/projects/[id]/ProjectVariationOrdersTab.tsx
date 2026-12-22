@@ -1,17 +1,69 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import { FileSignature, PlusCircle, TrendingUp, TrendingDown, Layers, Activity } from 'lucide-react';
+import {
+  buildVariationOrderBridgeItems,
+  computeVariationOrderCostBridge,
+  DEFAULT_OSIPI_PROFITABILITY_POLICY,
+  resolveEffectivePolicy,
+} from '@/lib/uboq/cost-integrity-engine';
 
 export default async function ProjectVariationOrdersTab({ projectId }: { projectId: string }) {
-  const project = await prisma.project.findUnique({
-    where: { id: projectId }
-  });
-
-  const variationOrders = await prisma.variationOrder.findMany({
-    where: { projectId },
-    include: { items: true },
-    orderBy: { createdAt: 'desc' }
-  });
+  const [project, variationOrders, awardedItems, agencyBaselines, canonicalAccounts, contractorTargetRows, policyRows] = await Promise.all([
+    prisma.project.findUnique({ where: { id: projectId } }),
+    prisma.variationOrder.findMany({
+      where: { projectId },
+      include: { items: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.awardedBOQItem.findMany({ where: { projectId }, select: { id: true, itemCode: true, quantity: true } }).catch(() => []),
+    prisma.uboqAgencyEstimateBaseline
+      .findMany({
+        where: { projectId },
+        select: {
+          estimateMaterialCost: true,
+          estimateLaborCost: true,
+          estimateEquipmentCost: true,
+          phaseLine: { select: { itemCode: true, awardedBoqItemId: true } },
+        },
+      })
+      .catch(() => []),
+    prisma.uboqCanonicalResourceAccount
+      .findMany({
+        where: { projectId },
+        select: {
+          activeApprovedPrId: true,
+          targetResourceUnitCost: true,
+          prrVersions: {
+            orderBy: { versionNumber: 'asc' },
+            select: {
+              id: true,
+              versionNumber: true,
+              status: true,
+              requiredQty: true,
+              benchmarkUnitCost: true,
+              workItemAllocations: {
+                select: {
+                  allocatedQty: true,
+                  awardedBoqItemId: true,
+                  phaseLine: { select: { itemCode: true, awardedBoqItemId: true } },
+                },
+              },
+            },
+          },
+        },
+      })
+      .catch(() => []),
+    prisma.uboqContractorTargetBudget
+      .findMany({ where: { projectId }, select: { id: true, supersedesId: true, targetTotalCost: true } })
+      .catch(() => []),
+    prisma.projectProfitabilityPolicy
+      .findMany({
+        where: { isActive: true, OR: [{ projectId }, { projectId: null, policyScope: 'COMPANY_DEFAULT' }] },
+        orderBy: { updatedAt: 'desc' },
+      })
+      .catch(() => []),
+  ]);
 
   const originalContract = project?.contractAmount || 0;
 
@@ -156,6 +208,65 @@ export default async function ProjectVariationOrdersTab({ projectId }: { project
   const revisedContract = originalContract + totalAdditive - totalDeductive;
   
   const approvedCount = approvedVOs.length;
+
+  // Executive-only VO Cost & Profitability Impact Bridge (strictly guarded by FORCE RLS on UboqContractorTargetBudget!)
+  const supersededTargets = new Set(contractorTargetRows.map((t) => t.supersedesId).filter(Boolean));
+  const activeTargets = contractorTargetRows.filter((t) => !supersededTargets.has(t.id));
+  const staticTargetCost = activeTargets.length > 0 ? activeTargets.reduce((s, t) => s + Number(t.targetTotalCost || 0), 0) : null;
+  const vatRate = Number(project?.vatRate ?? 12);
+  const projectPol = policyRows.find((p: any) => p.projectId === projectId) || policyRows.find((p: any) => p.projectId === null) || null;
+  const effectivePolicy = resolveEffectivePolicy(
+    projectPol
+      ? {
+          taxMode: projectPol.taxMode as any,
+          applicableVatRatePct: projectPol.applicableVatRatePct != null ? Number(projectPol.applicableVatRatePct) : vatRate,
+          minTargetMarginPct: Number(projectPol.minTargetMarginPct),
+          maxTotalCostRatioPct: Number(projectPol.maxTotalCostRatioPct),
+        }
+      : DEFAULT_OSIPI_PROFITABILITY_POLICY,
+    vatRate
+  );
+  const voBridgeItems =
+    staticTargetCost !== null && approvedVOs.length > 0
+      ? buildVariationOrderBridgeItems({
+          approvedVariationOrders: approvedVOs,
+          awardedItems,
+          agencyBaselines: agencyBaselines.map((b) => ({
+            estimateMaterialCost: Number(b.estimateMaterialCost || 0),
+            estimateLaborCost: Number(b.estimateLaborCost || 0),
+            estimateEquipmentCost: Number(b.estimateEquipmentCost || 0),
+            phaseLine: b.phaseLine,
+          })),
+          canonicalAccounts: canonicalAccounts.map((a) => ({
+            activeApprovedPrId: a.activeApprovedPrId,
+            targetResourceUnitCost: Number(a.targetResourceUnitCost || 0),
+            prrVersions: (a.prrVersions || []).map((pr) => ({
+              id: pr.id,
+              versionNumber: pr.versionNumber,
+              status: pr.status,
+              requiredQty: Number(pr.requiredQty || 0),
+              benchmarkUnitCost: Number(pr.benchmarkUnitCost || 0),
+              workItemAllocations: (pr.workItemAllocations || []).map((al) => ({
+                allocatedQty: Number(al.allocatedQty || 0),
+                awardedBoqItemId: al.awardedBoqItemId,
+                phaseLine: al.phaseLine,
+              })),
+            })),
+          })),
+        })
+      : [];
+  const origExVat = vatRate > 0 ? originalContract / (1 + vatRate / 100) : originalContract;
+  const voBridge =
+    staticTargetCost !== null && voBridgeItems.length > 0
+      ? computeVariationOrderCostBridge({
+          originalRevenueExVat: origExVat,
+          originalCostForecast: staticTargetCost,
+          taxMode: effectivePolicy.taxMode,
+          vatRatePct: effectivePolicy.applicableVatRatePct,
+          items: voBridgeItems,
+        })
+      : null;
+  const fmtPhp = (n: number) => `₱ ${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -358,6 +469,80 @@ export default async function ProjectVariationOrdersTab({ projectId }: { project
           </tbody>
         </table>
       </div>
+
+      {/* Executive-Only Variation Order Cost & Profitability Impact Bridge */}
+      {voBridge && voBridge.lines.length > 0 && (
+        <div
+          data-testid="vo-tab-cost-profit-bridge"
+          style={{
+            marginTop: '24px',
+            background: 'rgba(10, 15, 30, 0.85)',
+            borderRadius: '16px',
+            border: '1px solid rgba(56, 189, 248, 0.3)',
+            padding: '20px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
+            <div>
+              <h3 style={{ margin: 0, color: '#38bdf8', fontSize: '1.08rem' }}>
+                Variation Order Cost &amp; Profitability Impact (Executive Reconciliation)
+              </h3>
+              <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: 'rgba(255,255,255,0.65)' }}>
+                Original Margin: <strong>{Number(voBridge.originalMarginPct ?? 0).toFixed(2)}%</strong> → Post-VO Forecast Margin:{' '}
+                <strong style={{ color: (voBridge.revisedMarginPct ?? 0) >= 20 ? '#34d399' : '#fb923c' }}>
+                  {Number(voBridge.revisedMarginPct ?? 0).toFixed(2)}%
+                </strong>{' '}
+                (Reconciled EAC: <strong>{fmtPhp(voBridge.revisedCostForecast)}</strong>)
+              </p>
+            </div>
+            <div style={{ fontSize: '0.82rem', color: voBridge.voNetProfitImpact >= 0 ? '#34d399' : '#f87171', fontWeight: 700 }}>
+              Net VO Profit Impact: {voBridge.voNetProfitImpact >= 0 ? '+' : ''}
+              {fmtPhp(voBridge.voNetProfitImpact)}
+            </div>
+          </div>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.6)' }}>
+                <th style={{ padding: '8px', textAlign: 'left' }}>WBS / Scope</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Rev Δ (Ex-VAT)</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Materials Δ</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Labor Δ</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Equipment Δ</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Net Cost Δ</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Profit Δ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {voBridge.lines.map((ln, idx) => (
+                <tr key={`${ln.voNumber}-${ln.wbsCode}-${idx}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                  <td style={{ padding: '8px' }}>
+                    <strong>{ln.wbsCode}</strong> · {ln.description} ({ln.originalWorkQty} → {ln.revisedWorkQty})
+                  </td>
+                  <td style={{ padding: '8px', textAlign: 'right' }}>{fmtPhp(ln.netRevenueExVat)}</td>
+                  <td style={{ padding: '8px', textAlign: 'right' }}>{fmtPhp(ln.materialDelta)}</td>
+                  <td style={{ padding: '8px', textAlign: 'right' }}>{fmtPhp(ln.laborDelta)}</td>
+                  <td style={{ padding: '8px', textAlign: 'right' }}>{fmtPhp(ln.equipmentDelta)}</td>
+                  <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700 }}>{fmtPhp(ln.netCostDelta)}</td>
+                  <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: ln.netProfitImpact >= 0 ? '#34d399' : '#f87171' }}>
+                    {fmtPhp(ln.netProfitImpact)}
+                  </td>
+                </tr>
+              ))}
+              <tr style={{ background: 'rgba(56, 189, 248, 0.1)', fontWeight: 800 }}>
+                <td style={{ padding: '10px 8px' }}>NET APPROVED VO COST BRIDGE</td>
+                <td style={{ padding: '10px 8px', textAlign: 'right' }}>{fmtPhp(voBridge.voNetRevenueExVat)}</td>
+                <td style={{ padding: '10px 8px', textAlign: 'right' }}>{fmtPhp(voBridge.voNetMaterialsDelta)}</td>
+                <td style={{ padding: '10px 8px', textAlign: 'right' }}>{fmtPhp(voBridge.voNetLaborDelta)}</td>
+                <td style={{ padding: '10px 8px', textAlign: 'right' }}>{fmtPhp(voBridge.voNetEquipmentDelta)}</td>
+                <td style={{ padding: '10px 8px', textAlign: 'right' }}>{fmtPhp(voBridge.voNetCostDelta)}</td>
+                <td style={{ padding: '10px 8px', textAlign: 'right', color: voBridge.voNetProfitImpact >= 0 ? '#34d399' : '#f87171' }}>
+                  {fmtPhp(voBridge.voNetProfitImpact)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

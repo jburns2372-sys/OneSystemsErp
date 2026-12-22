@@ -5,6 +5,14 @@ import {
 } from 'lucide-react';
 import ProjectTimelineEditor from './ProjectTimelineEditor';
 import { computeProjectTimelineMonitoring, formatHumanDateUtc } from '@/lib/projects/timeline';
+import {
+  buildVariationOrderBridgeItems,
+  computeVariationOrderCostBridge,
+  DEFAULT_OSIPI_PROFITABILITY_POLICY,
+  evaluateProfitabilityHealthTier,
+  resolveEffectivePolicy,
+  round2,
+} from '@/lib/uboq/cost-integrity-engine';
 
 export default async function ProjectSummaryTab({ projectId }: { projectId: string }) {
   const project = await prisma.project.findUnique({
@@ -45,12 +53,15 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
     costLedgers,
     canonicalAccounts,
     contractorTargetRows,
+    agencyBaselines,
+    awardedBoqItems,
+    policyRows,
     materialRequests,
     activeWorkers,
     activePOs,
   ] = await Promise.all([
     safeQuery('Variation Orders', [], () =>
-      prisma.variationOrder.findMany({ where: { projectId, currentStatus: 'APPROVED' } })
+      prisma.variationOrder.findMany({ where: { projectId, currentStatus: 'APPROVED' }, include: { items: true } })
     ),
     safeQuery('Billings & Payments', [], () =>
       prisma.billing.findMany({
@@ -101,13 +112,60 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
     safeQuery('Canonical Material Accounts', [], () =>
       prisma.uboqCanonicalResourceAccount.findMany({
         where: { projectId },
-        select: { consumedIssuedQty: true, targetResourceUnitCost: true },
+        select: {
+          activeApprovedPrId: true,
+          consumedIssuedQty: true,
+          targetResourceUnitCost: true,
+          prrVersions: {
+            orderBy: { versionNumber: 'asc' },
+            select: {
+              id: true,
+              versionNumber: true,
+              status: true,
+              requiredQty: true,
+              benchmarkUnitCost: true,
+              workItemAllocations: {
+                select: {
+                  allocatedQty: true,
+                  awardedBoqItemId: true,
+                  phaseLine: { select: { itemCode: true, awardedBoqItemId: true } },
+                },
+              },
+            },
+          },
+        },
       })
     ),
     safeQuery('Contractor Target Budget', [], () =>
       prisma.uboqContractorTargetBudget.findMany({
         where: { projectId },
         select: { id: true, supersedesId: true, targetTotalCost: true },
+      })
+    ),
+    safeQuery('Agency Direct Estimate', [], () =>
+      prisma.uboqAgencyEstimateBaseline.findMany({
+        where: { projectId },
+        select: {
+          estimateMaterialCost: true,
+          estimateLaborCost: true,
+          estimateEquipmentCost: true,
+          phaseLine: { select: { itemCode: true, awardedBoqItemId: true } },
+        },
+      })
+    ),
+    safeQuery('Awarded BOQ Items', [], () =>
+      prisma.awardedBOQItem.findMany({
+        where: { projectId },
+        select: { id: true, itemCode: true, quantity: true },
+      })
+    ),
+    safeQuery('Profitability Policy', [], () =>
+      prisma.projectProfitabilityPolicy.findMany({
+        where: {
+          isActive: true,
+          OR: [{ projectId }, { projectId: null, policyScope: 'COMPANY_DEFAULT' }],
+        },
+        orderBy: { updatedAt: 'desc' },
       })
     ),
     safeQuery('Material Requests', [], () =>
@@ -177,16 +235,81 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
   const totalExpenses = totalPettyCash + nonMirroredDirectExpenses;
   const totalCostToDate = materialsConsumed + totalPayroll + totalSubcontract + ledgerEquipment + totalExpenses;
 
-  // Profitability Projection strictly against Contractor Full-Cost Target Budget (Ex-VAT!)
+  // Profitability Projection strictly against Contractor Full-Cost Target + Reconciled VO Cost Bridge (Ex-VAT!)
   // NEVER substitutes materials-only ProcurementBenchmarkItem as total project budget!
   const supersededTargets = new Set(contractorTargetRows.map((t) => t.supersedesId).filter(Boolean));
   const activeTargets = contractorTargetRows.filter((t) => !supersededTargets.has(t.id));
-  const targetCost = activeTargets.length > 0
+  const staticTargetCost = activeTargets.length > 0
     ? activeTargets.reduce((sum, t) => sum + Number(t.targetTotalCost || 0), 0)
     : null;
+  const projectPol = policyRows.find((p: any) => p.projectId === projectId) || policyRows.find((p: any) => p.projectId === null) || null;
+  const effectivePolicy = resolveEffectivePolicy(
+    projectPol
+      ? {
+          policyName: projectPol.policyName,
+          policyScope: projectPol.policyScope as any,
+          minTargetMarginPct: Number(projectPol.minTargetMarginPct),
+          maxTotalCostRatioPct: Number(projectPol.maxTotalCostRatioPct),
+          greenThresholdPct: Number(projectPol.greenThresholdPct),
+          amberThresholdPct: Number(projectPol.amberThresholdPct),
+          orangeThresholdPct: Number(projectPol.orangeThresholdPct),
+          redThresholdPct: Number(projectPol.redThresholdPct),
+          taxMode: projectPol.taxMode as any,
+          applicableVatRatePct: projectPol.applicableVatRatePct != null ? Number(projectPol.applicableVatRatePct) : vatRate,
+        }
+      : DEFAULT_OSIPI_PROFITABILITY_POLICY,
+    vatRate
+  );
+  const voBridgeItems = staticTargetCost != null
+    ? buildVariationOrderBridgeItems({
+        approvedVariationOrders: variationOrders,
+        awardedItems: awardedBoqItems,
+        agencyBaselines: agencyBaselines.map((b) => ({
+          estimateMaterialCost: Number(b.estimateMaterialCost || 0),
+          estimateLaborCost: Number(b.estimateLaborCost || 0),
+          estimateEquipmentCost: Number(b.estimateEquipmentCost || 0),
+          phaseLine: b.phaseLine,
+        })),
+        canonicalAccounts: canonicalAccounts.map((a) => ({
+          activeApprovedPrId: a.activeApprovedPrId,
+          targetResourceUnitCost: Number(a.targetResourceUnitCost || 0),
+          prrVersions: (a.prrVersions || []).map((pr) => ({
+            id: pr.id,
+            versionNumber: pr.versionNumber,
+            status: pr.status,
+            requiredQty: Number(pr.requiredQty || 0),
+            benchmarkUnitCost: Number(pr.benchmarkUnitCost || 0),
+            workItemAllocations: (pr.workItemAllocations || []).map((al) => ({
+              allocatedQty: Number(al.allocatedQty || 0),
+              awardedBoqItemId: al.awardedBoqItemId,
+              phaseLine: al.phaseLine,
+            })),
+          })),
+        })),
+      })
+    : [];
+  const origExVat = vatRate > 0 ? originalContract / (1 + vatRate / 100) : originalContract;
+  const voBridge =
+    staticTargetCost != null && voBridgeItems.length > 0
+      ? computeVariationOrderCostBridge({
+          originalRevenueExVat: origExVat,
+          originalCostForecast: staticTargetCost,
+          taxMode: effectivePolicy.taxMode,
+          vatRatePct: effectivePolicy.applicableVatRatePct,
+          items: voBridgeItems,
+        })
+      : null;
+  const targetCost = staticTargetCost != null ? round2(staticTargetCost + (voBridge ? voBridge.voNetCostDelta : 0)) : null;
   const estimateState = contractState ?? (targetCost == null ? 'Executive target required' : null);
-  const estimatedProfit = targetCost != null ? revisedContractExVat - targetCost : 0;
-  const margin = revisedContractExVat > 0 && targetCost != null ? (estimatedProfit / revisedContractExVat) * 100 : 0;
+  const estimatedProfit = targetCost != null ? round2(revisedContractExVat - targetCost) : 0;
+  const margin = revisedContractExVat > 0 && targetCost != null ? round2((estimatedProfit / revisedContractExVat) * 100) : 0;
+  const healthTier = evaluateProfitabilityHealthTier(
+    targetCost != null && revisedContractExVat > 0 ? margin : null,
+    effectivePolicy,
+    targetCost != null ? 'COMPLETE' : 'PROVISIONAL_ROLE_RESTRICTED'
+  );
+  const healthColor =
+    healthTier === 'GREEN' ? '#4ade80' : healthTier === 'AMBER' ? '#fbbf24' : healthTier === 'ORANGE' ? '#fb923c' : healthTier === 'INCOMPLETE' ? '#94a3b8' : '#ef4444';
 
   const pendingMRs = materialRequests.filter(mr => mr.status === 'PENDING').length;
   const approvedMRs = materialRequests.filter(mr => mr.status === 'APPROVED').length;
@@ -283,14 +406,16 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           </div>
           
           <div style={{ marginTop: '20px', padding: '12px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Target margin (Ex-VAT vs Full-Cost Target)</span>
-              <span style={{ fontSize: '1.2rem', fontWeight: 'bold', color: margin > 15 ? '#4ade80' : margin > 5 ? '#fbbf24' : '#ef4444' }}>
-                {estimateState ?? (revisedContractExVat > 0 ? `${margin.toFixed(2)}%` : 'N/A')}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                Forecast Margin (Ex-VAT vs Reconciled EAC · Policy {effectivePolicy.minTargetMarginPct.toFixed(0)}%)
+              </span>
+              <span data-testid="summary-forecast-margin" style={{ fontSize: '1.15rem', fontWeight: 'bold', color: healthColor }}>
+                {estimateState ?? (revisedContractExVat > 0 ? `${margin.toFixed(2)}% [${healthTier}]` : 'N/A')}
               </span>
             </div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              Ex-VAT Revenue less Full-Cost Target: {estimateState ?? formatCurrency(estimatedProfit)}
+              Ex-VAT Revenue less Reconciled EAC{targetCost != null ? ` (${formatCurrency(targetCost)})` : ''}: {estimateState ?? formatCurrency(estimatedProfit)}
             </div>
           </div>
         </div>

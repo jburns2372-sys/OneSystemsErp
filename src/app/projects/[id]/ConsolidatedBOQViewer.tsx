@@ -932,7 +932,19 @@ export default function ConsolidatedBOQViewer({
   const totalOriginalValue = consolidatedItems.reduce((sum: number, item: any) => sum + item.totalCost, 0);
   const totalVOAdditive = consolidatedItems.reduce((sum: number, item: any) => sum + (item.voAdditiveCost || 0), 0);
   const totalVODeductive = consolidatedItems.reduce((sum: number, item: any) => sum + (item.voDeductiveCost || 0), 0);
-  const totalRevisedValue = consolidatedItems.reduce((sum: number, item: any) => sum + (item.revisedTotalCost > 0 ? item.revisedTotalCost : item.totalCost), 0);
+  const resolveLegacyRevisedCost = (item: any) =>
+    item.voAdditiveQty > 0 || item.voDeductiveQty > 0 || item.isVariationItem
+      ? Number(item.revisedTotalCost ?? item.totalCost)
+      : item.revisedTotalCost !== null && item.revisedTotalCost !== undefined && item.revisedTotalCost !== 0
+        ? Number(item.revisedTotalCost)
+        : Number(item.totalCost || 0);
+  const resolveLegacyRevisedQty = (item: any) =>
+    item.voAdditiveQty > 0 || item.voDeductiveQty > 0 || item.isVariationItem
+      ? Number(item.revisedQuantity ?? item.quantity)
+      : item.revisedQuantity !== null && item.revisedQuantity !== undefined && item.revisedQuantity !== 0
+        ? Number(item.revisedQuantity)
+        : Number(item.quantity || 0);
+  const totalRevisedValue = consolidatedItems.reduce((sum: number, item: any) => sum + resolveLegacyRevisedCost(item), 0);
 
   return (
     <div ref={containerRef} className={isFullscreen ? 'fullscreen-wrapper' : 'normal-wrapper'}>
@@ -1122,14 +1134,14 @@ export default function ConsolidatedBOQViewer({
                     <>
                       <td style={{ textAlign: 'right' }}>{item.voAdditiveQty > 0 ? `+${fmtQty(item.voAdditiveQty)}` : '—'}</td>
                       <td style={{ textAlign: 'right' }}>{item.voDeductiveQty > 0 ? `-${fmtQty(item.voDeductiveQty)}` : '—'}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtQty(item.revisedQuantity > 0 ? item.revisedQuantity : item.quantity)}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtQty(resolveLegacyRevisedQty(item))}</td>
                     </>
                   )}
                   <td>{item.parts?.length > 1 ? '—' : item.unit}</td>
                   <td style={{ textAlign: 'right' }}>{item.parts?.length > 1 ? '—' : fmtPhp(item.unitCost)}</td>
                   <td style={{ textAlign: 'right' }}>{fmtPhp(item.totalCost)}</td>
                   {showRevised && hasAnyVOImpact && (
-                    <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtPhp(item.revisedTotalCost > 0 ? item.revisedTotalCost : item.totalCost)}</td>
+                    <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtPhp(resolveLegacyRevisedCost(item))}</td>
                   )}
                 </tr>
               );

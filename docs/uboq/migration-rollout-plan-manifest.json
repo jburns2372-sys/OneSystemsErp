@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-22T02:49:43.783Z",
-  "totalMigrationsInRepo": 61,
-  "localReferenceDbAppliedCount": 61,
+  "generatedAt": "2026-12-22T03:50:43.865Z",
+  "totalMigrationsInRepo": 62,
+  "localReferenceDbAppliedCount": 62,
   "migration14ProvenancePreflight": {
     "migrationName": "20261104193000_add_uboq_engine_and_g01_exc_01",
     "sequenceNumber": 14,
@@ -15,9 +15,9 @@
       "appliedCount": 8,
       "appliedRange": "#1-#8",
       "pendingStartSeq": 9,
-      "pendingEndSeq": 61,
-      "pendingCount": 53,
-      "pendingRange": "#9-#61",
+      "pendingEndSeq": 62,
+      "pendingCount": 54,
+      "pendingRange": "#9-#62",
       "requiresMigration14ReadOnlyPreflight": true,
       "note": "Historical origin/main branch contains 8 pre-Phase3 migrations."
     },
@@ -26,33 +26,33 @@
       "appliedCount": 13,
       "appliedRange": "#1-#13",
       "pendingStartSeq": 14,
-      "pendingEndSeq": 61,
-      "pendingCount": 48,
-      "pendingRange": "#14-#61",
+      "pendingEndSeq": 62,
+      "pendingCount": 49,
+      "pendingRange": "#14-#62",
       "requiresMigration14ReadOnlyPreflight": true,
       "executionStatus": "PREPARED_ONLY_HELD_FOR_G13_DBA_WINDOW",
-      "note": "Production deployed SHA c9240741 contains 13 pre-UBOQ migrations. Run read-only Migration #14 provenance gate against live Production BEFORE applying forward migrations #14-#61 (never replay #1-#13)."
+      "note": "Production deployed SHA c9240741 contains 13 pre-UBOQ migrations. Run read-only Migration #14 provenance gate against live Production BEFORE applying forward migrations #14-#62 (never replay #1-#13)."
     },
     "RECOVERED_PREVIEW_LITTLE_DUST": {
       "neonProjectId": "little-dust-61510840",
       "appliedCount": 45,
       "appliedRange": "#1-#45",
       "pendingStartSeq": 46,
-      "pendingEndSeq": 61,
-      "pendingCount": 16,
-      "pendingRange": "#46-#61",
+      "pendingEndSeq": 62,
+      "pendingCount": 17,
+      "pendingRange": "#46-#62",
       "requiresMigration14ReadOnlyPreflight": false,
       "executionStatus": "PRESERVED_UNTOUCHED_SECTION_49_BASELINE",
-      "note": "Recovered Preview already applied #1-#45 in Section 49; only #46-#61 are pending if/when promoted."
+      "note": "Recovered Preview already applied #1-#45 in Section 49; only #46-#62 are pending if/when promoted."
     },
     "HOSTED_TRAINING_BITTER_WAVE": {
       "neonProjectId": "bitter-wave-87411914",
       "appliedCount": 56,
       "appliedRange": "#1-#56",
       "pendingStartSeq": 57,
-      "pendingEndSeq": 61,
-      "pendingCount": 5,
-      "pendingRange": "#57-#61",
+      "pendingEndSeq": 62,
+      "pendingCount": 6,
+      "pendingRange": "#57-#62",
       "requiresMigration14ReadOnlyPreflight": false,
       "executionStatus": "AUTHORIZED_ADDITIVE_TRAINING_UPGRADE_ONLY",
       "note": "Dedicated synthetic training DB has #1-#56 applied; Section 62.18 additive Migration #57 (governed subcontract RPCs) is authorized for non-destructive incremental application."
@@ -218,6 +218,16 @@
       "lfSha256": "2aa6a7b4f3a3d43b4e91d5e3958c854e858fb79ca862c3776b2a43c7e3ed3f04",
       "hasDedicatedRollbackScript": true,
       "rollbackPath": "prisma/migrations/rollbacks/20261222110000_sec62_18_exec_rls_direct_proof_check_neon_compat.rollback.sql"
+    },
+    {
+      "sequenceNumber": 62,
+      "migrationName": "20261222120000_sec62_18_1_profitability_policy_and_scenarios",
+      "relativePath": "prisma/migrations/20261222120000_sec62_18_1_profitability_policy_and_scenarios/migration.sql",
+      "existsInRepo": true,
+      "lfBytes": 9913,
+      "lfSha256": "62cc9a63171ddb8fc3c165d458db2143fa50e6dbc333b7248ed076eded5b3f31",
+      "hasDedicatedRollbackScript": true,
+      "rollbackPath": "prisma/migrations/rollbacks/20261222120000_sec62_18_1_profitability_policy_and_scenarios.rollback.sql"
     }
   ],
   "verdict": "PASS"

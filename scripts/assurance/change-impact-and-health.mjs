@@ -109,8 +109,8 @@ export async function runContinuousHealthCheck({
     const m = JSON.parse(raw);
 
     checks.push(
-      { check: 'DB_MIGRATIONS_PARITY', status: m.migrations >= 56 ? 'PASS' : 'FAIL', detail: `${m.migrations}/56 migrations` },
-      { check: 'DB_FORCE_RLS_PARITY', status: m.forceRlsTables >= 182 ? 'PASS' : 'FAIL', detail: `${m.forceRlsTables} FORCE RLS tables, ${m.rlsPolicies} policies, ${m.validatedFks} FKs` },
+      { check: 'DB_MIGRATIONS_PARITY', status: m.migrations >= 62 ? 'PASS' : 'FAIL', detail: `${m.migrations}/62 migrations` },
+      { check: 'DB_FORCE_RLS_PARITY', status: m.forceRlsTables >= 184 ? 'PASS' : 'FAIL', detail: `${m.forceRlsTables} FORCE RLS tables, ${m.rlsPolicies} policies, ${m.validatedFks} FKs` },
       { check: 'DB_LEAST_PRIVILEGE_INTERNAL_LOCK', status: m.internalTablesRuntimeReadable === 0 ? 'PASS' : 'FAIL', detail: `${m.internalTablesRuntimeReadable}/9 internal tables readable by runtime role` },
       { check: 'PROJECT_DISCOVERY_AND_VISIBILITY', status: m.activeProjects > 0 && m.activeAssignments > 0 ? 'PASS' : 'FAIL', detail: `${m.activeProjects} projects, ${m.activeAssignments} active assignments` },
       { check: 'DOCUMENT_STORAGE_AVAILABILITY', status: m.vaultDocsCount > 0 && m.brokenVaultDocs === 0 ? 'PASS' : 'FAIL', detail: `${m.vaultDocsCount} vault docs, ${m.brokenVaultDocs} broken URIs/hashes` },

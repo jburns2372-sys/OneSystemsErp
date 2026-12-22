@@ -192,7 +192,8 @@ test('Canonical Profitability Center reconciles TRN-A and TRN-B exact V1.1 Maste
   assert.equal(trnA.estimateAtCompletionEac, 8650000);
   assert.equal(trnA.forecastProfit, 1850000);
   assert.equal(trnA.forecastMarginPct, 17.62);
-  assert.equal(trnA.exceptions.length, 0);
+  assert.equal(trnA.exceptions.filter((e) => e.severity === 'CRITICAL').length, 0);
+  assert.ok(trnA.exceptions.some((e) => e.code === 'TOTAL_COST_EXCEEDS_POLICY_THRESHOLD'));
 
   const trnB = computeCanonicalProjectProfitability({
     projectId: 'c25e07ac-2f5f-5073-937e-428fb95ef72e',
@@ -245,7 +246,8 @@ test('Canonical Profitability Center reconciles TRN-A and TRN-B exact V1.1 Maste
   assert.equal(trnB.estimateAtCompletionEac, 13000000);
   assert.equal(trnB.forecastProfit, 2250000);
   assert.equal(trnB.forecastMarginPct, 14.75);
-  assert.equal(trnB.exceptions.length, 0);
+  assert.equal(trnB.exceptions.filter((e) => e.severity === 'CRITICAL').length, 0);
+  assert.ok(trnB.exceptions.some((e) => e.code === 'TOTAL_COST_EXCEEDS_POLICY_THRESHOLD'));
 });
 
 test('evaluateFinancialIntegrityExceptions flags all critical anomalies (Q46-Q55)', () => {
