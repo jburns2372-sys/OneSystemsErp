@@ -1,0 +1,19 @@
+# OneSystemsERP — Section 62.18.4 Outstanding Owner Policy Decisions
+
+**Generated (Manila):** 2026-12-22T21:46:35+08:00
+
+Per **Section 35**, none of the legacy financial, approval, or administrative permissions listed below were silently altered without explicit Owner policy approval. All active Procurement, MRF, Payment Issuance (OBS-PERM-01), Worker Payment (OBS-PERM-02), Engineer MRF (OBS-PERM-03), Document/Guest Confidentiality (OBS-PERM-04), and Persisted-Actor SoD protections are already active and enforced in code.
+
+## Policy Decision Register (Awaiting Owner Sign-Off)
+
+| ID | Role / Target | Current Live DB State | Recommended Disposition | Impact if Approved |
+|---|---|---|---|---|
+| **POL-01** | `FINANCE_OFFICER / PURCHASE_ORDER` | Holds `canCreate, canEditDraft, canSubmit, canReview, canRecommend, canApprove, canReject, canReleasePayment, canMarkAsPaid` | Restrict to `canView = true` only (all mutation/approval flags `false`) | Prevents Finance Officer from creating or approving POs (maintains strict Purchasing -> Director PO chain) |
+| **POL-02** | `FINANCE_OFFICER / FINANCE & PAYROLL & SUBCONTRACTING` | Retains legacy `canApprove, canReleasePayment, canMarkAsPaid` on `FINANCE`, `PAYROLL`, `SUBCONTRACTING` (even though `PAYMENT_ISSUANCE` blocks direct payment release per OBS-PERM-01) | Confirm whether Finance Officer should remain `Prepare/Submit` only across `FINANCE/PAYROLL/SUBCONTRACTING` with independent Director approval/release | Eliminates residual legacy approval/release flags |
+| **POL-03** | `PROJECT_ENGINEER / ACCOMPLISHMENTS, VARIATION_ORDERS, SUBCONTRACTING, MATERIAL_ISSUANCE, PROJECT_MANAGEMENT` | Currently holds `canApprove = true` on these 5 operational modules | Set `canApprove = false` for `PROJECT_ENGINEER` so only PM/Director approve | Aligns site engineering role strictly with field preparation & submission |
+| **POL-04** | `PAYROLL_OFFICER / PAYROLL & WORKER_DATABASE` | Holds `canApprove = true` (`canReleasePayment = false` already enforced per OBS-PERM-02) | Confirm whether Payroll Officer prepares & submits payroll while Finance/Director approves | Enforces formal 2-person payroll approval |
+| **POL-05** | `EQUIPMENT_MANAGER / EQUIPMENT` | Holds `canApprove = true` | Confirm whether Equipment Manager prepares/submits utilization while PM/Director approves | Enforces independent equipment cost approval |
+| **POL-06** | `PURCHASING_OFFICER / DELIVERY_RECEIVING` | Holds `canCreate, canEditDraft, canSubmit = true` | Restrict Purchasing Officer to `canView = true` on `DELIVERY_RECEIVING` (Warehouseman records deliveries) | Closes Purchasing vs. Receiving SoD overlap |
+| **POL-07** | Legacy Role Alias `"GUEST USER"` (with space) & `ProjectUserAssignment.projectRole` labels | Duplicate `"GUEST USER"` row has `canView=true` on `FINANCE/PAYROLL/WORKER_DATABASE`; 4 Training accounts (`eqp`, `pay`, `site`, `guest`) carry `PROJECT_ENGINEER`/`FINANCE_OFFICER` as `projectRole` metadata | Deactivate unused `"GUEST USER"` (space) alias; align `ProjectUserAssignment.projectRole` metadata on future projects (and optionally Training after walkthrough) | Removes legacy duplicate role confusion |
+| **POL-08** | `PROJECT_DIRECTOR` Admin Role/User Status Authority | `src/app/actions/permissions.ts` & `user-roles.ts` currently allow `PROJECT_DIRECTOR` alongside `SUPER_ADMIN` to edit non-admin role permissions and user status | Confirm whether `PROJECT_DIRECTOR` should retain this capability or restrict RBAC/user administration strictly to `SUPER_ADMIN` | Hardens administrative separation of duties |
+| **POL-09** | Production Release Governance (G11–G15) | Training Preview is verified for Owner Live Business Simulation; Production (`main` `d08740b50d2c`, DB `c9240741`) remains untouched | Separate explicit Owner authorization required after Owner walkthrough completes before initiating G11–G15 Production migration & rollout | Preserves controlled Production cutover |
