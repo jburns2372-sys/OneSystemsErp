@@ -44,6 +44,7 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
     await assertBackendProjectAccess(prisma, userId, userRole, projectId);
 
     const [
+      actorUserRow,
       project,
       awardedItemsRaw,
       agencyBaselines,
@@ -64,6 +65,9 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       policyRows,
       scenarioRows,
     ] = await Promise.all([
+      prisma.user
+        .findUnique({ where: { id: userId }, select: { role: true } })
+        .catch(() => null),
       prisma.project.findUniqueOrThrow({
         where: { id: projectId },
         include: {
@@ -191,20 +195,56 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       prisma.commitmentLedger.findMany({
         where: { projectId, status: 'ACTIVE' },
       }),
-      prisma.projectProfitabilityPolicy
-        .findMany({
-          where: {
-            isActive: true,
-            OR: [{ projectId }, { projectId: null, policyScope: 'COMPANY_DEFAULT' }],
-          },
-          orderBy: { updatedAt: 'desc' },
-        })
+      prisma
+        .$transaction(async (tx: any) =>
+          tx.$queryRaw`
+            SELECT id, "projectId", "policyScope", "policyName",
+                   "minTargetMarginPct"::float8 AS "minTargetMarginPct",
+                   "maxTotalCostRatioPct"::float8 AS "maxTotalCostRatioPct",
+                   "greenThresholdPct"::float8 AS "greenThresholdPct",
+                   "amberThresholdPct"::float8 AS "amberThresholdPct",
+                   "orangeThresholdPct"::float8 AS "orangeThresholdPct",
+                   "redThresholdPct"::float8 AS "redThresholdPct",
+                   "taxMode",
+                   "applicableVatRatePct"::float8 AS "applicableVatRatePct",
+                   "profitDefinition",
+                   "indirectOverheadPctRef"::float8 AS "indirectOverheadPctRef",
+                   "adminAllocationPctRef"::float8 AS "adminAllocationPctRef",
+                   "contingencyPctRef"::float8 AS "contingencyPctRef"
+            FROM public."ProjectProfitabilityPolicy"
+            WHERE "isActive" = true
+              AND ("projectId" = ${projectId} OR ("projectId" IS NULL AND "policyScope" = 'COMPANY_DEFAULT'))
+            ORDER BY "updatedAt" DESC
+          `
+        )
         .catch(() => []),
-      prisma.projectCostScenario
-        .findMany({
-          where: { projectId, status: 'ACTIVE_SCENARIO' },
-          orderBy: [{ versionNumber: 'desc' }, { createdAt: 'desc' }],
-        })
+      prisma
+        .$transaction(async (tx: any) =>
+          tx.$queryRaw`
+            SELECT id, "projectId", "scenarioCode", "scenarioName", "scenarioType", "isSynthetic",
+                   "versionNumber", status,
+                   "netRevenueBasis"::float8 AS "netRevenueBasis",
+                   "materialsBudget"::float8 AS "materialsBudget",
+                   "directLaborBudget"::float8 AS "directLaborBudget",
+                   "equipmentBudget"::float8 AS "equipmentBudget",
+                   "subcontractBudget"::float8 AS "subcontractBudget",
+                   "otherDirectBudget"::float8 AS "otherDirectBudget",
+                   "totalDirectCost"::float8 AS "totalDirectCost",
+                   "projectOverheadBudget"::float8 AS "projectOverheadBudget",
+                   "administrationBudget"::float8 AS "administrationBudget",
+                   "contingencyBudget"::float8 AS "contingencyBudget",
+                   "otherIndirectBudget"::float8 AS "otherIndirectBudget",
+                   "totalIndirectCost"::float8 AS "totalIndirectCost",
+                   "totalBudgetedCost"::float8 AS "totalBudgetedCost",
+                   "targetProfit"::float8 AS "targetProfit",
+                   "targetMarginPct"::float8 AS "targetMarginPct",
+                   "targetMarkupPct"::float8 AS "targetMarkupPct",
+                   "assumptionsJson"
+            FROM public."ProjectCostScenario"
+            WHERE "projectId" = ${projectId} AND status = 'ACTIVE_SCENARIO'
+            ORDER BY "versionNumber" DESC, "createdAt" DESC
+          `
+        )
         .catch(() => []),
     ]);
 
@@ -230,7 +270,8 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
       contractorTargetRows.map((t) => t.supersedesId).filter(Boolean)
     );
     const activeTargetRows = contractorTargetRows.filter((t) => !supersededTargetIds.has(t.id));
-    const isExecutiveActor = EXECUTIVE_TARGET_BUDGET_ROLES.has(userRole);
+    const resolvedActorRole = String(actorUserRow?.role || userRole || '').trim().toUpperCase();
+    const isExecutiveActor = EXECUTIVE_TARGET_BUDGET_ROLES.has(resolvedActorRole);
     const contractorTargetDirectCost = isExecutiveActor
       ? activeTargetRows.reduce((s, t) => s + Number(t.targetDirectCostAmt || 0), 0)
       : 0;

@@ -268,9 +268,9 @@ export async function applyMigration62AndSeed({
             preservedActualTransactions: {
               deliveredCementQty: 200,
               deliveredCementAmountPhp: 160000.0,
-              consumedCementQty: 80,
-              consumedCementAmountPhp: 64000.0,
-              warehouseInventoryAssetPhp: 96000.0,
+              consumedCementQty: 130,
+              consumedCementAmountPhp: 104000.0,
+              warehouseInventoryAssetPhp: 56000.0,
               approvedPayrollGrossPhp: 11200.0,
               equipmentUtilizationPhp: 35000.0,
               subcontractAwardedPhp: 450000.0,
