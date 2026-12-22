@@ -1,0 +1,242 @@
+{
+  "executedAt": "2026-12-22T02:19:24.071Z",
+  "neonProjectId": "bitter-wave-87411914",
+  "pitrRecoveryAnchor": {
+    "utc_ts": "2026-12-22T02:13:52.397Z",
+    "wal_lsn": "0/36BCB60"
+  },
+  "localReferenceDumpBytes": 2046438,
+  "hostedPreMutationSnapshotBytes": 479054,
+  "hostedPreMutationSnapshotPath": "C:\\Users\\user\\Documents\\JD SOFTWARE PROJECTS\\OneSystemsERP-UBOQ-001\\training-package-v1.1\\archive_sec62_17\\hosted_bitter_wave_pre_cost_fix_snapshot.json",
+  "run1": {
+    "target": "hosted Neon Training (bitter-wave-87411914)",
+    "mig59": {
+      "status": "APPLIED_MIGRATION_59",
+      "migrationName": "20261222100000_sec62_18_exec_target_budget_rls_project_director_finance",
+      "checksum": "c2b8ea8255fb2e73966dfa79e283227ce7bd48a9f6ff2c775b2fa3b09e890fe9"
+    },
+    "runStats": [
+      {
+        "projectCode": "TRN-A",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "snapshotId": "cmxx5jca400mcvc1c1l3e0l7j",
+        "adeInserted": 8,
+        "adeUpdated": 0,
+        "targetInserted": 8,
+        "targetUpdated": 0,
+        "benchmarkInserted": 17,
+        "benchmarkUpdated": 0,
+        "canonicalInserted": 16,
+        "canonicalPreservedOrUpdated": 1,
+        "prrV1Inserted": 16,
+        "prrV2Inserted": 2,
+        "allocationsInserted": 21,
+        "ledgerEntriesInserted": 18
+      },
+      {
+        "projectCode": "TRN-B",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "snapshotId": "cmxx5n1uh00oivc1c9ikvopte",
+        "adeInserted": 6,
+        "adeUpdated": 0,
+        "targetInserted": 6,
+        "targetUpdated": 0,
+        "benchmarkInserted": 11,
+        "benchmarkUpdated": 0,
+        "canonicalInserted": 10,
+        "canonicalPreservedOrUpdated": 1,
+        "prrV1Inserted": 10,
+        "prrV2Inserted": 6,
+        "allocationsInserted": 21,
+        "ledgerEntriesInserted": 16
+      }
+    ],
+    "before": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "contractAmount": 11200000,
+        "procurementBenchmarkLocked": false,
+        "ade_rows": 0,
+        "ade_total": 0,
+        "target_rows": 0,
+        "target_total": 0,
+        "bench_rows": 0,
+        "bench_total": 0,
+        "canonical_rows": 1,
+        "revised_mml_target": 900000,
+        "revised_mml_agency": 864000,
+        "wbs_alloc_rows": 0,
+        "doc_rows": 51
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "contractAmount": 16800000,
+        "procurementBenchmarkLocked": false,
+        "ade_rows": 0,
+        "ade_total": 0,
+        "target_rows": 0,
+        "target_total": 0,
+        "bench_rows": 0,
+        "bench_total": 0,
+        "canonical_rows": 1,
+        "revised_mml_target": 360000,
+        "revised_mml_agency": 342000,
+        "wbs_alloc_rows": 0,
+        "doc_rows": 48
+      }
+    ],
+    "after": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "contractAmount": 11200000,
+        "procurementBenchmarkLocked": true,
+        "ade_rows": 8,
+        "ade_total": 7633500,
+        "target_rows": 8,
+        "target_total": 8650000,
+        "bench_rows": 17,
+        "bench_total": 5070300,
+        "canonical_rows": 17,
+        "revised_mml_target": 5434300,
+        "revised_mml_agency": 5328500,
+        "wbs_alloc_rows": 21,
+        "doc_rows": 51
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "contractAmount": 16800000,
+        "procurementBenchmarkLocked": true,
+        "ade_rows": 6,
+        "ade_total": 11453750,
+        "target_rows": 6,
+        "target_total": 13000000,
+        "bench_rows": 11,
+        "bench_total": 6801200,
+        "canonical_rows": 11,
+        "revised_mml_target": 6864300,
+        "revised_mml_agency": 6711150,
+        "wbs_alloc_rows": 21,
+        "doc_rows": 48
+      }
+    ]
+  },
+  "run2IdempotencyCheck": {
+    "target": "hosted Neon Training (bitter-wave-87411914)",
+    "mig59": {
+      "status": "ALREADY_APPLIED_VERIFIED",
+      "migrationName": "20261222100000_sec62_18_exec_target_budget_rls_project_director_finance"
+    },
+    "runStats": [
+      {
+        "projectCode": "TRN-A",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "snapshotId": "cmxx5jca400mcvc1c1l3e0l7j",
+        "adeInserted": 0,
+        "adeUpdated": 8,
+        "targetInserted": 0,
+        "targetUpdated": 8,
+        "benchmarkInserted": 0,
+        "benchmarkUpdated": 17,
+        "canonicalInserted": 0,
+        "canonicalPreservedOrUpdated": 17,
+        "prrV1Inserted": 0,
+        "prrV2Inserted": 0,
+        "allocationsInserted": 0,
+        "ledgerEntriesInserted": 0
+      },
+      {
+        "projectCode": "TRN-B",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "snapshotId": "cmxx5n1uh00oivc1c9ikvopte",
+        "adeInserted": 0,
+        "adeUpdated": 6,
+        "targetInserted": 0,
+        "targetUpdated": 6,
+        "benchmarkInserted": 0,
+        "benchmarkUpdated": 11,
+        "canonicalInserted": 0,
+        "canonicalPreservedOrUpdated": 11,
+        "prrV1Inserted": 0,
+        "prrV2Inserted": 0,
+        "allocationsInserted": 0,
+        "ledgerEntriesInserted": 0
+      }
+    ],
+    "before": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "contractAmount": 11200000,
+        "procurementBenchmarkLocked": true,
+        "ade_rows": 8,
+        "ade_total": 7633500,
+        "target_rows": 8,
+        "target_total": 8650000,
+        "bench_rows": 17,
+        "bench_total": 5070300,
+        "canonical_rows": 17,
+        "revised_mml_target": 5434300,
+        "revised_mml_agency": 5328500,
+        "wbs_alloc_rows": 21,
+        "doc_rows": 51
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "contractAmount": 16800000,
+        "procurementBenchmarkLocked": true,
+        "ade_rows": 6,
+        "ade_total": 11453750,
+        "target_rows": 6,
+        "target_total": 13000000,
+        "bench_rows": 11,
+        "bench_total": 6801200,
+        "canonical_rows": 11,
+        "revised_mml_target": 6864300,
+        "revised_mml_agency": 6711150,
+        "wbs_alloc_rows": 21,
+        "doc_rows": 48
+      }
+    ],
+    "after": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "contractAmount": 11200000,
+        "procurementBenchmarkLocked": true,
+        "ade_rows": 8,
+        "ade_total": 7633500,
+        "target_rows": 8,
+        "target_total": 8650000,
+        "bench_rows": 17,
+        "bench_total": 5070300,
+        "canonical_rows": 17,
+        "revised_mml_target": 5434300,
+        "revised_mml_agency": 5328500,
+        "wbs_alloc_rows": 21,
+        "doc_rows": 51
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "contractAmount": 16800000,
+        "procurementBenchmarkLocked": true,
+        "ade_rows": 6,
+        "ade_total": 11453750,
+        "target_rows": 6,
+        "target_total": 13000000,
+        "bench_rows": 11,
+        "bench_total": 6801200,
+        "canonical_rows": 11,
+        "revised_mml_target": 6864300,
+        "revised_mml_agency": 6711150,
+        "wbs_alloc_rows": 21,
+        "doc_rows": 48
+      }
+    ]
+  }
+}

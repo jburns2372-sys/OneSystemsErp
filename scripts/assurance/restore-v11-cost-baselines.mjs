@@ -271,15 +271,32 @@ function resolveConnectionConfig(args) {
   }
   if (target === 'hosted') {
     const secrets = unsealDpapi(HOSTED_DPAPI_PATH);
-    const directUrl = secrets.directOwnerUrl || secrets.DIRECT_URL || secrets.ownerUrl;
-    if (!directUrl) throw new Error('HOSTED_DIRECT_OWNER_URL_MISSING_IN_DPAPI');
-    // Strict safety guard: NEVER allow Production or Recovered Preview endpoints!
-    if (/little-dust-61510840|long-recipe-20782583|nameless-poetry/i.test(directUrl)) {
+    if (secrets.neonProjectId !== 'bitter-wave-87411914') {
+      throw new Error(`SAFETY_ABORT: Expected bitter-wave-87411914, got ${secrets.neonProjectId}`);
+    }
+    const directUrl = execFileSync(
+      'cmd.exe',
+      [
+        '/c',
+        'npx',
+        'neonctl',
+        'connection-string',
+        secrets.neonBranchId,
+        '--project-id',
+        secrets.neonProjectId,
+        '--database-name',
+        secrets.neonDbName,
+        '--role-name',
+        'neondb_owner',
+      ],
+      { encoding: 'utf8', cwd: REPO_ROOT }
+    ).trim();
+    if (!directUrl || /little-dust-61510840|long-recipe-20782583|nameless-poetry/i.test(directUrl)) {
       throw new Error('SAFETY_ABORT: Refusing to run training cost restorer against non-training Neon endpoint!');
     }
     return {
       target: 'hosted',
-      label: `hosted Neon Training (${secrets.neonProjectId || 'bitter-wave-87411914'})`,
+      label: `hosted Neon Training (${secrets.neonProjectId})`,
       clientConfig: {
         connectionString: directUrl,
         ssl: { rejectUnauthorized: false },
