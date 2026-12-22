@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 function mapStatus(errorMsg?: string): number {
   const m = String(errorMsg || '');
   if (/UNAUTHORIZED|sign in/i.test(m)) return 401;
-  if (/FORBIDDEN|UBOQ_SOD|CROSS_PROJECT|ACCESS_DENIED/i.test(m)) return 403;
+  if (/FORBIDDEN|UBOQ_SOD|CROSS_PROJECT|ACCESS_DENIED|UBOQ_PBAC|UBOQ_PROJECT_NOT_FOUND/i.test(m)) return 403;
   if (/ALREADY_PROCESSED|DUPLICATE|CONFLICT|OVERBILLING|EXCESS|INSPECTION_EVIDENCE|SCOPE_BELOW/i.test(m)) return 409;
   if (/AUDIT_PERSISTENCE_FAILED/i.test(m)) return 500;
   return 400;

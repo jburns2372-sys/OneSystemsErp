@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyOperationalSession } from '@/lib/dal/auth';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import {
   loadProjectAccomplishmentSnapshot,
   resolveAccomplishmentCapabilities,
@@ -31,6 +32,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'format must be xlsx or pdf.' }, { status: 400 });
     }
 
+    const scope = await resolveAuthoritativeProjectScope({ urlProjectId: projectId });
+    const authorized =
+      scope &&
+      scope.authorizedProjects.some((p) => p.id === projectId);
+    if (!authorized) {
+      return NextResponse.json(
+        { error: 'Forbidden: Cross-project export access denied.' },
+        { status: 403 }
+      );
+    }
+
     const capabilities = await resolveAccomplishmentCapabilities(
       { userId: actor.userId, role: actor.role },
       projectId
@@ -49,7 +61,7 @@ export async function GET(req: NextRequest) {
       capabilities
     );
     if (!snap) {
-      return NextResponse.json({ error: 'Project not found or access denied.' }, { status: 404 });
+      return NextResponse.json({ error: 'Project not found or access denied.' }, { status: 403 });
     }
 
     const { spec, fileSlug } = buildAccomplishmentReportTable(
@@ -83,7 +95,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Export failed';
-    const status = /FORBIDDEN|UNAUTHORIZED|ACCESS_DENIED|OWNERSHIP|CROSS_PROJECT/i.test(msg) ? 403 : 500;
+    const status = /FORBIDDEN|UNAUTHORIZED|ACCESS_DENIED|OWNERSHIP|CROSS_PROJECT|UBOQ_PBAC|UBOQ_PROJECT_NOT_FOUND/i.test(msg) ? 403 : 500;
     return NextResponse.json({ error: msg }, { status });
   }
 }

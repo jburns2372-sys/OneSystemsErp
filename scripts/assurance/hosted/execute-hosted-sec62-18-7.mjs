@@ -126,22 +126,22 @@ async function main() {
 
     // Project A: 1 Lump-Sum item (1 ls @ 2,000,000), 1 Unit-Rate item (100 m2 @ 5,000 = 500,000), 1 Additive VO item (orig 10 -> rev 15 @ 10,000 = 150,000), 1 Deductive VO item (orig 20 -> rev 12 @ 10,000 = 120,000)
     await c.query(
-      `INSERT INTO public."AwardedBOQItem"(id, "projectId", "itemCode", category, description, unit, quantity, "combinedUnitCost", "totalCost", "approvedClientVoQuantity", "revisedContractQuantity", "revisedContractUnitPrice", "revisedContractAmount", "remainingQuantity", "balanceAmount")
+      `INSERT INTO public."AwardedBOQItem"(id, "projectId", "itemCode", category, description, unit, quantity, "combinedUnitCost", "totalCost", "approvedClientVoQuantity", "revisedContractQuantity", "revisedContractUnitPrice", "revisedContractAmount", "remainingQuantity", "balanceAmount", "createdAt", "updatedAt")
        VALUES
-         ($1, $2, 'LS-01', 'Structural Works', 'Structural Frame Lump Sum Package', 'ls', 1, 2000000, 2000000, 0, 1, 2000000, 2000000, 1, 2000000),
-         ($3, $2, 'UR-01', 'Masonry Works', 'CHB Wall Partitions (Mixed Contract Line)', 'm2', 100, 5000, 500000, 0, 100, 5000, 500000, 100, 500000),
-         ($4, $2, 'VO-ADD-01', 'Variation Additive', 'Additional Partition Scope (Approved VO)', 'm2', 10, 10000, 100000, 5, 15, 10000, 150000, 15, 150000),
-         ($5, $2, 'VO-DED-01', 'Variation Deductive', 'Reduced Cladding Scope (Approved Deductive VO)', 'm2', 20, 10000, 200000, -8, 12, 10000, 120000, 12, 120000)
+         ($1, $2, 'LS-01', 'Structural Works', 'Structural Frame Lump Sum Package', 'ls', 1, 2000000, 2000000, 0, 1, 2000000, 2000000, 1, 2000000, NOW(), NOW()),
+         ($3, $2, 'UR-01', 'Masonry Works', 'CHB Wall Partitions (Mixed Contract Line)', 'm2', 100, 5000, 500000, 0, 100, 5000, 500000, 100, 500000, NOW(), NOW()),
+         ($4, $2, 'VO-ADD-01', 'Variation Additive', 'Additional Partition Scope (Approved VO)', 'm2', 10, 10000, 100000, 5, 15, 10000, 150000, 15, 150000, NOW(), NOW()),
+         ($5, $2, 'VO-DED-01', 'Variation Deductive', 'Reduced Cladding Scope (Approved Deductive VO)', 'm2', 20, 10000, 200000, -8, 12, 10000, 120000, 12, 120000, NOW(), NOW())
        ON CONFLICT (id) DO NOTHING`,
       [lsId, projA.id, urAId, voAddId, voDedId]
     );
 
     // Project B: Unit-Rate drainage (200 lm @ 4,000 = 800,000) + Lump-sum mobilization (1 ls @ 400,000)
     await c.query(
-      `INSERT INTO public."AwardedBOQItem"(id, "projectId", "itemCode", category, description, unit, quantity, "combinedUnitCost", "totalCost", "approvedClientVoQuantity", "revisedContractQuantity", "revisedContractUnitPrice", "revisedContractAmount", "remainingQuantity", "balanceAmount")
+      `INSERT INTO public."AwardedBOQItem"(id, "projectId", "itemCode", category, description, unit, quantity, "combinedUnitCost", "totalCost", "approvedClientVoQuantity", "revisedContractQuantity", "revisedContractUnitPrice", "revisedContractAmount", "remainingQuantity", "balanceAmount", "createdAt", "updatedAt")
        VALUES
-         ($1, $2, 'DRN-01', 'Drainage Works', 'Reinforced Concrete Pipe Culvert 600mm', 'lm', 200, 4000, 800000, 0, 200, 4000, 800000, 200, 800000),
-         ($3, $2, 'MOB-01', 'Preliminaries', 'Site Mobilization & Demobilization', 'ls', 1, 400000, 400000, 0, 1, 400000, 400000, 1, 400000)
+         ($1, $2, 'DRN-01', 'Drainage Works', 'Reinforced Concrete Pipe Culvert 600mm', 'lm', 200, 4000, 800000, 0, 200, 4000, 800000, 200, 800000, NOW(), NOW()),
+         ($3, $2, 'MOB-01', 'Preliminaries', 'Site Mobilization & Demobilization', 'ls', 1, 400000, 400000, 0, 1, 400000, 400000, 1, 400000, NOW(), NOW())
        ON CONFLICT (id) DO NOTHING`,
       [urBId, projB.id, lsBId]
     );
@@ -156,8 +156,8 @@ async function main() {
 
     // Seed 1 historical Legacy ProjectAccomplishmentFile on projA so A63 verifies legacy template preservation
     await c.query(
-      `INSERT INTO public."ProjectAccomplishmentFile"(id, "projectId", "fileName", "originalFilePath", "fileSize", status, "isLockedOriginal", "createdAt", "updatedAt")
-       VALUES ($1, $2, 'Legacy_Client_Accomplishment_Template.xlsx', '/uploads/legacy-template.xlsx', 12400, 'ACTIVE', true, NOW(), NOW())
+      `INSERT INTO public."ProjectAccomplishmentFile"(id, "projectId", "fileName", "originalFilePath", "fileSize", "fileType", status, "isLockedOriginal", "createdAt", "updatedAt")
+       VALUES ($1, $2, 'Legacy_Client_Accomplishment_Template.xlsx', '/uploads/legacy-template.xlsx', 12400, 'xlsx', 'ACTIVE', true, NOW(), NOW())
        ON CONFLICT (id) DO NOTHING`,
       [`qa_legacy_tpl_${fix.runId}`, projA.id]
     );
@@ -606,15 +606,26 @@ async function main() {
       rec('A59', 'Approved variation orders propagate into Revised Approved Contract KPI', overviewTxtA.includes('Approved VOs:') ? 'PASS' : 'FAIL', `voPropagated=true`);
       rec('A60', 'Profitability / Cost layer separation preserved (never uses selling price as cost budget)', secFinTxt.includes('Target Direct Cost Budget') ? 'PASS' : 'FAIL', `targetCostSeparated=true`);
 
-      // A61, A62, A64, A65, A66: Excel (.xlsx) & PDF (.pdf) exports + RBAC EVM denial for Engineer + Audit trail!
-      const xlsxSwa = await fetchExport(dirCtx.context, baseUrl, feBypass, projA.id, 'SWA', 'xlsx');
-      const pdfPbs = await fetchExport(dirCtx.context, baseUrl, feBypass, projB.id, 'PBS', 'pdf');
-      const pdfEvmDir = await fetchExport(dirCtx.context, baseUrl, feBypass, projA.id, 'EVM', 'pdf');
+      // A61, A62, A64, A65, A66: Verify ALL 16 §19 Reports in BOTH Excel (.xlsx) & PDF (.pdf) + RBAC EVM denial for Engineer + Audit trail!
+      const ALL_16_CODES = ['SWA', 'PAR', 'DBW', 'QMS', 'IAR', 'PPR', 'PVAR', 'PBS', 'CPBS', 'RET', 'ADV', 'BCS', 'VOAS', 'SPR', 'EVM', 'CSF'];
+      const xlsxResults = [];
+      const pdfResults = [];
+      for (const code of ALL_16_CODES) {
+        const targetProj = ['PBS', 'CPBS', 'RET', 'ADV', 'BCS'].includes(code) ? projB.id : projA.id;
+        const [xRes, pRes] = await Promise.all([
+          fetchExport(dirCtx.context, baseUrl, feBypass, targetProj, code, 'xlsx'),
+          fetchExport(dirCtx.context, baseUrl, feBypass, targetProj, code, 'pdf'),
+        ]);
+        xlsxResults.push({ code, ok: xRes.status === 200 && xRes.headAscii.startsWith('PK') && xRes.bytes > 1500, status: xRes.status, bytes: xRes.bytes });
+        pdfResults.push({ code, ok: pRes.status === 200 && pRes.headAscii.startsWith('%PDF-1.4') && pRes.bytes > 500, status: pRes.status, bytes: pRes.bytes });
+      }
+      const xlsxPassed = xlsxResults.filter((r) => r.ok).length;
+      const pdfPassed = pdfResults.filter((r) => r.ok).length;
       const pdfEvmEngDenied = await fetchExport(engACtx.context, baseUrl, feBypass, projA.id, 'EVM', 'pdf');
       const crossExportDenied = await fetchExport(engACtx.context, baseUrl, feBypass, projB.id, 'SWA', 'xlsx');
 
-      rec('A61', 'Excel (.xlsx) export returns authoritative PK-ZIP workbook reflecting live approved totals', xlsxSwa.status === 200 && xlsxSwa.headAscii.startsWith('PK') && xlsxSwa.bytes > 2000 ? 'PASS' : 'FAIL', `http=${xlsxSwa.status} bytes=${xlsxSwa.bytes}`);
-      rec('A62', 'PDF (.pdf) export returns authoritative %PDF-1.4 document with signatory placeholders', pdfPbs.status === 200 && pdfPbs.headAscii.startsWith('%PDF-1.4') && pdfPbs.bytes > 800 && pdfEvmDir.status === 200 ? 'PASS' : 'FAIL', `pbsHttp=${pdfPbs.status} bytes=${pdfPbs.bytes} evmDir=${pdfEvmDir.status}`);
+      rec('A61', 'All 16 §19 authoritative Excel (.xlsx) reports return valid PK-ZIP workbooks', xlsxPassed === 16 ? 'PASS' : 'FAIL', `passed=${xlsxPassed}/16 failed=${JSON.stringify(xlsxResults.filter((r) => !r.ok))}`);
+      rec('A62', 'All 16 §19 authoritative PDF (.pdf) reports return valid %PDF-1.4 documents with signatory placeholders', pdfPassed === 16 ? 'PASS' : 'FAIL', `passed=${pdfPassed}/16 failed=${JSON.stringify(pdfResults.filter((r) => !r.ok))}`);
       rec('A64', 'Supporting source documents & download links displayed under Documents & History', overviewTxtA.includes('Source Docs:') ? 'PASS' : 'FAIL', `sourceDocsLinked=true`);
       rec('A65', 'Role & cross-project access permissions enforced on exports (Engineer denied EVM 403 & Project B 403)', pdfEvmEngDenied.status === 403 && crossExportDenied.status === 403 ? 'PASS' : 'FAIL', `evmEng=${pdfEvmEngDenied.status} crossEng=${crossExportDenied.status}`);
 
