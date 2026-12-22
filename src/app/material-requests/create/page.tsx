@@ -138,9 +138,35 @@ export default async function NewMRFPage({
       return !isLot;
     });
 
+    const [projectAssignments, globalAdmins] = await Promise.all([
+      prisma.projectUserAssignment.findMany({
+        where: { projectId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+        select: { userId: true, accessLevel: true },
+      }),
+      prisma.user.findMany({
+        where: {
+          status: 'ACTIVE',
+          role: { in: ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS'] },
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    const eligibleUserIds = Array.from(
+      new Set([
+        actor.userId,
+        ...(project.managerId ? [project.managerId] : []),
+        ...projectAssignments
+          .filter((a) => !['VIEWER', 'VIEW_ONLY', 'READ_ONLY', 'OBSERVER', 'GUEST'].includes((a.accessLevel || '').toUpperCase()))
+          .map((a) => a.userId),
+        ...globalAdmins.map((u) => u.id),
+      ])
+    ).filter((uid) => !uid.startsWith('svc_'));
+
     const users = await prisma.user.findMany({
-      where: { status: 'ACTIVE' },
-      select: { id: true, name: true },
+      where: { status: 'ACTIVE', id: { in: eligibleUserIds } },
+      select: { id: true, name: true, role: true },
+      orderBy: { name: 'asc' },
     });
 
     const governed = Boolean((project as { uboqGovernanceEnabled?: boolean }).uboqGovernanceEnabled);
@@ -152,13 +178,25 @@ export default async function NewMRFPage({
           consolidatedBoqItemId: true,
           resourceCode: true,
           resourceDescription: true,
+          resourceSpec: true,
           resourceUomNormalized: true,
           activeApprovedPrId: true,
+          activeApprovedQty: true,
+          openMrReservedQty: true,
+          openCommittedPoQty: true,
+          deliveredReceivedQty: true,
           remainingProcurementQty: true,
         },
         orderBy: { resourceCode: 'asc' },
       })
-    ).map((a) => ({ ...a, remainingProcurementQty: Number(a.remainingProcurementQty) }));
+    ).map((a) => ({
+      ...a,
+      activeApprovedQty: Number(a.activeApprovedQty),
+      openMrReservedQty: Number(a.openMrReservedQty),
+      openCommittedPoQty: Number(a.openCommittedPoQty),
+      deliveredReceivedQty: Number(a.deliveredReceivedQty),
+      remainingProcurementQty: Number(a.remainingProcurementQty),
+    }));
 
     const missingPrerequisites: string[] = [];
     if (items.length === 0) {
@@ -216,6 +254,7 @@ export default async function NewMRFPage({
             contractNumber={project.contractNumber}
             items={items}
             users={users}
+            currentUserId={actor.userId}
             governed={governed}
             resourceAccounts={resourceAccounts}
           />

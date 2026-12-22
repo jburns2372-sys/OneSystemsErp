@@ -26,8 +26,13 @@ interface ResourceAccountOption {
   consolidatedBoqItemId: string;
   resourceCode: string;
   resourceDescription: string;
+  resourceSpec?: string | null;
   resourceUomNormalized: string;
   activeApprovedPrId: string | null;
+  activeApprovedQty?: number;
+  openMrReservedQty?: number;
+  openCommittedPoQty?: number;
+  deliveredReceivedQty?: number;
   remainingProcurementQty: number;
 }
 
@@ -37,7 +42,8 @@ interface Props {
   projectStatus?: string | null;
   contractNumber?: string | null;
   items: ConsolidatedItem[];
-  users: { id: string; name: string | null }[];
+  users: { id: string; name: string | null; role?: string | null }[];
+  currentUserId?: string;
   governed?: boolean;
   resourceAccounts?: ResourceAccountOption[];
 }
@@ -49,9 +55,12 @@ export default function NewMRFForm({
   contractNumber,
   items,
   users,
+  currentUserId,
   governed = false,
   resourceAccounts = [],
 }: Props) {
+  const isPhysicalResourceMode = governed && resourceAccounts.length > 0;
+  const boqById = new Map(items.map((it) => [it.id, it]));
   const [resourceChoice, setResourceChoice] = useState<Record<string, string>>({});
   const [scopeDrifted, setScopeDrifted] = useState(false);
   const router = useRouter();
@@ -66,7 +75,9 @@ export default function NewMRFForm({
   // Default to today
   const [dateNeeded, setDateNeeded] = useState(() => new Date().toISOString().split('T')[0]);
   
-  const [requesterId, setRequesterId] = useState(users[0]?.id || '');
+  const defaultRequester =
+    (currentUserId && users.find((u) => u.id === currentUserId)?.id) || users[0]?.id || '';
+  const [requesterId, setRequesterId] = useState(defaultRequester);
   const [error, setError] = useState('');
   
   // Dropdown states
@@ -83,6 +94,20 @@ export default function NewMRFForm({
      item.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
      item.category?.toLowerCase().includes(searchQuery.toLowerCase()))
   );
+
+  const filteredPhysicalResources = resourceAccounts.filter((acct) => {
+    if (!acct.activeApprovedPrId || selectedItems.has(acct.id)) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const parent = boqById.get(acct.consolidatedBoqItemId);
+    return (
+      acct.resourceCode.toLowerCase().includes(q) ||
+      acct.resourceDescription.toLowerCase().includes(q) ||
+      (acct.resourceSpec || '').toLowerCase().includes(q) ||
+      (parent?.itemCode || '').toLowerCase().includes(q) ||
+      (parent?.description || '').toLowerCase().includes(q)
+    );
+  });
 
   function handleQuantityChange(itemId: string, value: string) {
     if (value === '') {
@@ -118,31 +143,56 @@ export default function NewMRFForm({
   function handleSubmit() {
     setError('');
     
-    // UBOQ-governed projects: every MRF line must bind to an approved canonical resource account (PRR).
+    // UBOQ-governed projects: every MRF line binds directly to an approved physical canonical resource account (PRR).
     const governedErrors: string[] = [];
-    const validItemsToSubmit = items
-      .filter(item => selectedItems.has(item.id))
-      .map(item => {
-        const qty = typeof quantities[item.id] === 'number' ? quantities[item.id] as number : 0;
-        const base: {
-          consolidatedBoqItemId: string; quantity: number;
-          canonicalResourceId?: string; uboqResourceRequirementId?: string; resourceUnit?: string;
-        } = { consolidatedBoqItemId: item.id, quantity: qty };
-        const accts = resourceAccounts.filter(a => a.consolidatedBoqItemId === item.id && a.activeApprovedPrId);
-        if (accts.length > 0) {
-          const acct = accts.find(a => a.id === resourceChoice[item.id]) ?? accts[0];
-          base.canonicalResourceId = acct.id;
-          base.uboqResourceRequirementId = acct.activeApprovedPrId as string;
-          base.resourceUnit = acct.resourceUomNormalized;
-        } else if (governed && qty > 0) {
-          governedErrors.push(item.itemCode);
-        }
-        return base;
-      })
-      .filter(req => req.quantity > 0);
+    const ceilingErrors: string[] = [];
+    const validItemsToSubmit = isPhysicalResourceMode
+      ? resourceAccounts
+          .filter((acct) => selectedItems.has(acct.id))
+          .map((acct) => {
+            const qty = typeof quantities[acct.id] === 'number' ? (quantities[acct.id] as number) : 0;
+            if (qty > acct.remainingProcurementQty + 0.0001) {
+              ceilingErrors.push(
+                `${acct.resourceCode} (${qty} ${acct.resourceUomNormalized} > ${acct.remainingProcurementQty} ${acct.resourceUomNormalized} remaining)`
+              );
+            }
+            return {
+              consolidatedBoqItemId: acct.consolidatedBoqItemId,
+              quantity: qty,
+              canonicalResourceId: acct.id,
+              uboqResourceRequirementId: acct.activeApprovedPrId as string,
+              resourceUnit: acct.resourceUomNormalized,
+            };
+          })
+          .filter((req) => req.quantity > 0)
+      : items
+          .filter(item => selectedItems.has(item.id))
+          .map(item => {
+            const qty = typeof quantities[item.id] === 'number' ? quantities[item.id] as number : 0;
+            const base: {
+              consolidatedBoqItemId: string; quantity: number;
+              canonicalResourceId?: string; uboqResourceRequirementId?: string; resourceUnit?: string;
+            } = { consolidatedBoqItemId: item.id, quantity: qty };
+            const accts = resourceAccounts.filter(a => a.consolidatedBoqItemId === item.id && a.activeApprovedPrId);
+            if (accts.length > 0) {
+              const acct = accts.find(a => a.id === resourceChoice[item.id]) ?? accts[0];
+              base.canonicalResourceId = acct.id;
+              base.uboqResourceRequirementId = acct.activeApprovedPrId as string;
+              base.resourceUnit = acct.resourceUomNormalized;
+            } else if (governed && qty > 0) {
+              governedErrors.push(item.itemCode);
+            }
+            return base;
+          })
+          .filter(req => req.quantity > 0);
 
     if (governedErrors.length > 0) {
       setError(`Governed project: no approved resource takeoff (active approved PRR) exists for ${governedErrors.join(', ')}. Approve a Procurement Resource Requirement before requesting materials.`);
+      return;
+    }
+
+    if (ceilingErrors.length > 0) {
+      setError(`Requested quantity exceeds remaining approved PRR balance for: ${ceilingErrors.join('; ')}.`);
       return;
     }
 
@@ -183,6 +233,9 @@ export default function NewMRFForm({
 
   // Get full object of selected items to render
   const selectedItemsList = validBOQItems.filter(item => selectedItems.has(item.id));
+  const selectedPhysicalList = resourceAccounts.filter((acct) => selectedItems.has(acct.id));
+  const selectedCount = isPhysicalResourceMode ? selectedPhysicalList.length : selectedItemsList.length;
+  const isOnBehalfOf = Boolean(currentUserId && requesterId && requesterId !== currentUserId);
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '30px' }}>
@@ -212,6 +265,7 @@ export default function NewMRFForm({
               Requested By *
             </label>
             <select
+              data-testid="mrf-requester-select"
               value={requesterId}
               onChange={e => setRequesterId(e.target.value)}
               style={{
@@ -221,8 +275,25 @@ export default function NewMRFForm({
               }}
             >
               <option value="">-- Select --</option>
-              {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+              {users.map(u => (
+                <option key={u.id} value={u.id}>
+                  {u.name}{u.role ? ` (${u.role.replace(/_/g, ' ')})` : ''}
+                </option>
+              ))}
             </select>
+            {isOnBehalfOf && (
+              <div
+                data-testid="mrf-on-behalf-notice"
+                style={{
+                  marginTop: '6px',
+                  fontSize: '0.78rem',
+                  color: '#fbbf24',
+                  lineHeight: 1.4,
+                }}
+              >
+                Drafting on behalf of another requester: your authenticated account will be recorded as Preparer, and Maker-Checker Separation of Duties requires an independent approver.
+              </div>
+            )}
           </div>
           <div>
             <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: '600' }}>
@@ -336,7 +407,78 @@ export default function NewMRFForm({
               boxShadow: '0 10px 30px rgba(0,0,0,0.5)', zIndex: 50,
               maxHeight: '400px', overflowY: 'auto'
             }}>
-              {filteredDropdownItems.length === 0 ? (
+              {isPhysicalResourceMode ? (
+                filteredPhysicalResources.length === 0 ? (
+                  <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                    No matching approved physical materials available.
+                  </div>
+                ) : (
+                  <table data-testid="mrf-physical-picker-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                    <thead style={{ position: 'sticky', top: 0, backgroundColor: '#1a1a2e', zIndex: 51 }}>
+                      <tr style={{ borderBottom: '1px solid var(--glass-border)' }}>
+                        <th style={{ padding: '10px 15px', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: 'bold' }}>Material Code</th>
+                        <th style={{ padding: '10px 15px', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: 'bold' }}>Physical Material &amp; Work Group</th>
+                        <th style={{ padding: '10px 15px', textAlign: 'right', color: 'var(--text-secondary)', fontWeight: 'bold' }}>Remaining Qty</th>
+                        <th style={{ padding: '10px 15px', textAlign: 'center', color: 'var(--text-secondary)', fontWeight: 'bold' }}>Unit</th>
+                        <th style={{ padding: '10px 15px', textAlign: 'center', color: 'var(--text-secondary)', fontWeight: 'bold' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredPhysicalResources.map((acct) => {
+                        const parent = boqById.get(acct.consolidatedBoqItemId);
+                        return (
+                          <tr
+                            key={acct.id}
+                            data-testid={`mrf-pick-resource-${acct.resourceCode}`}
+                            onClick={() => {
+                              handleItemSelect(acct.id);
+                              setIsDropdownOpen(false);
+                              setSearchQuery('');
+                            }}
+                            style={{
+                              borderBottom: '1px solid rgba(255,255,255,0.05)',
+                              cursor: 'pointer',
+                              transition: 'background-color 0.2s',
+                            }}
+                            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.06)')}
+                            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                          >
+                            <td style={{ padding: '12px 15px', color: 'var(--text-primary)', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                              {acct.resourceCode}
+                            </td>
+                            <td style={{ padding: '12px 15px', color: 'var(--text-primary)' }}>
+                              <div style={{ fontWeight: 600 }}>{acct.resourceDescription}</div>
+                              {parent && (
+                                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                  Work Group: {parent.itemCode} · {parent.description}
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ padding: '12px 15px', color: '#4ade80', textAlign: 'right', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                              {acct.remainingProcurementQty.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                            </td>
+                            <td style={{ padding: '12px 15px', color: 'var(--text-secondary)', textAlign: 'center', fontWeight: 600 }}>
+                              {acct.resourceUomNormalized}
+                            </td>
+                            <td style={{ padding: '12px 15px', textAlign: 'center' }}>
+                              <button
+                                type="button"
+                                style={{
+                                  padding: '4px 10px', borderRadius: '4px', border: '1px solid var(--accent-color)',
+                                  backgroundColor: 'transparent', color: 'var(--accent-color)', cursor: 'pointer',
+                                  fontSize: '0.75rem', fontWeight: 'bold',
+                                }}
+                              >
+                                + Add
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )
+              ) : filteredDropdownItems.length === 0 ? (
                 <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
                   No matching items available.
                 </div>
@@ -383,6 +525,7 @@ export default function NewMRFForm({
                           <td style={{ padding: '12px 15px', color: 'var(--text-secondary)', textAlign: 'center' }}>{item.unit || '-'}</td>
                           <td style={{ padding: '12px 15px', textAlign: 'center' }}>
                             <button 
+                              type="button"
                               style={{ 
                                 padding: '4px 10px', borderRadius: '4px', border: '1px solid var(--accent-color)', 
                                 backgroundColor: 'transparent', color: 'var(--accent-color)', cursor: 'pointer',
@@ -403,21 +546,90 @@ export default function NewMRFForm({
         </div>
 
         {/* SELECTED ITEMS TABLE */}
-        {selectedItemsList.length > 0 ? (
+        {selectedCount > 0 ? (
           <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+            <table data-testid="mrf-selected-items-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ backgroundColor: 'rgba(0,255,163,0.08)' }}>
-                  <th style={{ padding: '12px', textAlign: 'left', color: 'var(--text-secondary)', borderBottom: '1px solid var(--glass-border)' }}>Code</th>
+                  <th style={{ padding: '12px', textAlign: 'left', color: 'var(--text-secondary)', borderBottom: '1px solid var(--glass-border)' }}>
+                    {isPhysicalResourceMode ? 'Material Code' : 'Code'}
+                  </th>
                   <th style={{ padding: '12px', textAlign: 'left', color: 'var(--text-secondary)', borderBottom: '1px solid var(--glass-border)' }}>Description</th>
                   <th style={{ padding: '12px', textAlign: 'center', color: 'var(--text-secondary)', borderBottom: '1px solid var(--glass-border)' }}>Unit</th>
-                  <th style={{ padding: '12px', textAlign: 'right', color: 'var(--text-secondary)', borderBottom: '1px solid var(--glass-border)' }}>Benchmark Balance</th>
-                  <th style={{ padding: '12px', textAlign: 'right', color: 'var(--accent-color)', borderBottom: '1px solid var(--glass-border)', fontWeight: 'bold', width: '120px' }}>Request Qty</th>
+                  <th style={{ padding: '12px', textAlign: 'right', color: 'var(--text-secondary)', borderBottom: '1px solid var(--glass-border)' }}>
+                    {isPhysicalResourceMode ? 'Remaining PRR Balance' : 'Benchmark Balance'}
+                  </th>
+                  <th style={{ padding: '12px', textAlign: 'right', color: 'var(--accent-color)', borderBottom: '1px solid var(--glass-border)', fontWeight: 'bold', width: '130px' }}>Request Qty</th>
                   <th style={{ padding: '12px', textAlign: 'center', color: 'var(--text-secondary)', borderBottom: '1px solid var(--glass-border)', width: '60px' }}></th>
                 </tr>
               </thead>
               <tbody>
-                {selectedItemsList.map(item => {
+                {isPhysicalResourceMode
+                  ? selectedPhysicalList.map((acct) => {
+                      const parent = boqById.get(acct.consolidatedBoqItemId);
+                      const balance = acct.remainingProcurementQty;
+                      const qtyVal = quantities[acct.id];
+                      const isOverRequest = typeof qtyVal === 'number' && qtyVal > balance + 0.0001;
+                      return (
+                        <tr key={acct.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                          <td style={{ padding: '12px', color: 'var(--text-primary)', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                            {acct.resourceCode}
+                          </td>
+                          <td style={{ padding: '12px', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
+                            <div style={{ fontWeight: 600 }}>{acct.resourceDescription}</div>
+                            {parent && (
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '3px' }}>
+                                Work Group: {parent.itemCode} · {parent.description}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'center', color: 'var(--text-primary)', fontWeight: 600 }}>
+                            {acct.resourceUomNormalized}
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'right', color: '#4ade80', fontWeight: 'bold' }}>
+                            {balance.toLocaleString(undefined, { maximumFractionDigits: 2 })} {acct.resourceUomNormalized}
+                            {acct.activeApprovedQty !== undefined && (
+                              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 'normal' }}>
+                                of {acct.activeApprovedQty.toLocaleString(undefined, { maximumFractionDigits: 2 })} approved
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'right' }}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              data-testid={`mrf-qty-input-${acct.resourceCode}`}
+                              value={qtyVal !== undefined ? qtyVal : ''}
+                              onChange={(e) => handleQuantityChange(acct.id, e.target.value)}
+                              style={{
+                                width: '100%', padding: '6px 8px', borderRadius: '6px', textAlign: 'right',
+                                border: isOverRequest ? '2px solid #ef4444' : '1px solid var(--glass-border)',
+                                backgroundColor: 'var(--bg-dark)',
+                                color: isOverRequest ? '#ef4444' : 'var(--text-primary)',
+                                fontSize: '0.9rem', fontWeight: 'bold',
+                              }}
+                            />
+                            {isOverRequest && (
+                              <div style={{ fontSize: '0.7rem', color: '#ef4444', marginTop: '4px', textAlign: 'right' }}>
+                                Exceeds remaining PRR balance
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '12px', textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(acct.id)}
+                              style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '1rem' }}
+                              title="Remove item"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  : selectedItemsList.map(item => {
                   const effectiveQty = (item.revisedQuantity && item.revisedQuantity > 0) ? item.revisedQuantity : item.quantity;
                   const balance = Math.max(0, effectiveQty - item.deliveredQty);
                   const isOverRequest = typeof quantities[item.id] === 'number' && (quantities[item.id] as number) > balance;
@@ -478,6 +690,7 @@ export default function NewMRFForm({
                       </td>
                       <td style={{ padding: '12px', textAlign: 'center' }}>
                         <button 
+                          type="button"
                           onClick={() => handleRemoveItem(item.id)}
                           style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '1rem' }}
                           title="Remove item"
@@ -493,30 +706,32 @@ export default function NewMRFForm({
           </div>
         ) : (
           <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-secondary)', border: '1px dashed var(--glass-border)', borderRadius: '8px' }}>
-            No items added yet. Search and select items from the dropdown above.
+            No items added yet. Search and select {isPhysicalResourceMode ? 'approved physical materials' : 'items'} from the dropdown above.
           </div>
         )}
 
         {error && (
-          <div style={{ padding: '15px', marginTop: '20px', backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.3)', fontSize: '0.9rem' }}>
+          <div role="alert" data-testid="mrf-create-error" style={{ padding: '15px', marginTop: '20px', backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.3)', fontSize: '0.9rem' }}>
             {error}
           </div>
         )}
 
         <button
+          type="button"
+          data-testid="mrf-submit-btn"
           onClick={handleSubmit}
-          disabled={isPending || selectedItemsList.length === 0 || scopeDrifted}
+          disabled={isPending || selectedCount === 0 || scopeDrifted}
           style={{
             marginTop: '20px', padding: '15px', borderRadius: '8px', border: 'none',
             background: 'linear-gradient(135deg, #00ffa3, #00cc82)',
-            color: '#000', cursor: (isPending || selectedItemsList.length === 0 || scopeDrifted) ? 'not-allowed' : 'pointer',
+            color: '#000', cursor: (isPending || selectedCount === 0 || scopeDrifted) ? 'not-allowed' : 'pointer',
             fontSize: '1.1rem', fontWeight: 'bold',
-            opacity: (isPending || selectedItemsList.length === 0 || scopeDrifted) ? 0.7 : 1,
+            opacity: (isPending || selectedCount === 0 || scopeDrifted) ? 0.7 : 1,
             boxShadow: '0 4px 15px rgba(0,255,163,0.3)',
             width: '100%'
           }}
         >
-          {isPending ? 'Generating MRF...' : `Submit Material Request (${selectedItemsList.length} items)`}
+          {isPending ? 'Generating MRF...' : `Submit Material Request (${selectedCount} items)`}
         </button>
       </div>
 

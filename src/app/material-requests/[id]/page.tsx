@@ -9,6 +9,8 @@ import { getUserPermissions } from '@/lib/permissions';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
+import { isRolePermittedForUboqStage } from '@/lib/uboq/security/stage-rbac';
+
 export const dynamic = 'force-dynamic';
 
 export default async function MaterialRequestDetailsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -25,24 +27,72 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
   if(!permissions.IS_ADMIN && !(permissions.PROCUREMENT as {canView?:boolean}|undefined)?.canView) return unavailable;
 
   // Use the request's own project for deep links, including a new browser session.
-  const mr=await (async()=>{
+  const loaded=await (async()=>{
     const [resolved]=await prisma.$queryRaw<Array<{proj:string|null}>>`SELECT public.uboq_resolve_mr_project(${id}::text) AS proj`;
     const projectId=resolved?.proj;
     if(!projectId) return null;
     const ctx={projectId,userId:actor.userId,sessionVersion:actor.sessionVersion};
     return withUboqRlsContext(ctx,async()=>{
       await assertProjectGraphOwnership(prisma,{projectId,userId:actor.userId,userRole:actor.role,mrId:id});
-      return prisma.materialRequest.findFirst({
+      const mrRecord = await prisma.materialRequest.findFirst({
         where:{id,projectId},
         include:{
-          project:true,requester:{select:{name:true}},checker:{select:{name:true}},approver:{select:{name:true}},
-          purchaseOrders:true,canvassForms:true,items:{include:{consolidatedBoqItem:true}}
+          project:true,
+          preparer:{select:{id:true,name:true,role:true}},
+          requester:{select:{id:true,name:true,role:true}},
+          checker:{select:{id:true,name:true,role:true}},
+          approver:{select:{id:true,name:true,role:true}},
+          purchaseOrders:true,
+          canvassForms:true,
+          items:{
+            include:{
+              consolidatedBoqItem:true,
+              canonicalResource:true,
+              uboqResourceRequirement:{select:{id:true,versionNumber:true,status:true}},
+            },
+          },
         }
       });
+      if (!mrRecord) return null;
+
+      // Identify independent eligible approvers assigned to this project (excluding requester/preparer/service accounts)
+      const assignments = await prisma.projectUserAssignment.findMany({
+        where: { projectId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+        select: { userId: true, projectRole: true, accessLevel: true },
+      });
+      const excludedIds = new Set<string>([mrRecord.requesterId]);
+      if (mrRecord.preparerId) excludedIds.add(mrRecord.preparerId);
+
+      const candidateUserIds = Array.from(
+        new Set([
+          ...assignments
+            .filter((a) => !['VIEWER', 'VIEW_ONLY', 'READ_ONLY', 'OBSERVER', 'GUEST'].includes((a.accessLevel || '').toUpperCase()))
+            .map((a) => a.userId),
+          ...(mrRecord.project.managerId ? [mrRecord.project.managerId] : []),
+        ])
+      ).filter((uid) => !excludedIds.has(uid) && !uid.startsWith('svc_'));
+
+      const approverUsers = candidateUserIds.length > 0
+        ? await prisma.user.findMany({
+            where: { id: { in: candidateUserIds }, status: 'ACTIVE' },
+            select: { id: true, name: true, role: true },
+            orderBy: { name: 'asc' },
+          })
+        : [];
+
+      const eligibleApprovers = approverUsers
+        .filter((u) => isRolePermittedForUboqStage(u.role, 'UBOQ_MRF_APPROVE'))
+        .map((u) => ({ id: u.id, name: u.name || u.id, role: u.role }));
+
+      return { mr: mrRecord, eligibleApprovers };
     });
   })().catch(()=>{console.warn('MR_DETAIL_READ_UNAVAILABLE');return null;});
-  if(!mr) return unavailable;
+  if(!loaded?.mr) return unavailable;
+  const { mr, eligibleApprovers } = loaded;
   const currentUser=await prisma.user.findUnique({where:{id:actor.userId},select:{id:true,name:true,role:true}});
+  const hasPoAllocation =
+    mr.purchaseOrders.some((po) => !['CANCELLED', 'VOID', 'REJECTED'].includes((po.status || '').toUpperCase())) ||
+    mr.items.some((item) => Number(item.poAllocatedQty ?? 0) > 0);
 
   return (
     <div style={{ backgroundColor: '#f0f2f5', minHeight: '100vh', padding: '40px 20px', fontFamily: '"Arial", sans-serif' }}>
@@ -53,10 +103,18 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
           <Link href={'/material-requests?projectId='+encodeURIComponent(mr.projectId)} style={{ color: 'var(--accent-color)', textDecoration: 'none', fontWeight: 'bold' }}>&larr; Back to MRs</Link>
           <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
             <span style={{ color: 'var(--text-secondary)' }}>{mr.project.name} · Status</span>
-            <span className={`badge-${mr.status}`} style={{ fontWeight: 'bold', padding: '6px 12px', borderRadius: '20px', backgroundColor: 'var(--bg-dark)' }}>{mr.status.replace('_', ' ')}</span>
+            <span data-testid="mrf-status-badge" className={`badge-${mr.status}`} style={{ fontWeight: 'bold', padding: '6px 12px', borderRadius: '20px', backgroundColor: 'var(--bg-dark)' }}>{mr.status.replace('_', ' ')}</span>
           </div>
         </div>
-        <MRWorkflowButtons mrId={mr.id} status={mr.status} currentUser={currentUser} />
+        <MRWorkflowButtons
+          mrId={mr.id}
+          status={mr.status}
+          currentUser={currentUser}
+          requesterId={mr.requesterId}
+          preparerId={mr.preparerId}
+          hasPoAllocation={hasPoAllocation}
+          eligibleApprovers={eligibleApprovers}
+        />
       </div>
 
       {/* Printable MRF Document */}
@@ -111,32 +169,75 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
         </div>
 
         {/* Materials Table */}
-        <h3 style={{ fontSize: '16px', borderBottom: '2px solid #e5e7eb', paddingBottom: '8px', marginBottom: '15px', color: '#111827' }}>Requested Materials</h3>
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '40px', fontSize: '13px' }}>
+        <h3 style={{ fontSize: '16px', borderBottom: '2px solid #e5e7eb', paddingBottom: '8px', marginBottom: '15px', color: '#111827' }}>
+          Requested Materials
+        </h3>
+        <table data-testid="mrf-items-table" style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '40px', fontSize: '13px' }}>
           <thead>
             <tr style={{ backgroundColor: '#f3f4f6' }}>
-              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'center', width: '50px' }}>No.</th>
-              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Item Code</th>
-              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Description</th>
+              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'center', width: '45px' }}>No.</th>
+              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Item / Resource Code</th>
+              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Material Description</th>
               <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'center' }}>Unit</th>
-              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'right' }}>Benchmark less delivered</th>
+              <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'right' }}>
+                {mr.project.uboqGovernanceEnabled ? 'Approved / Remaining Balance' : 'Benchmark less delivered'}
+              </th>
               <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'right', backgroundColor: '#e5e7eb', fontWeight: 'bold' }}>Requested Qty</th>
             </tr>
           </thead>
           <tbody>
             {mr.items.map((item, index) => {
               const boq = item.consolidatedBoqItem;
+              const res = item.canonicalResource;
               if(!boq || boq.projectId!==mr.projectId) return <tr key={item.id}><td colSpan={6}>Material reference unavailable. Review before submission.</td></tr>;
-              const balance = boq.quantity - boq.deliveredQty;
+              const isPhysicalResource = Boolean(res);
+              const displayCode = isPhysicalResource ? res!.resourceCode : boq.itemCode;
+              const displayDesc = isPhysicalResource ? res!.resourceDescription : boq.description;
+              const displayUnit = isPhysicalResource ? (item.resourceUnit || res!.resourceUomNormalized) : boq.unit;
+              const remainingBal = isPhysicalResource
+                ? Number(res!.remainingProcurementQty)
+                : Math.max(0, (boq.revisedQuantity || boq.quantity) - boq.deliveredQty);
+              const approvedTotal = isPhysicalResource
+                ? Number(res!.activeApprovedQty)
+                : Number(boq.revisedQuantity || boq.quantity);
+              const openReserved = isPhysicalResource ? Number(res!.openMrReservedQty) : 0;
+
               return (
                 <React.Fragment key={item.id}>
-                <tr>
+                <tr data-testid={`mrf-item-row-${index}`}>
                   <td style={{ padding: '8px', border: '1px solid #d1d5db', textAlign: 'center' }}>{index + 1}</td>
-                  <td style={{ padding: '8px', border: '1px solid #d1d5db' }}>{boq.itemCode}</td>
-                  <td style={{ padding: '8px', border: '1px solid #d1d5db' }}>{boq.description}</td>
-                  <td style={{ padding: '8px', border: '1px solid #d1d5db', textAlign: 'center' }}>{boq.unit}</td>
-                  <td style={{ padding: '8px', border: '1px solid #d1d5db', textAlign: 'right' }}>{balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
-                  <td style={{ padding: '8px', border: '1px solid #d1d5db', textAlign: 'right', fontWeight: 'bold' }}>{item.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                  <td style={{ padding: '8px', border: '1px solid #d1d5db', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                    <div>{displayCode}</div>
+                    {isPhysicalResource && (
+                      <div style={{ fontSize: '11px', fontWeight: 'normal', color: '#6b7280', marginTop: '2px' }}>
+                        WBS: {boq.itemCode}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ padding: '8px', border: '1px solid #d1d5db' }}>
+                    <div style={{ fontWeight: isPhysicalResource ? 600 : 400 }}>{displayDesc}</div>
+                    {isPhysicalResource && (
+                      <div style={{ fontSize: '11px', color: '#4b5563', marginTop: '3px' }}>
+                        Work Group: {boq.itemCode} · {boq.description}
+                        {item.uboqResourceRequirement ? ` · PRR v${item.uboqResourceRequirement.versionNumber}` : ''}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ padding: '8px', border: '1px solid #d1d5db', textAlign: 'center', fontWeight: 600 }}>{displayUnit}</td>
+                  <td style={{ padding: '8px', border: '1px solid #d1d5db', textAlign: 'right' }}>
+                    <div style={{ fontWeight: 600 }}>
+                      {remainingBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} {displayUnit}
+                    </div>
+                    {isPhysicalResource && (
+                      <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '2px' }}>
+                        of {approvedTotal.toLocaleString(undefined, { maximumFractionDigits: 2 })} {displayUnit} approved
+                        {openReserved > 0 ? ` (${openReserved.toLocaleString(undefined, { maximumFractionDigits: 2 })} reserved)` : ''}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ padding: '8px', border: '1px solid #d1d5db', textAlign: 'right', fontWeight: 'bold' }}>
+                    {item.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })} {displayUnit}
+                  </td>
                 </tr>
                 {item.breakdownData && Array.isArray(item.breakdownData) && item.breakdownData.length > 0 && (
                   <tr>
@@ -178,22 +279,35 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
         </table>
 
         {/* Signatures */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px', marginTop: '60px' }}>
-          
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '18px', marginTop: '60px' }}>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', minHeight: '30px', fontWeight: 'bold', color: '#1e3a8a' }}>
-              {mr.requester?.name || '______________________'}
+            <div style={{ borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', minHeight: '30px', fontWeight: 'bold', color: '#1e3a8a', fontSize: '13px' }}>
+              {mr.preparer?.name || mr.requester?.name || '______________________'}
             </div>
-            <div style={{ fontSize: '12px', fontWeight: 'bold' }}>Requested By</div>
-            <div style={{ fontSize: '11px', color: '#6b7280' }}>Materials Engineer</div>
+            <div style={{ fontSize: '12px', fontWeight: 'bold' }}>Prepared By</div>
+            <div style={{ fontSize: '11px', color: '#6b7280' }}>
+              {(mr.preparer?.role || mr.requester?.role || 'Authenticated Creator').replace(/_/g, ' ')}
+            </div>
           </div>
 
           <div style={{ textAlign: 'center' }}>
-            <div style={{ borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', minHeight: '30px', fontWeight: 'bold', color: '#1e3a8a' }}>
+            <div style={{ borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', minHeight: '30px', fontWeight: 'bold', color: '#1e3a8a', fontSize: '13px' }}>
+              {mr.requester?.name || '______________________'}
+            </div>
+            <div style={{ fontSize: '12px', fontWeight: 'bold' }}>Requested By</div>
+            <div style={{ fontSize: '11px', color: '#6b7280' }}>
+              {(mr.requester?.role || 'Requester').replace(/_/g, ' ')}
+            </div>
+          </div>
+
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', minHeight: '30px', fontWeight: 'bold', color: '#1e3a8a', fontSize: '13px' }}>
               {mr.checker?.name || '______________________'}
             </div>
             <div style={{ fontSize: '12px', fontWeight: 'bold' }}>Checked & Endorsed By</div>
-            <div style={{ fontSize: '11px', color: '#6b7280' }}>Cost Control</div>
+            <div style={{ fontSize: '11px', color: '#6b7280' }}>
+              {mr.checker?.role ? mr.checker.role.replace(/_/g, ' ') : 'Cost Control / PM'}
+            </div>
           </div>
 
           <div style={{ textAlign: 'center', position: 'relative' }}>
@@ -219,13 +333,14 @@ export default async function MaterialRequestDetailsPage({ params }: { params: P
                 APPROVED
               </div>
             )}
-            <div style={{ borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', minHeight: '30px', fontWeight: 'bold', color: '#1e3a8a', position: 'relative', zIndex: 1 }}>
+            <div style={{ borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', minHeight: '30px', fontWeight: 'bold', color: '#1e3a8a', fontSize: '13px', position: 'relative', zIndex: 1 }}>
               {mr.approver?.name || '______________________'}
             </div>
             <div style={{ fontSize: '12px', fontWeight: 'bold' }}>Approved By</div>
-            <div style={{ fontSize: '11px', color: '#6b7280' }}>Project Manager</div>
+            <div style={{ fontSize: '11px', color: '#6b7280' }}>
+              {mr.approver?.role ? mr.approver.role.replace(/_/g, ' ') : 'Independent PM / Director'}
+            </div>
           </div>
-
         </div>
 
       </div>

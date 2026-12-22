@@ -109,9 +109,30 @@ export function computeMrfValidationPassHash(mrId: string, snapshotVersion: numb
   return crypto.createHash('sha256').update(`${mrId}:v${snapshotVersion}:${payload}`).digest('hex');
 }
 
+export const ALLOWED_MRF_STATUS_TRANSITIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  DRAFT: new Set(['AI_CHECKING', 'CANCELLED']),
+  AI_CHECKING: new Set(['AI_CHECKING', 'SUBMITTED', 'RETURNED', 'CANCELLED']),
+  RETURNED: new Set(['AI_CHECKING', 'SUBMITTED', 'CANCELLED']),
+  SUBMITTED: new Set(['FOR_REVIEW', 'RETURNED', 'REJECTED', 'CANCELLED']),
+  FOR_REVIEW: new Set(['APPROVED', 'RETURNED', 'REJECTED', 'CANCELLED']),
+  APPROVED: new Set(['CANCELLED', 'VOID']),
+  REJECTED: new Set([]),
+  CANCELLED: new Set([]),
+  VOID: new Set([]),
+};
+
+export function isValidMrfStatusTransition(fromStatus: string, toStatus: string): boolean {
+  const from = (fromStatus || '').trim().toUpperCase();
+  const to = (toStatus || '').trim().toUpperCase();
+  if (!from || !to) return false;
+  if (from === to) return true;
+  const allowed = ALLOWED_MRF_STATUS_TRANSITIONS[from];
+  return Boolean(allowed && allowed.has(to));
+}
+
 /**
- * Atomically transitions a governed MaterialRequest status (APPROVED -> MRF_RESERVE; CANCELLED/REJECTED -> MRF_RELEASE)
- * under row-level FOR UPDATE lock with same-tx ledger proof (H1-01, H4-01).
+ * Atomically transitions a governed MaterialRequest status (APPROVED -> MRF_RESERVE; CANCELLED/VOID -> MRF_RELEASE)
+ * under row-level FOR UPDATE lock with same-tx ledger proof (H1-01, H4-01) and strict Maker-Checker SoD (VAL-20).
  */
 export async function transitionGovernedMrfStatusAtomically(
   prismaInput: PrismaClient | { readonly project: unknown },
@@ -119,10 +140,12 @@ export async function transitionGovernedMrfStatusAtomically(
     mrId: string;
     newStatus: string;
     actorUserId: string;
+    actorRole?: string | null;
     remarks?: string;
   }
 ) {
   const prisma = prismaInput as PrismaClient;
+  const targetStatus = (params.newStatus || '').trim().toUpperCase();
   const mrPre = await prisma.materialRequest.findUnique({
     where: { id: params.mrId },
     include: { items: true, project: { select: { id: true, uboqGovernanceEnabled: true } } },
@@ -134,8 +157,19 @@ export async function transitionGovernedMrfStatusAtomically(
     return null; // Legacy pass-through
   }
 
-  if (params.newStatus === 'APPROVED' && mrPre.requesterId === params.actorUserId) {
-    throw new Error('UBOQ_SOD_VIOLATION: MRF requester cannot self-approve MaterialRequest (VAL-20)');
+  if (mrPre.status !== targetStatus && !isValidMrfStatusTransition(mrPre.status, targetStatus)) {
+    throw new Error(
+      `UBOQ_INVALID_STATUS_TRANSITION: Cannot transition MaterialRequest ${mrPre.mrNumber} from ${mrPre.status} to ${targetStatus}`
+    );
+  }
+
+  if (targetStatus === 'APPROVED') {
+    if (mrPre.requesterId === params.actorUserId) {
+      throw new Error('UBOQ_SOD_VIOLATION: MRF requester cannot self-approve MaterialRequest (VAL-20)');
+    }
+    if (mrPre.preparerId && mrPre.preparerId === params.actorUserId) {
+      throw new Error('UBOQ_SOD_VIOLATION: MRF preparer (authenticated creator) cannot self-approve MaterialRequest (VAL-20)');
+    }
   }
 
   return withLockedResourceAccountTx(prisma, govResourceIds, async ({ tx, txId, lockedAccounts }) => {
@@ -144,9 +178,31 @@ export async function transitionGovernedMrfStatusAtomically(
       include: { items: true },
     });
     if (!mr) throw new Error('Material Request not found');
-    if (mr.status === params.newStatus) return mr;
+    if (mr.status === targetStatus) return mr;
 
-    if (params.newStatus === 'APPROVED' && mr.status !== 'APPROVED') {
+    if (!isValidMrfStatusTransition(mr.status, targetStatus)) {
+      throw new Error(
+        `UBOQ_INVALID_STATUS_TRANSITION: Cannot transition MaterialRequest ${mr.mrNumber} from ${mr.status} to ${targetStatus}`
+      );
+    }
+
+    const previousStatus = mr.status;
+    const ledgerSummary: Array<{
+      itemId: string;
+      canonicalResourceId: string;
+      eventType: string;
+      qtyDelta: number;
+      remainingAfter: number;
+    }> = [];
+
+    if (targetStatus === 'APPROVED' && mr.status !== 'APPROVED') {
+      if (mr.requesterId === params.actorUserId) {
+        throw new Error('UBOQ_SOD_VIOLATION: MRF requester cannot self-approve MaterialRequest (VAL-20)');
+      }
+      if (mr.preparerId && mr.preparerId === params.actorUserId) {
+        throw new Error('UBOQ_SOD_VIOLATION: MRF preparer (authenticated creator) cannot self-approve MaterialRequest (VAL-20)');
+      }
+
       for (const item of mr.items) {
         if (!item.canonicalResourceId) continue;
         const acct = lockedAccounts.get(item.canonicalResourceId);
@@ -178,6 +234,13 @@ export async function transitionGovernedMrfStatusAtomically(
           remarks: params.remarks ?? `Reserved ${reqQty} ${acct.resourceUomNormalized} on MRF ${mr.mrNumber}`,
         });
         lockedAccounts.set(acct.id, nextAcct);
+        ledgerSummary.push({
+          itemId: item.id,
+          canonicalResourceId: acct.id,
+          eventType: 'MRF_RESERVE',
+          qtyDelta: reqQty,
+          remainingAfter: nextAcct.remainingProcurementQty,
+        });
 
         await tx.materialRequestItem.update({
           where: { id: item.id },
@@ -186,8 +249,14 @@ export async function transitionGovernedMrfStatusAtomically(
       }
     } else if (
       mr.status === 'APPROVED' &&
-      ['CANCELLED', 'REJECTED', 'VOID'].includes(params.newStatus)
+      ['CANCELLED', 'REJECTED', 'VOID'].includes(targetStatus)
     ) {
+      const hasPoAllocated = mr.items.some((i) => Number(i.poAllocatedQty ?? 0) > 0.0001);
+      if (hasPoAllocated) {
+        throw new Error(
+          `UBOQ_MRF_PO_ALLOCATED_BLOCKED: Cannot ${targetStatus.toLowerCase()} MaterialRequest ${mr.mrNumber} because one or more items are already allocated to a Purchase Order.`
+        );
+      }
       for (const item of mr.items) {
         if (!item.canonicalResourceId) continue;
         const acct = lockedAccounts.get(item.canonicalResourceId);
@@ -204,24 +273,65 @@ export async function transitionGovernedMrfStatusAtomically(
             sourceModule: 'MRF_WORKFLOW',
             sourceHeaderId: mr.id,
             sourceLineId: item.id,
-            idempotencyKey: `MRF_RELEASE:${mr.id}:${item.id}:${params.newStatus}`,
+            idempotencyKey: `MRF_RELEASE:${mr.id}:${item.id}:${targetStatus}`,
             qtyDeltaOpenMr: -unallocatedMrQty,
             actorUserId: params.actorUserId,
-            remarks: `Released ${unallocatedMrQty} ${acct.resourceUomNormalized} on MRF ${mr.mrNumber} (${params.newStatus})`,
+            remarks: `Released ${unallocatedMrQty} ${acct.resourceUomNormalized} on MRF ${mr.mrNumber} (${targetStatus})`,
           });
           lockedAccounts.set(acct.id, nextAcct);
+          ledgerSummary.push({
+            itemId: item.id,
+            canonicalResourceId: acct.id,
+            eventType: 'MRF_RELEASE',
+            qtyDelta: -unallocatedMrQty,
+            remainingAfter: nextAcct.remainingProcurementQty,
+          });
         }
       }
     }
 
-    return tx.materialRequest.update({
+    const nextPreparerId = targetStatus === 'SUBMITTED' ? (mr.preparerId ?? params.actorUserId) : mr.preparerId;
+    const nextCheckerId = targetStatus === 'FOR_REVIEW' ? params.actorUserId : mr.checkerId;
+    const nextApproverId = targetStatus === 'APPROVED' ? params.actorUserId : mr.approverId;
+
+    const updatedMr = await tx.materialRequest.update({
       where: { id: mr.id },
       data: {
-        status: params.newStatus,
-        ...(params.newStatus === 'APPROVED' ? { approverId: params.actorUserId } : {}),
+        status: targetStatus,
+        ...(targetStatus === 'SUBMITTED' && !mr.preparerId ? { preparerId: params.actorUserId } : {}),
+        ...(targetStatus === 'FOR_REVIEW' ? { checkerId: params.actorUserId } : {}),
+        ...(targetStatus === 'APPROVED' ? { approverId: params.actorUserId } : {}),
         ...(params.remarks ? { remarks: params.remarks } : {}),
       },
       include: { items: true },
     });
+
+    await tx.auditLog.create({
+      data: {
+        userId: params.actorUserId,
+        userRole: params.actorRole ?? null,
+        moduleName: 'MATERIAL_REQUEST',
+        transactionId: mr.id,
+        actionType: `MRF_STATUS_${targetStatus}`,
+        oldValue: JSON.stringify({
+          status: previousStatus,
+          mrNumber: mr.mrNumber,
+          projectId: mr.projectId,
+        }),
+        newValue: JSON.stringify({
+          status: targetStatus,
+          mrNumber: mr.mrNumber,
+          projectId: mr.projectId,
+          requesterId: mr.requesterId,
+          preparerId: nextPreparerId,
+          checkerId: nextCheckerId,
+          approverId: nextApproverId,
+          ledgerSummary,
+        }),
+        remarks: params.remarks ?? `MRF ${mr.mrNumber} transitioned from ${previousStatus} to ${targetStatus}`,
+      },
+    });
+
+    return updatedMr;
   });
 }

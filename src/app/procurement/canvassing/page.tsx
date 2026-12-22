@@ -6,26 +6,29 @@ import DeleteCanvassButton from './DeleteCanvassButton';
 
 import { getUserPermissions } from '@/lib/permissions';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
-import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import { redirect } from 'next/navigation';
+
+export const dynamic = 'force-dynamic';
 
 export default async function CanvassingDashboard() {
   const actor = await verifyOperationalSession();
   if (!actor) redirect('/login');
   const {userId,sessionVersion,role} = actor;
   const permissions = await getUserPermissions(userId);
-  const unavailable = <section role="alert"><h2>Canvassing unavailable</h2>
+  const unavailable = <section role="alert" style={{ padding: '24px' }}><h2>Canvassing unavailable</h2>
     <p>Check project access and retry. Your requests are unchanged.</p>
     <Link href="/material-requests">Open Material Requests</Link></section>;
   if (!permissions.IS_ADMIN && !(permissions.PROCUREMENT as {canView?:boolean}|undefined)?.canView) return unavailable;
   const jar = await cookies();
-  const selected = jar.get('activeProjectId')?.value;
   const isSuperAdmin = role === 'SUPER_ADMIN' && (jar.get('simulatedRole')?.value || role) === role;
+  const scope = await resolveAuthoritativeProjectScope();
   const load = async () => {
-    const directory = selected && selected !== 'ALL' ? {projects:[{id:selected}],status:'OK'} :
-      await listAuthorizedProjectsBasic(prisma,{userId,sessionVersion},{previewRecent:true});
-    if (!directory.projects.length) return null;
-    const rows = await Promise.all(directory.projects.map(({id:projectId}) =>
+    const projectIds = scope.activeProjectId
+      ? [scope.activeProjectId]
+      : scope.authorizedProjectIds;
+    if (!projectIds.length) return { rows: [], partial: false };
+    const rows = await Promise.all(projectIds.map((projectId) =>
       withUboqRlsContext({userId,sessionVersion,projectId},async()=>{
         await assertProjectGraphOwnership(prisma,{userId,userRole:role,projectId});
         const requests = await prisma.materialRequest.findMany({
@@ -39,7 +42,7 @@ export default async function CanvassingDashboard() {
         });
         return {requests,forms};
       })));
-    return {rows,partial:directory.status!=='OK'};
+    return {rows,partial:scope.discoveryStatus!=='OK'};
   };
   const data = await load().catch(()=>null);
   if (!data) return unavailable;

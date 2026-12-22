@@ -14,7 +14,8 @@ interface ConsolidatedBOQViewerProps {
   consolidatedItems: any[];
   totalItems: number;
   totalAmount: number;
-  users?: { id: string; name: string | null }[];
+  users?: { id: string; name: string | null; role?: string | null }[];
+  currentUserId?: string;
   canCreateMRF?: boolean;
   canLock?: boolean;
   isSuperAdmin?: boolean;
@@ -35,6 +36,7 @@ export default function ConsolidatedBOQViewer({
   totalItems,
   totalAmount,
   users = [],
+  currentUserId,
   canCreateMRF = true,
   canLock = true,
   isSuperAdmin = false,
@@ -711,7 +713,7 @@ export default function ConsolidatedBOQViewer({
         </div>
 
         {isModalOpen && (
-          <GenerateMRFModal projectId={projectId} items={selectedItemsList} users={users} onClose={() => setIsModalOpen(false)} />
+          <GenerateMRFModal projectId={projectId} items={selectedItemsList} users={users} currentUserId={currentUserId} onClose={() => setIsModalOpen(false)} />
         )}
 
         {decomposedSummary.rows.length === 0 ? (
@@ -1028,7 +1030,7 @@ export default function ConsolidatedBOQViewer({
         </div>
       </div>
 
-      {isModalOpen && <GenerateMRFModal projectId={projectId} items={selectedItemsList} users={users} onClose={() => setIsModalOpen(false)} />}
+      {isModalOpen && <GenerateMRFModal projectId={projectId} items={selectedItemsList} users={users} currentUserId={currentUserId} onClose={() => setIsModalOpen(false)} />}
       {isAddManualModalOpen && <AddManualMaterialModal projectId={projectId} onClose={() => setIsAddManualModalOpen(false)} />}
 
       {showRevised && hasAnyVOImpact && (

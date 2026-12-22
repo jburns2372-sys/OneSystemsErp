@@ -103,7 +103,42 @@ export default async function BOQConsolidationTab({
     currentUser?.role === 'SYSTEM_ADMIN' ||
     currentUser?.userRoles?.some((ur) => ur.role.roleCode === 'SUPER_ADMIN' || ur.role.roleCode === 'SYSTEM_ADMIN');
 
-  const users = await prisma.user.findMany({ select: { id: true, name: true } });
+  const [projectAssignments, globalAdmins] = await Promise.all([
+    prisma.projectUserAssignment
+      .findMany({
+        where: { projectId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+        select: { userId: true, accessLevel: true },
+      })
+      .catch(() => []),
+    prisma.user
+      .findMany({
+        where: {
+          status: 'ACTIVE',
+          role: { in: ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS'] },
+        },
+        select: { id: true },
+      })
+      .catch(() => []),
+  ]);
+
+  const eligibleUserIds = Array.from(
+    new Set([
+      ...(currentUser?.id ? [currentUser.id] : []),
+      ...projectAssignments
+        .filter((a) => !['VIEWER', 'VIEW_ONLY', 'READ_ONLY', 'OBSERVER', 'GUEST'].includes((a.accessLevel || '').toUpperCase()))
+        .map((a) => a.userId),
+      ...globalAdmins.map((u) => u.id),
+    ])
+  ).filter((uid) => !uid.startsWith('svc_'));
+
+  const users = await prisma.user.findMany({
+    where: {
+      status: 'ACTIVE',
+      ...(eligibleUserIds.length > 0 ? { id: { in: eligibleUserIds } } : {}),
+    },
+    select: { id: true, name: true, role: true },
+    orderBy: { name: 'asc' },
+  });
 
   // ============================================================================
   // UBOQ DECOMPOSED PHYSICAL MASTER MATERIALS LIST (Strict Cost-Layer Separation)
@@ -173,19 +208,30 @@ export default async function BOQConsolidationTab({
       voReferenceLabel: voRefLabel,
     });
 
-    // Map physical material rows into MRF-modal-compatible structures (strictly using physical material quantities & target costs)
-    const mrfReadyRows = decomposedSummary.rows.map((r) => ({
-      id: r.consolidatedBoqItemId,
-      rowKey: r.canonicalResourceId,
-      itemCode: r.materialCode,
-      category: r.category,
-      description: `${r.materialName} — ${r.specification}`,
-      unit: r.unit,
-      quantity: r.revisedQty,
-      unitCost: r.contractorTargetUnitCost,
-      totalCost: r.revisedBudgetTarget,
-      deliveredQty: r.deliveredQty,
-    }));
+    const activePrrByResourceId = new Map(
+      canonicalAccounts.map((a) => [a.id, { activeApprovedPrId: a.activeApprovedPrId, resourceUomNormalized: a.resourceUomNormalized }])
+    );
+
+    // Map physical material rows into MRF-modal-compatible structures (strictly using physical material quantities, PRR bindings & target costs)
+    const mrfReadyRows = decomposedSummary.rows.map((r) => {
+      const meta = activePrrByResourceId.get(r.canonicalResourceId);
+      return {
+        id: r.consolidatedBoqItemId,
+        rowKey: r.canonicalResourceId,
+        itemCode: r.materialCode,
+        category: r.category,
+        description: `${r.materialName} — ${r.specification}`,
+        unit: r.unit,
+        quantity: r.revisedQty,
+        unitCost: r.contractorTargetUnitCost,
+        totalCost: r.revisedBudgetTarget,
+        deliveredQty: r.deliveredQty,
+        canonicalResourceId: r.canonicalResourceId,
+        uboqResourceRequirementId: meta?.activeApprovedPrId ?? null,
+        resourceUnit: meta?.resourceUomNormalized ?? r.unit,
+        remainingProcurementQty: r.remainingProcurementQty,
+      };
+    });
 
     return (
       <div>
@@ -197,6 +243,7 @@ export default async function BOQConsolidationTab({
           totalItems={decomposedSummary.materialCount}
           totalAmount={decomposedSummary.revisedMaterialsBudgetTarget}
           users={users}
+          currentUserId={currentUser?.id}
           canCreateMRF={!isPurchasingOfficer && decomposedSummary.materialCount > 0}
           canLock={!cookieStore.get('simulatedRole')?.value && (isConsolidatedLocked ? !!isSuperAdmin : isBenchmarkLocked && (!isPurchasingOfficer || !!isSuperAdmin))}
           isSuperAdmin={isSuperAdmin}

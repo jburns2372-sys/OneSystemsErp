@@ -646,6 +646,44 @@ export async function generateMRFFromConsolidated(data: {
         breakdownData: item.breakdownData || null,
       }));
 
+  // Validate selected requester belongs to this project (or is a global tenant admin),
+  // while ALWAYS recording the authenticated creator in preparerId for Maker-Checker SoD accountability.
+  let validatedRequesterId = actor.id;
+  if (data.requesterId && data.requesterId.trim() && data.requesterId.trim() !== actor.id) {
+    const candidateId = data.requesterId.trim();
+    const candidateUser = await prisma.user.findUnique({
+      where: { id: candidateId },
+      select: { id: true, status: true, role: true },
+    });
+    if (!candidateUser || candidateUser.status.toUpperCase() !== 'ACTIVE') {
+      throw new Error('UBOQ_INVALID_REQUESTER: Selected requester is not an active user.');
+    }
+    const candidateRole = (candidateUser.role || '').toUpperCase();
+    const isCandidateGlobalAdmin = ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS'].includes(candidateRole);
+    if (!isCandidateGlobalAdmin) {
+      const [projMgr, projAssignment] = await Promise.all([
+        prisma.project.findUnique({ where: { id: projectId }, select: { managerId: true } }),
+        prisma.projectUserAssignment.findFirst({
+          where: {
+            projectId,
+            userId: candidateId,
+            assignmentStatus: { in: ['active', 'ACTIVE'] },
+          },
+          select: { id: true, accessLevel: true },
+        }),
+      ]);
+      const isReadOnly = ['VIEWER', 'VIEW_ONLY', 'READ_ONLY', 'OBSERVER', 'GUEST'].includes(
+        (projAssignment?.accessLevel || '').toUpperCase()
+      );
+      if (projMgr?.managerId !== candidateId && (!projAssignment || isReadOnly)) {
+        throw new Error(
+          'UBOQ_INVALID_REQUESTER: Selected requester does not have active operational assignment on this project.'
+        );
+      }
+    }
+    validatedRequesterId = candidateUser.id;
+  }
+
   // Assign a temporary Draft ID until it passes AI Validation
   const mrNumber = `DRAFT-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
@@ -653,7 +691,8 @@ export async function generateMRFFromConsolidated(data: {
     data: {
       mrNumber,
       projectId,
-      requesterId: actor.id,
+      requesterId: validatedRequesterId,
+      preparerId: actor.id,
       status: 'DRAFT',
       purpose,
       priority,
@@ -666,6 +705,29 @@ export async function generateMRFFromConsolidated(data: {
     },
   });
 
+  await prisma.auditLog.create({
+    data: {
+      userId: actor.id,
+      userRole: actor.role,
+      moduleName: 'MATERIAL_REQUEST',
+      transactionId: mr.id,
+      actionType: 'MRF_CREATE',
+      newValue: JSON.stringify({
+        mrNumber: mr.mrNumber,
+        projectId,
+        requesterId: validatedRequesterId,
+        preparerId: actor.id,
+        onBehalfOf: validatedRequesterId !== actor.id,
+        itemCount: createItemsPayload.length,
+        governed: isGoverned,
+      }),
+      remarks:
+        validatedRequesterId !== actor.id
+          ? `MRF ${mr.mrNumber} drafted by ${actor.id} on behalf of requester ${validatedRequesterId}`
+          : `MRF ${mr.mrNumber} drafted by ${actor.id}`,
+    },
+  });
+
       revalidatePath('/material-requests');
       revalidatePath(`/projects/${projectId}`);
       return mr.id;
@@ -673,251 +735,516 @@ export async function generateMRFFromConsolidated(data: {
   );
 }
 
-// AI Validation for MRF (deterministic checks — PRR resource ceiling for UBOQ, BOQ balance for Legacy)
-export async function runMRFAIValidation(mrId: string) {
-  const actor = await verifySession();
-  if (!actor) throw new Error('UBOQ_UNAUTHORIZED: Active authenticated session required');
-
-  const [resolved]=await prisma.$queryRaw<Array<{proj:string|null}>>`SELECT public.uboq_resolve_mr_project(${mrId}::text) AS proj`;
-  const projectId=resolved?.proj;
-  if(!projectId) throw new Error('Request unavailable');
-  return withUboqRlsContext({projectId,userId:actor.id,sessionVersion:actor.sessionVersion},async()=>{
-  await assertUboqStageAuthorization(prisma,{projectId,userId:actor.id,capability:'UBOQ_MRF_CREATE'});
-  const mr = await prisma.materialRequest.findUnique({
-    where: { id: mrId },
-    include: {
-      items: {
-        include: {
-          consolidatedBoqItem: true,
-          canonicalResource: true,
-          uboqResourceRequirement: true,
-        },
-      },
-      project: true,
-    },
-  });
-
-  if (!mr) throw new Error('Material Request not found');
-  await assertProjectGraphOwnership(prisma, {
-    userId: actor.id,
-    userRole: actor.role,
-    projectId: mr.projectId,
-    mrId: mr.id,
-  });
-
-  const findings: string[] = [];
-  let riskLevel = 'LOW';
-
-  const consolidatedBoqItemIds = mr.items
-    .map(i => i.consolidatedBoqItemId)
-    .filter((id): id is string => id !== null);
-
-  const allExistingMRItems = await prisma.materialRequestItem.findMany({
-    where: {
-      consolidatedBoqItemId: { in: consolidatedBoqItemIds },
-      mr: {
-        projectId: mr.projectId,
-        status: { in: ['DRAFT', 'SUBMITTED', 'FOR_REVIEW', 'APPROVED'] },
-        id: { not: mrId },
-      },
-    },
-  });
-
-  for (const item of mr.items) {
-    if (item.canonicalResourceId || mr.project.uboqGovernanceEnabled || item.consolidatedBoqItem?.isUboqResourceGoverned) {
-      const acct = item.canonicalResource;
-      if (!acct || !item.uboqResourceRequirementId || !item.resourceUnit) {
-        findings.push(`🚨 MISSING PRR BINDING: Line ${item.id} on UBOQ-governed project lacks canonicalResourceId / PRR binding.`);
-        riskLevel = 'CRITICAL';
-        continue;
-      }
-      if (acct.activeApprovedPrId !== item.uboqResourceRequirementId) {
-        findings.push(`🚨 SUPERSEDED PRR: "${acct.resourceDescription}" references non-active PRR ${item.uboqResourceRequirementId}; active PRR is ${acct.activeApprovedPrId ?? 'NONE'}.`);
-        riskLevel = 'CRITICAL';
-      }
-      if (item.resourceUnit !== acct.resourceUomNormalized) {
-        findings.push(`🚨 UOM MISMATCH: Requested in ${item.resourceUnit}, resource account requires ${acct.resourceUomNormalized}.`);
-        riskLevel = 'CRITICAL';
-      }
-      if (item.quantity <= 0) {
-        findings.push(`❌ INVALID QTY: "${acct.resourceDescription}" — Requested quantity is ${item.quantity}.`);
-        riskLevel = 'CRITICAL';
-      } else if (item.quantity > Number(acct.remainingProcurementQty) + 0.0001) {
-        findings.push(
-          `🚨 EXCEEDS RESOURCE CEILING: "${acct.resourceDescription}" — Requested ${item.quantity} ${acct.resourceUomNormalized} exceeds remaining procurement ceiling of ${Number(acct.remainingProcurementQty).toFixed(4)} ${acct.resourceUomNormalized}.`
-        );
-        riskLevel = 'CRITICAL';
-      }
-      continue;
-    }
-
-    if (!item.consolidatedBoqItem) continue;
-    const boqItem = item.consolidatedBoqItem;
-    const boqBalance = boqItem.revisedQuantity - boqItem.deliveredQty;
-
-    // Check if requested quantity exceeds BOQ balance
-    if (item.quantity > boqBalance) {
-      findings.push(
-        `⚠️ OVER-REQUEST: "${boqItem.description}" — Requested ${item.quantity} ${boqItem.unit}, but BOQ balance is only ${boqBalance.toFixed(2)} ${boqItem.unit}.`
-      );
-      riskLevel = 'HIGH';
-    }
-
-    // Check if requested quantity exceeds total BOQ quantity
-    if (item.quantity > boqItem.revisedQuantity) {
-      findings.push(
-        `🚨 EXCEEDS BOQ: "${boqItem.description}" — Requested ${item.quantity} ${boqItem.unit} exceeds total revised BOQ quantity of ${boqItem.revisedQuantity} ${boqItem.unit}.`
-      );
-      riskLevel = 'CRITICAL';
-    }
-
-    // Check for zero or negative quantities
-    if (item.quantity <= 0) {
-      findings.push(
-        `❌ INVALID QTY: "${boqItem.description}" — Requested quantity is ${item.quantity}.`
-      );
-      riskLevel = 'CRITICAL';
-    }
-
-    // Check for duplicate requests of same item in other pending MRs
-    const existingMRItems = allExistingMRItems.filter(
-      (i) => i.consolidatedBoqItemId === item.consolidatedBoqItemId
-    );
-
-    if (existingMRItems.length > 0) {
-      const totalAlreadyRequested = existingMRItems.reduce((sum, i) => sum + i.quantity, 0);
-      findings.push(
-        `🔄 DUPLICATE ALERT: "${boqItem.description}" — ${totalAlreadyRequested} ${boqItem.unit} already requested in ${existingMRItems.length} other active MR(s).`
-      );
-      if (riskLevel === 'LOW') riskLevel = 'MEDIUM';
-    }
-  }
-
-  if (findings.length === 0) {
-    findings.push('✅ All items passed validation. Quantities are within approved ceiling. No blocking issues detected.');
-    riskLevel = 'LOW';
-  }
-
-  // If it passes (not CRITICAL) and still has a DRAFT number, assign an official MRF Number
-  let officialMrNumber = mr.mrNumber;
-  if (riskLevel !== 'CRITICAL' && mr.mrNumber.startsWith('DRAFT-')) {
-    const currentYear = new Date().getFullYear();
-    const prefix = `MR-${currentYear}-`;
-    
-    const lastMr = await prisma.materialRequest.findFirst({
-      where: { mrNumber: { startsWith: prefix } },
-      orderBy: { mrNumber: 'desc' },
-      select: { mrNumber: true }
-    });
-
-    let nextNumber = 1;
-    if (lastMr && lastMr.mrNumber) {
-      const lastInt = parseInt(lastMr.mrNumber.substring(prefix.length), 10);
-      if (!isNaN(lastInt)) {
-        nextNumber = lastInt + 1;
-      }
-    }
-    
-    officialMrNumber = `${prefix}${nextNumber.toString().padStart(4, '0')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-  }
-
-  const activeSnap = await prisma.uboqOperationalSnapshot.findFirst({
-    where: { projectId: mr.projectId, status: 'APPROVED' },
-    orderBy: { versionNumber: 'desc' },
-    select: { versionNumber: true },
-  });
-  const snapVer = activeSnap?.versionNumber ?? 1;
-  const passHash =
-    riskLevel !== 'CRITICAL'
-      ? computeMrfValidationPassHash(
-          mr.id,
-          snapVer,
-          mr.items.map((i) => ({ id: i.id, quantity: i.quantity, canonicalResourceId: i.canonicalResourceId }))
-        )
-      : null;
-
-  // Update the MR with AI validation results
-  await prisma.materialRequest.update({
-    where: { id: mrId },
-    data: {
-      status: 'AI_CHECKING',
-      aiValidationRisk: riskLevel,
-      aiValidationNotes: findings.join('\n'),
-      mrNumber: officialMrNumber,
-      validatedSnapshotVersion: passHash ? snapVer : null,
-      validationPassHash: passHash,
-    },
-  });
-
-  revalidatePath(`/material-requests/${mrId}`);
-  revalidatePath('/material-requests');
-  return { riskLevel, findings, validationPassHash: passHash };
-  });
+export interface MrfWorkflowActionResult {
+  ok: boolean;
+  code: string;
+  message: string;
+  diagnosticRef?: string;
+  retryable?: boolean;
+  requiredAction?: string;
+  status?: string;
+  mrNumber?: string;
+  riskLevel?: string;
+  findings?: string[];
+  validationPassHash?: string | null;
 }
 
-// Update MR status (workflow transitions)
-export async function updateMRStatus(mrId: string, newStatus: string, _userId?: string) {
-  const actor = await verifySession();
-  if (!actor) throw new Error('UBOQ_UNAUTHORIZED: Active authenticated session required');
+function makeMrfDiagnosticRef(): string {
+  return `MRF-WF-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+}
 
-  const resolvedRows = await prisma.$queryRaw<Array<{ proj: string | null }>>`
-    SELECT uboq_resolve_mr_project(${mrId}::text) AS proj
-  `;
-  const targetProjectId = resolvedRows[0]?.proj;
-  if (!targetProjectId) throw new Error('Material Request not found');
+function formatSafeMrfWorkflowError(err: unknown, diagnosticRef: string): MrfWorkflowActionResult {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  console.error(`[MRF_WORKFLOW_ERROR] ref=${diagnosticRef}`, raw.slice(0, 320));
 
-  const requiredCapability = ['APPROVED', 'REJECTED', 'CANCELLED', 'VOID'].includes(newStatus)
-    ? 'UBOQ_MRF_APPROVE'
-    : 'UBOQ_MRF_CREATE';
+  if (raw.includes('UBOQ_SOD_VIOLATION')) {
+    return {
+      ok: false,
+      code: 'MAKER_CHECKER_SOD_VIOLATION',
+      message:
+        'Maker-Checker Separation of Duties (VAL-20): The requester or authenticated preparer of this Material Request cannot self-approve it.',
+      diagnosticRef,
+      retryable: false,
+      requiredAction:
+        'Have an independent authorized Project Manager or Project Director assigned to this project sign in and approve this MRF.',
+    };
+  }
+  if (raw.includes('UBOQ_RBAC_FORBIDDEN')) {
+    return {
+      ok: false,
+      code: 'ROLE_AUTHORIZATION_DENIED',
+      message: 'Your role is not authorized to perform this Material Request workflow action.',
+      diagnosticRef,
+      retryable: false,
+      requiredAction: 'Route this request to a user with the required approval or checking role for this project.',
+    };
+  }
+  if (raw.includes('UBOQ_PBAC_PROJECT_ACCESS_DENIED') || raw.includes('UBOQ_CROSS_PROJECT_ACCESS_DENIED')) {
+    return {
+      ok: false,
+      code: 'PROJECT_ACCESS_DENIED',
+      message: 'You do not have active operational authorization for the project owning this Material Request.',
+      diagnosticRef,
+      retryable: false,
+      requiredAction: 'Confirm your active project assignment with the Project Director or System Administrator.',
+    };
+  }
+  if (raw.includes('UBOQ_MRF_APPROVAL_CEILING_EXCEEDED') || raw.includes('UBOQ_CEILING_EXCEEDED')) {
+    return {
+      ok: false,
+      code: 'RESOURCE_CEILING_EXCEEDED',
+      message:
+        'Requested quantity exceeds the remaining approved Procurement Resource Requirement (PRR) balance for one or more materials.',
+      diagnosticRef,
+      retryable: false,
+      requiredAction:
+        'Return this MRF to the preparer to reduce the requested quantity or approve an updated PRR / Variation Order baseline.',
+    };
+  }
+  if (raw.includes('UBOQ_SUPERSEDED_PRR_APPROVAL_BLOCKED') || raw.includes('UBOQ_INACTIVE_PRR_FOR_NEW_COMMITMENT')) {
+    return {
+      ok: false,
+      code: 'SUPERSEDED_RESOURCE_BASELINE',
+      message:
+        'One or more MRF lines reference a superseded Procurement Resource Requirement (PRR) snapshot.',
+      diagnosticRef,
+      retryable: false,
+      requiredAction: 'Return this MRF for revision so lines are bound to the latest active approved PRR.',
+    };
+  }
+  if (raw.includes('UBOQ_MRF_VALIDATION_FAILED')) {
+    return {
+      ok: false,
+      code: 'AI_VALIDATION_BLOCKED',
+      message: 'This Material Request has CRITICAL validation findings and cannot be approved until resolved.',
+      diagnosticRef,
+      retryable: false,
+      requiredAction: 'Return this MRF to the preparer, resolve all CRITICAL findings, and re-run AI Validation.',
+    };
+  }
+  if (raw.includes('UBOQ_INVALID_STATUS_TRANSITION')) {
+    return {
+      ok: false,
+      code: 'INVALID_STATUS_TRANSITION',
+      message: 'This status change is not permitted from the Material Request’s current workflow stage. Refresh to see the latest status.',
+      diagnosticRef,
+      retryable: true,
+      requiredAction: 'Refresh the page to load the current MRF state before taking the next valid action.',
+    };
+  }
+  if (raw.includes('UBOQ_MRF_PO_ALLOCATED_BLOCKED')) {
+    return {
+      ok: false,
+      code: 'MRF_PO_ALLOCATED_LOCKED',
+      message: 'This Material Request already has Purchase Order allocations and cannot be cancelled directly.',
+      diagnosticRef,
+      retryable: false,
+      requiredAction: 'Cancel or reverse linked Purchase Orders first before cancelling this Material Request.',
+    };
+  }
+  if (raw.includes('UBOQ_UNAUTHORIZED')) {
+    return {
+      ok: false,
+      code: 'UNAUTHORIZED',
+      message: 'Your session is no longer active. Sign in again to continue.',
+      diagnosticRef,
+      retryable: true,
+      requiredAction: 'Sign in again and retry the action.',
+    };
+  }
 
-  await withUboqRlsContext(
-    { userId: actor.id, sessionVersion: actor.sessionVersion, projectId: targetProjectId },
-    async () => {
-      await assertUboqStageAuthorization(prisma, {
-        userId: actor.id,
-        projectId: targetProjectId,
-        capability: requiredCapability,
-      });
+  return {
+    ok: false,
+    code: 'MRF_WORKFLOW_ERROR',
+    message: 'Unable to complete the Material Request workflow action. No inventory or ledger balance was changed.',
+    diagnosticRef,
+    retryable: true,
+    requiredAction: `Refresh the page and retry. If the issue persists, reference code ${diagnosticRef}.`,
+  };
+}
 
-      const mrCheck = await prisma.materialRequest.findUnique({
+// AI Validation for MRF (deterministic checks — PRR resource ceiling for UBOQ, BOQ balance for Legacy)
+export async function runMRFAIValidation(mrId: string): Promise<MrfWorkflowActionResult> {
+  const diagnosticRef = makeMrfDiagnosticRef();
+  try {
+    const actor = await verifySession();
+    if (!actor) throw new Error('UBOQ_UNAUTHORIZED: Active authenticated session required');
+
+    const [resolved] = await prisma.$queryRaw<Array<{ proj: string | null }>>`SELECT public.uboq_resolve_mr_project(${mrId}::text) AS proj`;
+    const projectId = resolved?.proj;
+    if (!projectId) {
+      return {
+        ok: false,
+        code: 'MRF_NOT_FOUND',
+        message: 'Material Request could not be located or you do not have access to its project.',
+        diagnosticRef,
+        retryable: false,
+      };
+    }
+
+    return await withUboqRlsContext({ projectId, userId: actor.id, sessionVersion: actor.sessionVersion }, async () => {
+      await assertUboqStageAuthorization(prisma, { projectId, userId: actor.id, capability: 'UBOQ_MRF_CREATE' });
+      const mr = await prisma.materialRequest.findUnique({
         where: { id: mrId },
-        select: { id: true, projectId: true, aiValidationRisk: true, validationPassHash: true, project: { select: { uboqGovernanceEnabled: true } } },
+        include: {
+          items: {
+            include: {
+              consolidatedBoqItem: true,
+              canonicalResource: true,
+              uboqResourceRequirement: true,
+            },
+          },
+          project: true,
+        },
       });
-      if (!mrCheck) throw new Error('Material Request not found');
 
+      if (!mr) {
+        return {
+          ok: false,
+          code: 'MRF_NOT_FOUND',
+          message: 'Material Request not found.',
+          diagnosticRef,
+          retryable: false,
+        };
+      }
       await assertProjectGraphOwnership(prisma, {
         userId: actor.id,
         userRole: actor.role,
-        projectId: mrCheck.projectId,
-        mrId: mrCheck.id,
+        projectId: mr.projectId,
+        mrId: mr.id,
       });
 
-      if (mrCheck.project.uboqGovernanceEnabled && newStatus === 'APPROVED' && mrCheck.aiValidationRisk === 'CRITICAL') {
-        throw new Error('UBOQ_MRF_VALIDATION_FAILED: Cannot approve MaterialRequest with CRITICAL validation findings');
+      if (!['DRAFT', 'AI_CHECKING', 'RETURNED'].includes(mr.status)) {
+        throw new Error(`UBOQ_INVALID_STATUS_TRANSITION: Cannot run AI check while MRF is in ${mr.status}`);
       }
 
-      const governedResult = await transitionGovernedMrfStatusAtomically(prisma, {
-        mrId,
-        newStatus,
-        actorUserId: actor.id,
+      const findings: string[] = [];
+      let riskLevel = 'LOW';
+
+      const consolidatedBoqItemIds = mr.items
+        .map((i) => i.consolidatedBoqItemId)
+        .filter((id): id is string => id !== null);
+
+      const allExistingMRItems = await prisma.materialRequestItem.findMany({
+        where: {
+          consolidatedBoqItemId: { in: consolidatedBoqItemIds },
+          mr: {
+            projectId: mr.projectId,
+            status: { in: ['DRAFT', 'SUBMITTED', 'FOR_REVIEW', 'APPROVED'] },
+            id: { not: mrId },
+          },
+        },
       });
 
-      if (!governedResult) {
-        const updateData: any = { status: newStatus };
-        if (newStatus === 'APPROVED') updateData.approverId = actor.id;
-        if (newStatus === 'FOR_REVIEW') updateData.checkerId = actor.id;
-        if (newStatus === 'SUBMITTED') updateData.preparerId = actor.id;
+      for (const item of mr.items) {
+        if (item.canonicalResourceId || mr.project.uboqGovernanceEnabled || item.consolidatedBoqItem?.isUboqResourceGoverned) {
+          const acct = item.canonicalResource;
+          if (!acct || !item.uboqResourceRequirementId || !item.resourceUnit) {
+            findings.push(`🚨 MISSING PRR BINDING: Line ${item.id} on UBOQ-governed project lacks canonicalResourceId / PRR binding.`);
+            riskLevel = 'CRITICAL';
+            continue;
+          }
+          if (acct.activeApprovedPrId !== item.uboqResourceRequirementId) {
+            findings.push(`🚨 SUPERSEDED PRR: "${acct.resourceDescription}" references non-active PRR ${item.uboqResourceRequirementId}; active PRR is ${acct.activeApprovedPrId ?? 'NONE'}.`);
+            riskLevel = 'CRITICAL';
+          }
+          if (item.resourceUnit !== acct.resourceUomNormalized) {
+            findings.push(`🚨 UOM MISMATCH: Requested in ${item.resourceUnit}, resource account requires ${acct.resourceUomNormalized}.`);
+            riskLevel = 'CRITICAL';
+          }
+          if (item.quantity <= 0) {
+            findings.push(`❌ INVALID QTY: "${acct.resourceDescription}" — Requested quantity is ${item.quantity}.`);
+            riskLevel = 'CRITICAL';
+          } else if (item.quantity > Number(acct.remainingProcurementQty) + 0.0001) {
+            findings.push(
+              `🚨 EXCEEDS RESOURCE CEILING: "${acct.resourceDescription}" — Requested ${item.quantity} ${acct.resourceUomNormalized} exceeds remaining procurement ceiling of ${Number(acct.remainingProcurementQty).toFixed(4)} ${acct.resourceUomNormalized}.`
+            );
+            riskLevel = 'CRITICAL';
+          }
+          continue;
+        }
 
-        await prisma.materialRequest.update({
-          where: { id: mrId },
-          data: updateData,
+        if (!item.consolidatedBoqItem) continue;
+        const boqItem = item.consolidatedBoqItem;
+        const boqBalance = boqItem.revisedQuantity - boqItem.deliveredQty;
+
+        if (item.quantity > boqBalance) {
+          findings.push(
+            `⚠️ OVER-REQUEST: "${boqItem.description}" — Requested ${item.quantity} ${boqItem.unit}, but BOQ balance is only ${boqBalance.toFixed(2)} ${boqItem.unit}.`
+          );
+          riskLevel = 'HIGH';
+        }
+        if (item.quantity > boqItem.revisedQuantity) {
+          findings.push(
+            `🚨 EXCEEDS BOQ: "${boqItem.description}" — Requested ${item.quantity} ${boqItem.unit} exceeds total revised BOQ quantity of ${boqItem.revisedQuantity} ${boqItem.unit}.`
+          );
+          riskLevel = 'CRITICAL';
+        }
+        if (item.quantity <= 0) {
+          findings.push(`❌ INVALID QTY: "${boqItem.description}" — Requested quantity is ${item.quantity}.`);
+          riskLevel = 'CRITICAL';
+        }
+
+        const existingMRItems = allExistingMRItems.filter(
+          (i) => i.consolidatedBoqItemId === item.consolidatedBoqItemId
+        );
+        if (existingMRItems.length > 0) {
+          const totalAlreadyRequested = existingMRItems.reduce((sum, i) => sum + i.quantity, 0);
+          findings.push(
+            `🔄 DUPLICATE ALERT: "${boqItem.description}" — ${totalAlreadyRequested} ${boqItem.unit} already requested in ${existingMRItems.length} other active MR(s).`
+          );
+          if (riskLevel === 'LOW') riskLevel = 'MEDIUM';
+        }
+      }
+
+      if (findings.length === 0) {
+        findings.push('✅ All items passed validation. Quantities are within approved ceiling. No blocking issues detected.');
+        riskLevel = 'LOW';
+      }
+
+      let officialMrNumber = mr.mrNumber;
+      if (riskLevel !== 'CRITICAL' && mr.mrNumber.startsWith('DRAFT-')) {
+        const currentYear = new Date().getFullYear();
+        const prefix = `MR-${currentYear}-`;
+
+        const lastMr = await prisma.materialRequest.findFirst({
+          where: { mrNumber: { startsWith: prefix } },
+          orderBy: { mrNumber: 'desc' },
+          select: { mrNumber: true },
         });
-      }
-    }
-  );
 
-  revalidatePath(`/material-requests/${mrId}`);
-  revalidatePath('/material-requests');
+        let nextNumber = 1;
+        if (lastMr && lastMr.mrNumber) {
+          const lastInt = parseInt(lastMr.mrNumber.substring(prefix.length), 10);
+          if (!isNaN(lastInt)) {
+            nextNumber = lastInt + 1;
+          }
+        }
+
+        officialMrNumber = `${prefix}${nextNumber.toString().padStart(4, '0')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      }
+
+      const activeSnap = await prisma.uboqOperationalSnapshot.findFirst({
+        where: { projectId: mr.projectId, status: 'APPROVED' },
+        orderBy: { versionNumber: 'desc' },
+        select: { versionNumber: true },
+      });
+      const snapVer = activeSnap?.versionNumber ?? 1;
+      const passHash =
+        riskLevel !== 'CRITICAL'
+          ? computeMrfValidationPassHash(
+              mr.id,
+              snapVer,
+              mr.items.map((i) => ({ id: i.id, quantity: i.quantity, canonicalResourceId: i.canonicalResourceId }))
+            )
+          : null;
+
+      await prisma.materialRequest.update({
+        where: { id: mrId },
+        data: {
+          status: 'AI_CHECKING',
+          aiValidationRisk: riskLevel,
+          aiValidationNotes: findings.join('\n'),
+          mrNumber: officialMrNumber,
+          validatedSnapshotVersion: passHash ? snapVer : null,
+          validationPassHash: passHash,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          userId: actor.id,
+          userRole: actor.role,
+          moduleName: 'MATERIAL_REQUEST',
+          transactionId: mr.id,
+          actionType: 'MRF_AI_VALIDATION',
+          oldValue: JSON.stringify({ status: mr.status, mrNumber: mr.mrNumber }),
+          newValue: JSON.stringify({ status: 'AI_CHECKING', mrNumber: officialMrNumber, riskLevel }),
+          remarks: `AI Validation completed (${riskLevel}) on ${officialMrNumber}`,
+        },
+      });
+
+      revalidatePath(`/material-requests/${mrId}`);
+      revalidatePath('/material-requests');
+      return {
+        ok: true,
+        code: riskLevel === 'CRITICAL' ? 'AI_VALIDATION_CRITICAL' : 'AI_VALIDATION_PASSED',
+        message:
+          riskLevel === 'CRITICAL'
+            ? 'AI Validation completed with CRITICAL blocking findings. Review the validation notes before submitting.'
+            : `AI Validation passed (${riskLevel} risk). MRF ${officialMrNumber} is ready to submit for review.`,
+        status: 'AI_CHECKING',
+        mrNumber: officialMrNumber,
+        riskLevel,
+        findings,
+        validationPassHash: passHash,
+      };
+    });
+  } catch (err) {
+    return formatSafeMrfWorkflowError(err, diagnosticRef);
+  }
+}
+
+// Update MR status (workflow transitions) — always returns structured safe result, never crashes Server Action
+export async function updateMRStatus(
+  mrId: string,
+  newStatus: string,
+  _userId?: string,
+  remarks?: string
+): Promise<MrfWorkflowActionResult> {
+  const diagnosticRef = makeMrfDiagnosticRef();
+  try {
+    const actor = await verifySession();
+    if (!actor) throw new Error('UBOQ_UNAUTHORIZED: Active authenticated session required');
+
+    const targetStatus = (newStatus || '').trim().toUpperCase();
+    const resolvedRows = await prisma.$queryRaw<Array<{ proj: string | null }>>`
+      SELECT uboq_resolve_mr_project(${mrId}::text) AS proj
+    `;
+    const targetProjectId = resolvedRows[0]?.proj;
+    if (!targetProjectId) {
+      return {
+        ok: false,
+        code: 'MRF_NOT_FOUND',
+        message: 'Material Request could not be located or you do not have access to its project.',
+        diagnosticRef,
+        retryable: false,
+      };
+    }
+
+    const result = await withUboqRlsContext(
+      { userId: actor.id, sessionVersion: actor.sessionVersion, projectId: targetProjectId },
+      async (): Promise<MrfWorkflowActionResult> => {
+        const mrCheck = await prisma.materialRequest.findUnique({
+          where: { id: mrId },
+          select: {
+            id: true,
+            mrNumber: true,
+            status: true,
+            projectId: true,
+            requesterId: true,
+            preparerId: true,
+            aiValidationRisk: true,
+            validationPassHash: true,
+            project: { select: { uboqGovernanceEnabled: true } },
+          },
+        });
+        if (!mrCheck) {
+          return {
+            ok: false,
+            code: 'MRF_NOT_FOUND',
+            message: 'Material Request not found.',
+            diagnosticRef,
+            retryable: false,
+          };
+        }
+
+        await assertProjectGraphOwnership(prisma, {
+          userId: actor.id,
+          userRole: actor.role,
+          projectId: mrCheck.projectId,
+          mrId: mrCheck.id,
+        });
+
+        const isSelfCancellingUnapproved =
+          targetStatus === 'CANCELLED' &&
+          ['DRAFT', 'AI_CHECKING', 'RETURNED'].includes(mrCheck.status) &&
+          (mrCheck.requesterId === actor.id || mrCheck.preparerId === actor.id);
+
+        const requiredCapability =
+          isSelfCancellingUnapproved
+            ? 'UBOQ_MRF_CREATE'
+            : ['APPROVED', 'REJECTED', 'CANCELLED', 'VOID'].includes(targetStatus) ||
+                (mrCheck.status === 'FOR_REVIEW' && targetStatus === 'RETURNED')
+              ? 'UBOQ_MRF_APPROVE'
+              : 'UBOQ_MRF_CREATE';
+
+        await assertUboqStageAuthorization(prisma, {
+          userId: actor.id,
+          projectId: targetProjectId,
+          capability: requiredCapability,
+        });
+
+        if (mrCheck.status === targetStatus) {
+          return {
+            ok: true,
+            code: 'ALREADY_IN_TARGET_STATUS',
+            message: `Material Request ${mrCheck.mrNumber} is already in ${targetStatus.replace('_', ' ')} status. No duplicate reservation was recorded.`,
+            status: mrCheck.status,
+            mrNumber: mrCheck.mrNumber,
+          };
+        }
+
+        if (mrCheck.project.uboqGovernanceEnabled && targetStatus === 'APPROVED' && mrCheck.aiValidationRisk === 'CRITICAL') {
+          throw new Error('UBOQ_MRF_VALIDATION_FAILED: Cannot approve MaterialRequest with CRITICAL validation findings');
+        }
+
+        const governedResult = await transitionGovernedMrfStatusAtomically(prisma, {
+          mrId,
+          newStatus: targetStatus,
+          actorUserId: actor.id,
+          actorRole: actor.role,
+          remarks,
+        });
+
+        if (!governedResult) {
+          if (targetStatus === 'APPROVED' && (mrCheck.requesterId === actor.id || mrCheck.preparerId === actor.id)) {
+            throw new Error('UBOQ_SOD_VIOLATION: MRF requester/preparer cannot self-approve MaterialRequest (VAL-20)');
+          }
+          const updateData: Record<string, unknown> = { status: targetStatus };
+          if (targetStatus === 'APPROVED') updateData.approverId = actor.id;
+          if (targetStatus === 'FOR_REVIEW') updateData.checkerId = actor.id;
+          if (targetStatus === 'SUBMITTED' && !mrCheck.preparerId) updateData.preparerId = actor.id;
+          if (remarks) updateData.remarks = remarks;
+
+          await prisma.materialRequest.update({
+            where: { id: mrId },
+            data: updateData,
+          });
+          await prisma.auditLog.create({
+            data: {
+              userId: actor.id,
+              userRole: actor.role,
+              moduleName: 'MATERIAL_REQUEST',
+              transactionId: mrId,
+              actionType: `MRF_STATUS_${targetStatus}`,
+              oldValue: JSON.stringify({ status: mrCheck.status, mrNumber: mrCheck.mrNumber }),
+              newValue: JSON.stringify({ status: targetStatus, mrNumber: mrCheck.mrNumber }),
+              remarks: remarks ?? `MRF ${mrCheck.mrNumber} transitioned from ${mrCheck.status} to ${targetStatus}`,
+            },
+          });
+        }
+
+        const friendlyStatusMsg: Record<string, string> = {
+          SUBMITTED: `Material Request ${mrCheck.mrNumber} submitted for checking.`,
+          FOR_REVIEW: `Material Request ${mrCheck.mrNumber} checked and endorsed for final approval.`,
+          APPROVED: `Material Request ${mrCheck.mrNumber} approved. Physical resource quantities reserved atomically and routed to Canvassing.`,
+          RETURNED: `Material Request ${mrCheck.mrNumber} returned to the preparer for revision.`,
+          REJECTED: `Material Request ${mrCheck.mrNumber} rejected.`,
+          CANCELLED:
+            mrCheck.status === 'APPROVED'
+              ? `Material Request ${mrCheck.mrNumber} cancelled and unallocated procurement reservations released.`
+              : `Material Request ${mrCheck.mrNumber} cancelled.`,
+        };
+
+        return {
+          ok: true,
+          code: `MRF_${targetStatus}`,
+          message: friendlyStatusMsg[targetStatus] ?? `Material Request ${mrCheck.mrNumber} updated to ${targetStatus}.`,
+          status: targetStatus,
+          mrNumber: mrCheck.mrNumber,
+        };
+      }
+    );
+
+    revalidatePath(`/material-requests/${mrId}`);
+    revalidatePath('/material-requests');
+    revalidatePath('/procurement/canvassing');
+    revalidatePath(`/projects/${targetProjectId}`);
+    return result;
+  } catch (err) {
+    return formatSafeMrfWorkflowError(err, diagnosticRef);
+  }
 }
 
 

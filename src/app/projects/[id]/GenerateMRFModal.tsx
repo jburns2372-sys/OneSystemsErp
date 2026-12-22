@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 
 interface ConsolidatedItem {
   id: string;
+  rowKey?: string;
   itemCode: string;
   category: string | null;
   description: string;
@@ -14,23 +15,41 @@ interface ConsolidatedItem {
   unitCost: number;
   totalCost: number;
   deliveredQty: number;
+  canonicalResourceId?: string | null;
+  uboqResourceRequirementId?: string | null;
+  resourceUnit?: string | null;
+  remainingProcurementQty?: number | null;
 }
 
 interface Props {
   projectId: string;
   items: ConsolidatedItem[];
-  users: { id: string; name: string | null }[];
+  users: { id: string; name: string | null; role?: string | null }[];
+  currentUserId?: string;
   onClose: () => void;
   defaultToBalance?: boolean;
 }
 
-export default function GenerateMRFModal({ projectId, items, users, onClose, defaultToBalance = true }: Props) {
+export default function GenerateMRFModal({
+  projectId,
+  items,
+  users,
+  currentUserId,
+  onClose,
+  defaultToBalance = true,
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const itemKey = (item: ConsolidatedItem) => item.rowKey || item.canonicalResourceId || item.id;
+  const itemBalance = (item: ConsolidatedItem) =>
+    item.remainingProcurementQty !== undefined && item.remainingProcurementQty !== null
+      ? Math.max(0, Number(item.remainingProcurementQty))
+      : Math.max(0, item.quantity - item.deliveredQty);
+
   const [quantities, setQuantities] = useState<Record<string, number>>(() => {
     const q: Record<string, number> = {};
-    items.forEach(item => {
-      q[item.id] = defaultToBalance ? Math.max(0, item.quantity - item.deliveredQty) : 0;
+    items.forEach((item) => {
+      q[itemKey(item)] = defaultToBalance ? itemBalance(item) : 0;
     });
     return q;
   });
@@ -39,25 +58,36 @@ export default function GenerateMRFModal({ projectId, items, users, onClose, def
   const [locationOfUse, setLocationOfUse] = useState('');
   const [dateNeeded, setDateNeeded] = useState('');
   const [remarks, setRemarks] = useState('');
-  const [requesterId, setRequesterId] = useState(users[0]?.id || '');
+  const defaultReq =
+    (currentUserId && users.find((u) => u.id === currentUserId)?.id) || users[0]?.id || '';
+  const [requesterId, setRequesterId] = useState(defaultReq);
   const [error, setError] = useState('');
   const [breakdowns, setBreakdowns] = useState<Record<string, Array<{ description: string, quantity: number, unit: string, unitPrice: number, supplierName: string, isVat: boolean }>>>({});
 
-  function handleQuantityChange(itemId: string, value: string) {
+  function handleQuantityChange(key: string, value: string) {
     const num = parseFloat(value) || 0;
-    setQuantities(prev => ({ ...prev, [itemId]: num }));
+    setQuantities(prev => ({ ...prev, [key]: num }));
   }
 
   function handleSubmit() {
     setError('');
     
     const validItems = items
-      .filter(item => quantities[item.id] > 0 || (item.unit.toLowerCase().includes('lot') && (breakdowns[item.id]?.length || 0) > 0))
-      .map(item => ({
-        consolidatedBoqItemId: item.id,
-        quantity: quantities[item.id] || 1, // default to 1 lot if broken down
-        breakdownData: breakdowns[item.id] || null
-      }));
+      .filter((item) => {
+        const key = itemKey(item);
+        return (quantities[key] || 0) > 0 || (item.unit.toLowerCase().includes('lot') && (breakdowns[key]?.length || 0) > 0);
+      })
+      .map((item) => {
+        const key = itemKey(item);
+        return {
+          consolidatedBoqItemId: item.id,
+          quantity: quantities[key] || 1,
+          ...(item.canonicalResourceId ? { canonicalResourceId: item.canonicalResourceId } : {}),
+          ...(item.uboqResourceRequirementId ? { uboqResourceRequirementId: item.uboqResourceRequirementId } : {}),
+          ...(item.resourceUnit ? { resourceUnit: item.resourceUnit } : {}),
+          breakdownData: breakdowns[key] || null,
+        };
+      });
 
     if (validItems.length === 0) {
       setError('Please enter quantity for at least one item.');
@@ -73,6 +103,7 @@ export default function GenerateMRFModal({ projectId, items, users, onClose, def
       try {
         const mrId = await generateMRFFromConsolidated({
           projectId,
+          expectedActiveProjectId: projectId,
           requesterId,
           purpose,
           priority,
@@ -245,17 +276,18 @@ export default function GenerateMRFModal({ projectId, items, users, onClose, def
               </thead>
               <tbody>
                 {items.map(item => {
-                  const balance = Math.max(0, item.quantity - item.deliveredQty);
-                  const isOverRequest = quantities[item.id] > balance;
+                  const key = itemKey(item);
+                  const balance = itemBalance(item);
+                  const isOverRequest = (quantities[key] || 0) > balance + 0.0001;
                   const isLot = item.unit.toLowerCase().includes('lot');
-                  const itemBreakdowns = breakdowns[item.id] || [];
+                  const itemBreakdowns = breakdowns[key] || [];
                   
                   return (
-                    <React.Fragment key={item.id}>
+                    <React.Fragment key={key}>
                     <tr style={{ borderBottom: isLot ? 'none' : '1px solid rgba(255,255,255,0.05)' }}>
                       <td style={{ padding: '10px', color: 'var(--text-primary)', fontWeight: 'bold' }}>{item.itemCode}</td>
                       <td style={{ padding: '10px', color: 'var(--text-primary)', maxWidth: '300px' }}>{item.description}</td>
-                      <td style={{ padding: '10px', textAlign: 'center', color: 'var(--text-secondary)' }}>{item.unit}</td>
+                      <td style={{ padding: '10px', textAlign: 'center', color: 'var(--text-secondary)' }}>{item.resourceUnit || item.unit}</td>
                       <td style={{ padding: '10px', textAlign: 'right', color: 'var(--text-secondary)' }}>
                         {item.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                       </td>
@@ -271,8 +303,8 @@ export default function GenerateMRFModal({ projectId, items, users, onClose, def
                             type="number"
                             min="0"
                             step="0.01"
-                            value={quantities[item.id] || ''}
-                            onChange={e => handleQuantityChange(item.id, e.target.value)}
+                            value={quantities[key] || ''}
+                            onChange={e => handleQuantityChange(key, e.target.value)}
                             style={{
                               width: '100px', padding: '6px 8px', borderRadius: '6px', textAlign: 'right',
                               border: isOverRequest ? '2px solid #ef4444' : '1px solid var(--glass-border)',
@@ -283,10 +315,11 @@ export default function GenerateMRFModal({ projectId, items, users, onClose, def
                           />
                         ) : (
                           <button 
+                            type="button"
                             onClick={() => {
                               setBreakdowns(prev => ({
                                 ...prev, 
-                                [item.id]: [...(prev[item.id] || []), { description: '', quantity: 1, unit: 'pcs', unitPrice: 0, supplierName: '', isVat: true }]
+                                [key]: [...(prev[key] || []), { description: '', quantity: 1, unit: 'pcs', unitPrice: 0, supplierName: '', isVat: true }]
                               }));
                             }}
                             style={{ padding: '6px 12px', background: 'rgba(0, 255, 163, 0.1)', color: 'var(--accent-color)', border: '1px solid var(--accent-color)', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 'bold' }}>
@@ -318,43 +351,43 @@ export default function GenerateMRFModal({ projectId, items, users, onClose, def
                                     <td style={{ padding: '5px' }}>
                                       <input type="text" value={bd.description} onChange={e => {
                                         const newBds = [...itemBreakdowns]; newBds[idx].description = e.target.value;
-                                        setBreakdowns(prev => ({...prev, [item.id]: newBds}));
+                                        setBreakdowns(prev => ({...prev, [key]: newBds}));
                                       }} style={{ width: '100%', padding: '4px', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', color: '#fff', borderRadius: '4px' }} placeholder="e.g. Copper Coupler 1/2" />
                                     </td>
                                     <td style={{ padding: '5px', width: '60px' }}>
                                       <input type="number" value={bd.quantity} onChange={e => {
                                         const newBds = [...itemBreakdowns]; newBds[idx].quantity = parseFloat(e.target.value) || 0;
-                                        setBreakdowns(prev => ({...prev, [item.id]: newBds}));
+                                        setBreakdowns(prev => ({...prev, [key]: newBds}));
                                       }} style={{ width: '100%', padding: '4px', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', color: '#fff', borderRadius: '4px' }} />
                                     </td>
                                     <td style={{ padding: '5px', width: '60px' }}>
                                       <input type="text" value={bd.unit} onChange={e => {
                                         const newBds = [...itemBreakdowns]; newBds[idx].unit = e.target.value;
-                                        setBreakdowns(prev => ({...prev, [item.id]: newBds}));
+                                        setBreakdowns(prev => ({...prev, [key]: newBds}));
                                       }} style={{ width: '100%', padding: '4px', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', color: '#fff', borderRadius: '4px' }} />
                                     </td>
                                     <td style={{ padding: '5px', width: '100px' }}>
                                       <input type="number" step="0.01" value={bd.unitPrice} onChange={e => {
                                         const newBds = [...itemBreakdowns]; newBds[idx].unitPrice = parseFloat(e.target.value) || 0;
-                                        setBreakdowns(prev => ({...prev, [item.id]: newBds}));
+                                        setBreakdowns(prev => ({...prev, [key]: newBds}));
                                       }} style={{ width: '100%', padding: '4px', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', color: '#fff', borderRadius: '4px' }} />
                                     </td>
                                     <td style={{ padding: '5px', width: '150px' }}>
                                       <input type="text" value={bd.supplierName} onChange={e => {
                                         const newBds = [...itemBreakdowns]; newBds[idx].supplierName = e.target.value;
-                                        setBreakdowns(prev => ({...prev, [item.id]: newBds}));
+                                        setBreakdowns(prev => ({...prev, [key]: newBds}));
                                       }} style={{ width: '100%', padding: '4px', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)', color: '#fff', borderRadius: '4px' }} placeholder="Supplier" />
                                     </td>
                                     <td style={{ padding: '5px', textAlign: 'center', width: '40px' }}>
                                       <input type="checkbox" checked={bd.isVat} onChange={e => {
                                         const newBds = [...itemBreakdowns]; newBds[idx].isVat = e.target.checked;
-                                        setBreakdowns(prev => ({...prev, [item.id]: newBds}));
+                                        setBreakdowns(prev => ({...prev, [key]: newBds}));
                                       }} />
                                     </td>
                                     <td style={{ padding: '5px', textAlign: 'center', width: '40px' }}>
-                                      <button onClick={() => {
+                                      <button type="button" onClick={() => {
                                         const newBds = itemBreakdowns.filter((_, i) => i !== idx);
-                                        setBreakdowns(prev => ({...prev, [item.id]: newBds}));
+                                        setBreakdowns(prev => ({...prev, [key]: newBds}));
                                       }} style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', fontWeight: 'bold' }}>✕</button>
                                     </td>
                                   </tr>
