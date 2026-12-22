@@ -1,0 +1,170 @@
+{
+  "verifiedAt": "2026-12-22T05:35:45.867Z",
+  "baseUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+  "layer": "Layer B — Live Hosted Vercel Training Preview (Read-Only & Non-Mutating UI/Role/Preservation Verification)",
+  "passed": 24,
+  "total": 24,
+  "verdict": "PASS",
+  "ownerPreservationSnapshot": {
+    "projects": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "status": "ACTIVE",
+        "contractAmount": 11200000
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "status": "ACTIVE",
+        "contractAmount": 16800000
+      }
+    ],
+    "ownerMrfs": [
+      {
+        "id": "cmxy2tjai0001mq027snk57nr",
+        "mrNumber": "MR-2026-0003-05CB41",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null
+      },
+      {
+        "id": "cmxy4ux8d0001me02nl6ixek5",
+        "mrNumber": "MR-2026-0004-41CEB7",
+        "status": "FOR_REVIEW",
+        "requesterId": "trn_super_admin",
+        "approverId": null
+      }
+    ],
+    "docCount": 99,
+    "migrationsCount": 62,
+    "forceRlsCount": 184,
+    "aBlkAccount": {
+      "activeApprovedQty": 12500,
+      "openMrReservedQty": 0,
+      "remainingProcurementQty": 12500
+    }
+  },
+  "checks": [
+    {
+      "id": "LB_PRESERVE_01_LIVE_NEON_OWNER_TRANSACTIONS",
+      "status": "PASS",
+      "detail": "ownerMrfs=[{\"id\":\"cmxy2tjai0001mq027snk57nr\",\"mrNumber\":\"MR-2026-0003-05CB41\",\"status\":\"FOR_REVIEW\",\"requesterId\":\"trn_super_admin\",\"approverId\":null},{\"id\":\"cmxy4ux8d0001me02nl6ixek5\",\"mrNumber\":\"MR-2026-0004-41CEB7\",\"status\":\"FOR_REVIEW\",\"requesterId\":\"trn_super_admin\",\"approverId\":null}], docs=99, migs=62, forceRls=184"
+    },
+    {
+      "id": "LB_01_EXEC_HOME",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_02_EXEC_PORTFOLIO",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_03_PROJECTS",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_04_TRN_A_MML",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true, mmlRevisedBudget=\"₱ 5,434,300.00\""
+    },
+    {
+      "id": "LB_05_MRF_LIST",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_06_MRF_0003_DIRECTOR_READY",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true, approveEnabled=true"
+    },
+    {
+      "id": "LB_07_CANVASSING_CONSOLIDATED_SCOPE",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_08_PO_CONSOLIDATED_SCOPE",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_09_DELIVERIES_CONSOLIDATED_SCOPE",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_10_STOCKS_PHYSICAL_RESOURCES",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_11_SUBCONTRACTING",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_12_SUBCON_RETENTION_SCOPE",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_13_COLLECTIONS_CONSOLIDATED_SCOPE",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_14_FINANCE",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_15_VARIATION_ORDERS",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_16_DOCUMENTS",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_17_EQUIPMENT",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_18_PAYROLL",
+      "status": "PASS",
+      "detail": "HTTP=200, hasExpected=true, noForbid=true"
+    },
+    {
+      "id": "LB_19_DIRECTOR_ZERO_5XX_AND_PAGE_ERRORS",
+      "status": "PASS",
+      "detail": "serverErrors=0, pageErrors=0"
+    },
+    {
+      "id": "LB_20_ADMIN_MR0003_SOD_ENFORCED_NO_CRASH",
+      "status": "PASS",
+      "detail": "sodVisible=true, approveDisabled=true"
+    },
+    {
+      "id": "LB_21_ADMIN_SOC_SECURITY_CONSOLE",
+      "status": "PASS",
+      "detail": "serverErrors=0"
+    },
+    {
+      "id": "LB_22_PM_MR0003_APPROVE_ENABLED",
+      "status": "PASS",
+      "detail": "approveEnabled=true, serverErrors=0"
+    },
+    {
+      "id": "LB_23_GUEST_READONLY_AND_CROSS_PROJECT_DENIED",
+      "status": "PASS",
+      "detail": "noApproveBtn=true, trnBDenied=true"
+    }
+  ]
+}
