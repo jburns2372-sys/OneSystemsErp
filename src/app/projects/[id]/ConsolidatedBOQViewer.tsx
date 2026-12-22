@@ -1,13 +1,15 @@
 'use client';
 
-import { useState, useRef, useEffect, useTransition } from 'react';
+import { useState, useRef, useEffect, useTransition, useMemo } from 'react';
 import LockConsolidatedBOQButton from './LockConsolidatedBOQButton';
 import GenerateMRFModal from './GenerateMRFModal';
 import AddManualMaterialModal from './AddManualMaterialModal';
 import { autoConsolidateBOQ, deleteMasterMaterialsList, downloadMasterMaterialsTemplate } from '@/app/actions/consolidation';
+import type { MasterMaterialsSummary, MasterMaterialRow } from '@/lib/uboq/cost-integrity-engine';
 
 interface ConsolidatedBOQViewerProps {
   projectId: string;
+  projectName?: string;
   isLocked: boolean;
   consolidatedItems: any[];
   totalItems: number;
@@ -16,25 +18,39 @@ interface ConsolidatedBOQViewerProps {
   canCreateMRF?: boolean;
   canLock?: boolean;
   isSuperAdmin?: boolean;
+  decomposedSummary?: MasterMaterialsSummary;
 }
 
-export default function ConsolidatedBOQViewer({ 
-  projectId, 
-  isLocked, 
-  consolidatedItems, 
-  totalItems, 
+const fmtPhp = (n: number) =>
+  `₱ ${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const fmtQty = (n: number) =>
+  Number(n || 0).toLocaleString('en-PH', { maximumFractionDigits: 2 });
+
+export default function ConsolidatedBOQViewer({
+  projectId,
+  projectName,
+  isLocked,
+  consolidatedItems,
+  totalItems,
   totalAmount,
   users = [],
   canCreateMRF = true,
   canLock = true,
-  isSuperAdmin = false
+  isSuperAdmin = false,
+  decomposedSummary,
 }: ConsolidatedBOQViewerProps) {
-  const mixedCount = consolidatedItems.filter(item=>item.parts?.length>1).length;
+  const mixedCount = consolidatedItems.filter((item) => item.parts?.length > 1).length;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAddManualModalOpen, setIsAddManualModalOpen] = useState(false);
   const [showRevised, setShowRevised] = useState(true);
+  const [costBasis, setCostBasis] = useState<'TARGET' | 'AGENCY'>('TARGET');
+  const [showDetailedCols, setShowDetailedCols] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'VO_IMPACTED' | 'IN_PROGRESS' | 'OVERCOMMITTED' | 'NOT_STARTED'>('ALL');
+  const [sortBy, setSortBy] = useState<'CODE' | 'BUDGET_DESC' | 'VARIANCE_DESC'>('CODE');
   const [isDownloading, setIsDownloading] = useState(false);
   const [isRegenerating, startTransition] = useTransition();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -47,20 +63,204 @@ export default function ConsolidatedBOQViewer({
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
 
+  const filteredDecomposedRows = useMemo(() => {
+    if (!decomposedSummary) return [];
+    const q = searchQuery.trim().toLowerCase();
+    let list = decomposedSummary.rows.filter((r) => {
+      if (statusFilter === 'VO_IMPACTED' && !r.hasVoImpact) return false;
+      if (statusFilter === 'IN_PROGRESS' && r.procurementStatus !== 'IN_PROGRESS' && r.procurementStatus !== 'COMPLETED') return false;
+      if (statusFilter === 'OVERCOMMITTED' && r.procurementStatus !== 'OVERCOMMITTED') return false;
+      if (statusFilter === 'NOT_STARTED' && r.procurementStatus !== 'NOT_STARTED') return false;
+      if (!q) return true;
+      return (
+        r.materialCode.toLowerCase().includes(q) ||
+        r.materialName.toLowerCase().includes(q) ||
+        r.specification.toLowerCase().includes(q) ||
+        r.sourceWbsLabel.toLowerCase().includes(q)
+      );
+    });
+    if (sortBy === 'BUDGET_DESC') {
+      list = [...list].sort((a, b) =>
+        costBasis === 'TARGET'
+          ? b.revisedBudgetTarget - a.revisedBudgetTarget
+          : b.revisedBudgetAgency - a.revisedBudgetAgency
+      );
+    } else if (sortBy === 'VARIANCE_DESC') {
+      list = [...list].sort((a, b) => Math.abs(b.unitCostVariance) - Math.abs(a.unitCostVariance));
+    }
+    return list;
+  }, [decomposedSummary, searchQuery, statusFilter, sortBy, costBasis]);
+
+  const handleDownloadDecomposedExcel = async () => {
+    if (!decomposedSummary) return;
+    try {
+      setIsDownloading(true);
+      const XLSX = await import('xlsx');
+      const workbook = XLSX.utils.book_new();
+
+      const header = [
+        'Material Code',
+        'Material Name',
+        'Technical Specification',
+        'Category',
+        'Source WBS',
+        'Unit',
+        'Original Qty',
+        '+ VO Additive Qty',
+        '- VO Deductive Qty',
+        'Revised Qty',
+        'Agency Direct Unit Cost (PHP)',
+        'Contractor Target Unit Cost (PHP)',
+        'Unit Rate Variance (PHP)',
+        'Original Budget - Agency (PHP)',
+        'Revised Budget - Agency (PHP)',
+        'Original Budget - Contractor Target (PHP)',
+        '+ VO Additive Budget - Target (PHP)',
+        '- VO Deductive Budget - Target (PHP)',
+        'Revised Budget - Contractor Target (PHP)',
+        'Open PO Committed Qty',
+        'Delivered Qty',
+        'Consumed Qty',
+        'On-Hand Stock Qty',
+        'Remaining To Buy Qty',
+        'Committed Amount (PHP)',
+        'Actual Purchased (PHP)',
+        'Available Budget (PHP)',
+        'Procurement Status',
+      ];
+
+      const dataRows = decomposedSummary.rows.map((r: MasterMaterialRow) => [
+        r.materialCode,
+        r.materialName,
+        r.specification,
+        r.category,
+        r.sourceWbsLabel,
+        r.unit,
+        r.originalQty,
+        r.voAdditiveQty,
+        r.voDeductiveQty,
+        r.revisedQty,
+        r.agencyUnitCost,
+        r.contractorTargetUnitCost,
+        r.unitCostVariance,
+        r.originalBudgetAgency,
+        r.revisedBudgetAgency,
+        r.originalBudgetTarget,
+        r.voAdditiveBudgetTarget,
+        r.voDeductiveBudgetTarget,
+        r.revisedBudgetTarget,
+        r.committedPoQty,
+        r.deliveredQty,
+        r.consumedIssuedQty,
+        r.availableStockQty,
+        r.remainingProcurementQty,
+        r.committedAmount,
+        r.actualPurchasedAmount,
+        r.availableMaterialsBudget,
+        r.procurementStatus,
+      ]);
+
+      dataRows.push([
+        'TOTAL',
+        `${decomposedSummary.materialCount} Physical Materials`,
+        'Strictly Direct Material Purchase Cost (Excludes Labor, Equipment, Indirects & Output VAT)',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        decomposedSummary.originalMaterialsBudgetAgency,
+        decomposedSummary.revisedMaterialsBudgetAgency,
+        decomposedSummary.originalMaterialsBudgetTarget,
+        decomposedSummary.voAdditiveMaterialsTarget,
+        decomposedSummary.voDeductiveMaterialsTarget,
+        decomposedSummary.revisedMaterialsBudgetTarget,
+        '',
+        '',
+        '',
+        '',
+        '',
+        decomposedSummary.totalCommittedAmount,
+        decomposedSummary.totalActualPurchasedAmount,
+        decomposedSummary.totalAvailableMaterialsBudget,
+        decomposedSummary.completenessStatus,
+      ]);
+
+      const sheet = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+      sheet['!cols'] = [14, 28, 44, 22, 14, 10, 14, 14, 14, 14, 18, 18, 16, 20, 20, 22, 18, 18, 22, 14, 14, 14, 14, 16, 18, 18, 18, 18].map(
+        (wch) => ({ wch })
+      );
+      XLSX.utils.book_append_sheet(workbook, sheet, 'Master_Materials_List');
+
+      const reconSheet = XLSX.utils.aoa_to_sheet([
+        ['Cost Layer Reconciliation Summary', 'Amount (PHP)', 'Basis / Notes'],
+        ['Project', projectName || projectId, `Costing Completeness: ${decomposedSummary.completenessStatus}`],
+        ['Original Awarded Contract (Client Selling Price)', decomposedSummary.originalContractGross, `Gross (${decomposedSummary.vatRatePct}% VAT-Incl)`],
+        ['Approved Client VO Net (Selling Price)', decomposedSummary.voNetContractGross, 'Client-facing selling value delta'],
+        ['Revised Awarded Contract (Client Selling Price)', decomposedSummary.revisedContractGross, `Gross (${decomposedSummary.vatRatePct}% VAT-Incl)`],
+        ['Revised Contract Revenue (Ex-VAT)', decomposedSummary.revisedContractExVat, `Gross / ${(1 + decomposedSummary.vatRatePct / 100).toFixed(2)}`],
+        ['Original Master Materials Budget (Agency ADE Basis)', decomposedSummary.originalMaterialsBudgetAgency, 'Decomposed direct physical materials only'],
+        ['Revised Master Materials Budget (Agency ADE Basis)', decomposedSummary.revisedMaterialsBudgetAgency, 'Post-VO physical materials at Agency rates'],
+        ['Original Master Materials Budget (Contractor Target)', decomposedSummary.originalMaterialsBudgetTarget, 'Procurement Benchmark baseline'],
+        ['Revised Master Materials Budget (Contractor Target)', decomposedSummary.revisedMaterialsBudgetTarget, 'Post-VO Contractor Target materials budget'],
+        ['Materials Rate Variance vs Agency', decomposedSummary.rateVarianceVsAgency, 'Positive = market rate above agency estimate'],
+        ['Materials Share of Ex-VAT Contract (%)', decomposedSummary.materialsShareOfExVatContractPct, 'Excludes labor, equipment, indirects, margin & VAT'],
+      ]);
+      reconSheet['!cols'] = [{ wch: 48 }, { wch: 22 }, { wch: 52 }];
+      XLSX.utils.book_append_sheet(workbook, reconSheet, 'Cost_Layer_Reconciliation');
+
+      const safeCode = (projectName || projectId).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 40);
+      XLSX.writeFile(workbook, `Master_Materials_List_${safeCode}.xlsx`);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to export Master Materials Excel workbook.');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
   const handleDownloadTemplate = async () => {
+    if (decomposedSummary) {
+      return handleDownloadDecomposedExcel();
+    }
     try {
       setIsDownloading(true);
       if (mixedCount > 0) {
-        const XLSX=await import('xlsx');
-        const workbook=XLSX.utils.book_new();
-        const rows=consolidatedItems.flatMap(item=>(item.parts?.length ? item.parts : [{
-          heading:item.category,spec:item.description,quantity:item.quantity,unit:item.unit,amount:item.totalCost
-        }]).map((part:any)=>[item.itemCode,part.heading,part.spec,part.quantity,part.unit,part.amount,
-          item.parts?.length>1 ? 'Mixed group · review before use' : 'Review']));
-        const sheet=XLSX.utils.aoa_to_sheet([['Stored code','Material heading','Specification','Stored quantity','Unit','Stored amount (PHP)','Review only'],...rows]);
-        sheet['!cols']=[14,42,60,18,12,24,36].map(wch=>({wch}));
-        XLSX.utils.book_append_sheet(workbook,sheet,'Stored source review');
-        XLSX.writeFile(workbook,'Master_Materials_Review.xlsx');
+        const XLSX = await import('xlsx');
+        const workbook = XLSX.utils.book_new();
+        const rows = consolidatedItems.flatMap((item) =>
+          (item.parts?.length
+            ? item.parts
+            : [
+                {
+                  heading: item.category,
+                  spec: item.description,
+                  quantity: item.quantity,
+                  unit: item.unit,
+                  amount: item.totalCost,
+                },
+              ]
+          ).map((part: any) => [
+            item.itemCode,
+            part.heading,
+            part.spec,
+            part.quantity,
+            part.unit,
+            part.amount,
+            item.parts?.length > 1 ? 'Mixed group · review before use' : 'Review',
+          ])
+        );
+        const sheet = XLSX.utils.aoa_to_sheet([
+          ['Stored code', 'Material heading', 'Specification', 'Stored quantity', 'Unit', 'Stored amount (PHP)', 'Review only'],
+          ...rows,
+        ]);
+        sheet['!cols'] = [14, 42, 60, 18, 12, 24, 36].map((wch) => ({ wch }));
+        XLSX.utils.book_append_sheet(workbook, sheet, 'Stored source review');
+        XLSX.writeFile(workbook, 'Master_Materials_Review.xlsx');
         return;
       }
       const base64Data = await downloadMasterMaterialsTemplate(projectId);
@@ -85,7 +285,7 @@ export default function ConsolidatedBOQViewer({
 
   function toggleFullscreen() {
     if (!document.fullscreenElement && containerRef.current) {
-      containerRef.current.requestFullscreen().catch(err => {
+      containerRef.current.requestFullscreen().catch((err) => {
         console.error(`Error attempting to enable fullscreen: ${err.message}`);
       });
     } else if (document.exitFullscreen) {
@@ -95,23 +295,23 @@ export default function ConsolidatedBOQViewer({
 
   function toggleSelection(id: string) {
     const newSet = new Set(selectedItemIds);
-    if (newSet.has(id)) {
-      newSet.delete(id);
-    } else {
-      newSet.add(id);
-    }
+    if (newSet.has(id)) newSet.delete(id);
+    else newSet.add(id);
     setSelectedItemIds(newSet);
   }
 
   function handleSelectAll() {
-    if (selectedItemIds.size === consolidatedItems.length) {
-      setSelectedItemIds(newSet => new Set());
+    const sourceList = decomposedSummary ? filteredDecomposedRows.map((r) => r.canonicalResourceId) : consolidatedItems.map((i) => i.id);
+    if (selectedItemIds.size === sourceList.length && sourceList.length > 0) {
+      setSelectedItemIds(new Set());
     } else {
-      setSelectedItemIds(new Set(consolidatedItems.map(i => i.id)));
+      setSelectedItemIds(new Set(sourceList));
     }
   }
 
-  const selectedItemsList = consolidatedItems.filter(item => selectedItemIds.has(item.id));
+  const selectedItemsList = decomposedSummary
+    ? consolidatedItems.filter((item) => selectedItemIds.has(item.rowKey || item.id))
+    : consolidatedItems.filter((item) => selectedItemIds.has(item.id));
 
   const handleRegenerate = () => {
     if (confirm('Are you sure you want to REGENERATE the Master Materials List? This will discard the current list and re-analyze the Procurement Benchmark from scratch.')) {
@@ -138,34 +338,622 @@ export default function ConsolidatedBOQViewer({
     }
   };
 
-  // Calculate summary totals
-  const hasAnyVOImpact = consolidatedItems.some(
-    i => i.voAdditiveQty > 0 || i.voDeductiveQty > 0 || i.isVariationItem
-  );
+  // ============================================================================
+  // RENDER 1: AUTHORITATIVE DECOMPOSED PHYSICAL MASTER MATERIALS LIST (UBOQ)
+  // ============================================================================
+  if (decomposedSummary) {
+    const isTarget = costBasis === 'TARGET';
+    const origBudget = isTarget ? decomposedSummary.originalMaterialsBudgetTarget : decomposedSummary.originalMaterialsBudgetAgency;
+    const addBudget = isTarget ? decomposedSummary.voAdditiveMaterialsTarget : decomposedSummary.voAdditiveMaterialsAgency;
+    const dedBudget = isTarget ? decomposedSummary.voDeductiveMaterialsTarget : decomposedSummary.voDeductiveMaterialsAgency;
+    const revBudget = isTarget ? decomposedSummary.revisedMaterialsBudgetTarget : decomposedSummary.revisedMaterialsBudgetAgency;
+    const hasVo = decomposedSummary.hasAnyVoImpact;
+
+    const completenessTone =
+      decomposedSummary.completenessStatus === 'COMPLETE'
+        ? { bg: 'rgba(16, 185, 129, 0.14)', border: 'rgba(16, 185, 129, 0.4)', color: '#34d399', label: 'COMPLETE — Decomposed Physical Materials' }
+        : decomposedSummary.completenessStatus === 'PARTIAL_DECOMPOSITION'
+          ? { bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.45)', color: '#fbbf24', label: 'PARTIAL DECOMPOSITION — Review Required' }
+          : { bg: 'rgba(239, 68, 68, 0.14)', border: 'rgba(239, 68, 68, 0.45)', color: '#f87171', label: 'INCOMPLETE COSTING — Selling Price Excluded' };
+
+    return (
+      <div ref={containerRef} data-testid="decomposed-master-materials-viewer" className={isFullscreen ? 'fullscreen-wrapper' : 'normal-wrapper'}>
+        {/* Header Bar */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h2 style={{ color: isFullscreen ? '#fff' : 'var(--text-primary)', margin: 0 }}>
+                {showRevised && hasVo ? 'Revised Master Materials List' : 'Master Materials List'}
+              </h2>
+              <span
+                data-testid="mml-completeness-badge"
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  backgroundColor: completenessTone.bg,
+                  border: `1px solid ${completenessTone.border}`,
+                  color: completenessTone.color,
+                }}
+              >
+                {completenessTone.label}
+              </span>
+            </div>
+            <p style={{ margin: '6px 0 0 0', color: isFullscreen ? '#cbd5e1' : 'var(--text-secondary)', fontSize: '0.9rem' }}>
+              {decomposedSummary.materialCount} decomposed physical materials &bull; Direct material purchase costs only (excludes client markup, labor, equipment, indirects &amp; output VAT)
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="mml-basis-toggle"
+              onClick={() => setCostBasis(isTarget ? 'AGENCY' : 'TARGET')}
+              style={{
+                backgroundColor: isTarget ? 'rgba(56, 189, 248, 0.15)' : 'rgba(168, 85, 247, 0.15)',
+                color: isTarget ? '#38bdf8' : '#c084fc',
+                border: `1px solid ${isTarget ? '#38bdf8' : '#c084fc'}`,
+                padding: '7px 13px',
+                borderRadius: '6px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                fontSize: '0.82rem',
+              }}
+            >
+              Basis: {isTarget ? 'Contractor Target (Benchmark)' : 'Agency Direct Estimate (ADE)'}
+            </button>
+
+            {hasVo && (
+              <button
+                type="button"
+                onClick={() => setShowRevised(!showRevised)}
+                style={{
+                  backgroundColor: showRevised ? 'rgba(0, 200, 83, 0.15)' : 'transparent',
+                  color: showRevised ? '#00c853' : 'var(--text-secondary)',
+                  border: `1px solid ${showRevised ? '#00c853' : 'var(--glass-border)'}`,
+                  padding: '7px 13px',
+                  borderRadius: '6px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontSize: '0.82rem',
+                }}
+              >
+                {showRevised ? '✓ Revised (Post-VO)' : '○ Original (Pre-VO)'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowDetailedCols(!showDetailedCols)}
+              style={{
+                backgroundColor: showDetailedCols ? 'rgba(251, 191, 36, 0.15)' : 'transparent',
+                color: showDetailedCols ? '#fbbf24' : 'var(--text-secondary)',
+                border: '1px solid var(--glass-border)',
+                padding: '7px 13px',
+                borderRadius: '6px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                fontSize: '0.82rem',
+              }}
+            >
+              {showDetailedCols ? 'Hide Procurement Columns' : '+ Procurement & Stock Columns'}
+            </button>
+
+            {isLocked && selectedItemIds.size > 0 && canCreateMRF && (
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(true)}
+                style={{
+                  backgroundColor: 'var(--accent-color)',
+                  color: '#000',
+                  border: 'none',
+                  padding: '7px 14px',
+                  borderRadius: '6px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                📋 Generate MRF ({selectedItemIds.size})
+              </button>
+            )}
+
+            {canLock && <LockConsolidatedBOQButton projectId={projectId} isLocked={isLocked} />}
+
+            <button
+              type="button"
+              data-testid="mml-export-excel-btn"
+              onClick={handleDownloadDecomposedExcel}
+              disabled={isDownloading}
+              className="btn-secondary"
+              style={{
+                backgroundColor: 'rgba(59, 130, 246, 0.12)',
+                color: '#60a5fa',
+                borderColor: '#3b82f6',
+                fontWeight: 700,
+                padding: '7px 14px',
+                borderRadius: '6px',
+                cursor: isDownloading ? 'not-allowed' : 'pointer',
+                fontSize: '0.82rem',
+              }}
+            >
+              {isDownloading ? 'Exporting…' : '📥 Export Excel'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="btn-secondary"
+              style={{
+                backgroundColor: 'transparent',
+                color: 'var(--text-secondary)',
+                border: '1px solid var(--glass-border)',
+                fontWeight: 600,
+                padding: '7px 12px',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                fontSize: '0.82rem',
+              }}
+            >
+              🖨️ Print / PDF
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="btn-secondary"
+              style={{
+                backgroundColor: isFullscreen ? 'var(--accent-color)' : 'transparent',
+                color: isFullscreen ? '#000' : 'var(--accent-color)',
+                borderColor: 'var(--accent-color)',
+                fontWeight: 700,
+                padding: '7px 12px',
+                borderRadius: '6px',
+                fontSize: '0.82rem',
+              }}
+            >
+              {isFullscreen ? 'Exit Full Screen' : '⛶ Maximize'}
+            </button>
+          </div>
+        </div>
+
+        {/* Automated Financial Integrity Exceptions Banner */}
+        {decomposedSummary.exceptions.length > 0 && (
+          <div
+            role="alert"
+            data-testid="mml-financial-exceptions-alert"
+            style={{
+              marginBottom: '14px',
+              padding: '12px 16px',
+              borderRadius: '10px',
+              background: 'rgba(239, 68, 68, 0.12)',
+              border: '1px solid rgba(239, 68, 68, 0.45)',
+              color: '#fecaca',
+            }}
+          >
+            <strong style={{ display: 'block', marginBottom: '6px', color: '#fca5a5' }}>
+              ⚠️ Financial Integrity Exceptions Detected ({decomposedSummary.exceptions.length})
+            </strong>
+            <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.84rem' }}>
+              {decomposedSummary.exceptions.map((ex, i) => (
+                <li key={`${ex.code}-${i}`}>
+                  <strong>[{ex.severity}] {ex.title}:</strong> {ex.detail}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Layer A Reference Bar — Explicitly Separated from Materials Budget */}
+        <div
+          data-testid="mml-contract-reference-bar"
+          style={{
+            display: 'flex',
+            gap: '18px',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            padding: '10px 16px',
+            marginBottom: '12px',
+            borderRadius: '8px',
+            background: 'rgba(15, 23, 42, 0.55)',
+            border: '1px solid rgba(148, 163, 184, 0.25)',
+            fontSize: '0.82rem',
+          }}
+        >
+          <span style={{ fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+            Client Contract Reference (Selling Value — Separate Cost Layer):
+          </span>
+          <span>
+            Original Contract (Gross): <strong style={{ color: '#e2e8f0' }}>{fmtPhp(decomposedSummary.originalContractGross)}</strong>
+          </span>
+          <span>
+            Revised Contract (Gross): <strong style={{ color: '#e2e8f0' }}>{fmtPhp(decomposedSummary.revisedContractGross)}</strong>
+          </span>
+          <span>
+            Revised Revenue (Ex-VAT): <strong style={{ color: '#38bdf8' }}>{fmtPhp(decomposedSummary.revisedContractExVat)}</strong>
+          </span>
+          <span>
+            Materials Share of Ex-VAT Contract: <strong style={{ color: '#34d399' }}>{decomposedSummary.materialsShareOfExVatContractPct.toFixed(1)}%</strong>
+          </span>
+        </div>
+
+        {/* Layer D / E Summary Cards */}
+        <div
+          data-testid="mml-summary-cards"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+            gap: '12px',
+            marginBottom: '14px',
+          }}
+        >
+          <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--glass-border)' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+              Original Materials Budget ({isTarget ? 'Target' : 'Agency'})
+            </div>
+            <div data-testid="mml-orig-budget" style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
+              {fmtPhp(origBudget)}
+            </div>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+              {isTarget ? `Agency Ref: ${fmtPhp(decomposedSummary.originalMaterialsBudgetAgency)}` : `Target Ref: ${fmtPhp(decomposedSummary.originalMaterialsBudgetTarget)}`}
+            </div>
+          </div>
+
+          <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(0,200,83,0.06)', border: '1px solid rgba(0,200,83,0.25)' }}>
+            <div style={{ fontSize: '0.72rem', color: '#4ade80', textTransform: 'uppercase' }}>+ VO Additive Materials</div>
+            <div data-testid="mml-vo-additive" style={{ fontSize: '1.15rem', fontWeight: 700, color: '#4ade80', marginTop: '4px' }}>
+              {fmtPhp(addBudget)}
+            </div>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '2px' }}>Direct resource cost delta</div>
+          </div>
+
+          <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.25)' }}>
+            <div style={{ fontSize: '0.72rem', color: '#f87171', textTransform: 'uppercase' }}>- VO Deductive Materials</div>
+            <div data-testid="mml-vo-deductive" style={{ fontSize: '1.15rem', fontWeight: 700, color: '#f87171', marginTop: '4px' }}>
+              {fmtPhp(dedBudget)}
+            </div>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '2px' }}>Omitted physical materials</div>
+          </div>
+
+          <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(0, 240, 255, 0.08)', border: '1px solid rgba(0, 240, 255, 0.35)' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--accent-color)', textTransform: 'uppercase', fontWeight: 700 }}>
+              Revised Materials Budget ({isTarget ? 'Target' : 'Agency'})
+            </div>
+            <div data-testid="mml-revised-budget" style={{ fontSize: '1.22rem', fontWeight: 800, color: 'var(--accent-color)', marginTop: '4px' }}>
+              {fmtPhp(revBudget)}
+            </div>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+              {isTarget
+                ? `Agency Ref: ${fmtPhp(decomposedSummary.revisedMaterialsBudgetAgency)} (Rate Var: ${decomposedSummary.rateVarianceVsAgency >= 0 ? '+' : ''}${fmtPhp(decomposedSummary.rateVarianceVsAgency)})`
+                : `Target Benchmark: ${fmtPhp(decomposedSummary.revisedMaterialsBudgetTarget)}`}
+            </div>
+          </div>
+
+          <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--glass-border)' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Purchased / Committed</div>
+            <div style={{ fontSize: '1.08rem', fontWeight: 700, color: '#f59e0b', marginTop: '4px' }}>
+              {fmtPhp(decomposedSummary.totalActualPurchasedAmount + decomposedSummary.totalCommittedAmount)}
+            </div>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+              Consumed: {fmtPhp(decomposedSummary.totalConsumedCostAmount)} &bull; Stock: {fmtPhp(decomposedSummary.totalInventoryAssetAmount)}
+            </div>
+          </div>
+
+          <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--glass-border)' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Available Materials Budget</div>
+            <div
+              style={{
+                fontSize: '1.08rem',
+                fontWeight: 700,
+                color: decomposedSummary.totalAvailableMaterialsBudget >= 0 ? '#34d399' : '#f87171',
+                marginTop: '4px',
+              }}
+            >
+              {fmtPhp(decomposedSummary.totalAvailableMaterialsBudget)}
+            </div>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+              Remaining procurement headroom
+            </div>
+          </div>
+        </div>
+
+        {/* Filter & Search Bar */}
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '12px' }}>
+          <input
+            type="text"
+            placeholder="Search material code, name, spec, or WBS…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{
+              flex: '1 1 240px',
+              padding: '8px 12px',
+              borderRadius: '6px',
+              border: '1px solid var(--glass-border)',
+              background: 'rgba(15, 23, 42, 0.6)',
+              color: 'var(--text-primary)',
+              fontSize: '0.85rem',
+            }}
+          />
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as any)}
+            style={{
+              padding: '8px 10px',
+              borderRadius: '6px',
+              border: '1px solid var(--glass-border)',
+              background: 'rgba(15, 23, 42, 0.8)',
+              color: 'var(--text-primary)',
+              fontSize: '0.84rem',
+            }}
+          >
+            <option value="ALL">All Materials ({decomposedSummary.materialCount})</option>
+            <option value="VO_IMPACTED">VO-Impacted Only</option>
+            <option value="IN_PROGRESS">Active / Delivered</option>
+            <option value="OVERCOMMITTED">Overcommitted</option>
+            <option value="NOT_STARTED">Not Yet Procured</option>
+          </select>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            style={{
+              padding: '8px 10px',
+              borderRadius: '6px',
+              border: '1px solid var(--glass-border)',
+              background: 'rgba(15, 23, 42, 0.8)',
+              color: 'var(--text-primary)',
+              fontSize: '0.84rem',
+            }}
+          >
+            <option value="CODE">Sort: Material Code</option>
+            <option value="BUDGET_DESC">Sort: Highest Budget</option>
+            <option value="VARIANCE_DESC">Sort: Largest Rate Variance</option>
+          </select>
+        </div>
+
+        {isModalOpen && (
+          <GenerateMRFModal projectId={projectId} items={selectedItemsList} users={users} onClose={() => setIsModalOpen(false)} />
+        )}
+
+        {decomposedSummary.rows.length === 0 ? (
+          <div
+            data-testid="mml-incomplete-empty-state"
+            style={{
+              padding: '32px',
+              borderRadius: '10px',
+              border: '1px dashed rgba(245, 158, 11, 0.5)',
+              background: 'rgba(245, 158, 11, 0.08)',
+              textAlign: 'center',
+              color: '#fde68a',
+            }}
+          >
+            <h3 style={{ margin: '0 0 8px 0' }}>Decomposed Physical Materials Not Yet Populated</h3>
+            <p style={{ margin: 0, fontSize: '0.9rem' }}>
+              Awarded Contract work-activity selling prices are intentionally excluded from the Master Materials List. Import an approved Agency Direct Estimate / Master Materials resource takeoff to populate physical materials.
+            </p>
+          </div>
+        ) : (
+          <div className="table-scroll-container" style={{ backgroundColor: '#fff', padding: '14px', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+            <style
+              dangerouslySetInnerHTML={{
+                __html: `
+                  .fullscreen-wrapper { width: 100vw; height: 100vh; background-color: var(--bg-dark); padding: 20px; display: flex; flex-direction: column; overflow: hidden; }
+                  .normal-wrapper { position: relative; }
+                  .table-scroll-container { overflow: auto; flex-grow: 1; max-height: ${isFullscreen ? 'calc(100vh - 280px)' : '620px'}; }
+                  .consolidation-table { width: 100%; border-collapse: separate; border-spacing: 0; color: #0f172a; font-size: 0.83rem; }
+                  .consolidation-table td, .consolidation-table th { padding: 9px 10px; background-color: #fff; }
+                  .consolidation-table th { background-color: #f1f5f9 !important; position: sticky; top: 0; z-index: 10; border-bottom: 2px solid #cbd5e1; text-align: left; font-weight: 700; white-space: nowrap; }
+                  .consolidation-table td { border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+                  .vo-impact-row td { background-color: #f0fdf4 !important; }
+                `,
+              }}
+            />
+            <table className="consolidation-table" data-testid="decomposed-mml-table">
+              <thead>
+                <tr>
+                  {isLocked && canCreateMRF && (
+                    <th style={{ textAlign: 'center', width: '36px' }}>
+                      <input
+                        type="checkbox"
+                        checked={filteredDecomposedRows.length > 0 && selectedItemIds.size === filteredDecomposedRows.length}
+                        onChange={handleSelectAll}
+                      />
+                    </th>
+                  )}
+                  <th>Material Code</th>
+                  <th>Material &amp; Specification</th>
+                  <th>Source WBS</th>
+                  <th>Unit</th>
+                  <th style={{ textAlign: 'right' }}>Orig Qty</th>
+                  {showRevised && hasVo && (
+                    <>
+                      <th style={{ textAlign: 'right', color: '#15803d' }}>+ VO Qty</th>
+                      <th style={{ textAlign: 'right', color: '#b91c1c' }}>- VO Qty</th>
+                      <th style={{ textAlign: 'right' }}>Rev Qty</th>
+                    </>
+                  )}
+                  <th style={{ textAlign: 'right' }}>Agency Rate</th>
+                  <th style={{ textAlign: 'right' }}>Target Rate</th>
+                  <th style={{ textAlign: 'right' }}>Orig Budget ({isTarget ? 'Target' : 'Agency'})</th>
+                  {showRevised && hasVo && (
+                    <th style={{ textAlign: 'right' }}>Revised Budget ({isTarget ? 'Target' : 'Agency'})</th>
+                  )}
+                  {showDetailedCols && (
+                    <>
+                      <th style={{ textAlign: 'right' }}>Delivered</th>
+                      <th style={{ textAlign: 'right' }}>Consumed</th>
+                      <th style={{ textAlign: 'right' }}>On-Hand</th>
+                      <th style={{ textAlign: 'right' }}>Rem To Buy</th>
+                      <th style={{ textAlign: 'right' }}>Actual Purch.</th>
+                      <th style={{ textAlign: 'right' }}>Avail. Budget</th>
+                    </>
+                  )}
+                  <th style={{ textAlign: 'center' }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredDecomposedRows.map((row) => {
+                  const rowOrigVal = isTarget ? row.originalBudgetTarget : row.originalBudgetAgency;
+                  const rowRevVal = isTarget ? row.revisedBudgetTarget : row.revisedBudgetAgency;
+                  const statusStyle =
+                    row.procurementStatus === 'OVERCOMMITTED'
+                      ? { bg: '#fee2e2', fg: '#991b1b' }
+                      : row.procurementStatus === 'COMPLETED'
+                        ? { bg: '#dcfce7', fg: '#166534' }
+                        : row.procurementStatus === 'IN_PROGRESS'
+                          ? { bg: '#dbeafe', fg: '#1e40af' }
+                          : { bg: '#f1f5f9', fg: '#475569' };
+
+                  return (
+                    <tr key={row.canonicalResourceId} className={row.hasVoImpact ? 'vo-impact-row' : ''}>
+                      {isLocked && canCreateMRF && (
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={selectedItemIds.has(row.canonicalResourceId)}
+                            onChange={() => toggleSelection(row.canonicalResourceId)}
+                          />
+                        </td>
+                      )}
+                      <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        {row.materialCode}
+                        {row.hasVoImpact && (
+                          <div style={{ fontSize: '0.68rem', color: '#15803d', fontWeight: 700, marginTop: '2px' }}>
+                            {row.voReference || 'VO'}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ minWidth: '240px' }}>
+                        <div style={{ fontWeight: 600, color: '#0f172a' }}>{row.materialName}</div>
+                        <div style={{ fontSize: '0.76rem', color: '#475569', marginTop: '2px' }}>{row.specification}</div>
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap', fontWeight: 600, color: '#334155' }}>{row.sourceWbsLabel}</td>
+                      <td>{row.unit}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmtQty(row.originalQty)}</td>
+                      {showRevised && hasVo && (
+                        <>
+                          <td style={{ textAlign: 'right', color: row.voAdditiveQty > 0 ? '#15803d' : '#94a3b8', fontWeight: row.voAdditiveQty > 0 ? 700 : 400 }}>
+                            {row.voAdditiveQty > 0 ? `+${fmtQty(row.voAdditiveQty)}` : '—'}
+                          </td>
+                          <td style={{ textAlign: 'right', color: row.voDeductiveQty > 0 ? '#b91c1c' : '#94a3b8', fontWeight: row.voDeductiveQty > 0 ? 700 : 400 }}>
+                            {row.voDeductiveQty > 0 ? `-${fmtQty(row.voDeductiveQty)}` : '—'}
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: row.hasVoImpact ? '#0369a1' : '#0f172a' }}>
+                            {fmtQty(row.revisedQty)}
+                          </td>
+                        </>
+                      )}
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtPhp(row.agencyUnitCost)}</td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: 600 }}>{fmtPhp(row.contractorTargetUnitCost)}</div>
+                        {Math.abs(row.unitCostVariance) > 0.001 && (
+                          <div style={{ fontSize: '0.7rem', color: row.unitCostVariance > 0 ? '#b45309' : '#15803d' }}>
+                            {row.unitCostVariance > 0 ? '+' : ''}
+                            {fmtPhp(row.unitCostVariance)}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtPhp(rowOrigVal)}</td>
+                      {showRevised && hasVo && (
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700, color: row.hasVoImpact ? '#0369a1' : '#0f172a' }}>
+                          {fmtPhp(rowRevVal)}
+                        </td>
+                      )}
+                      {showDetailedCols && (
+                        <>
+                          <td style={{ textAlign: 'right' }}>{fmtQty(row.deliveredQty)}</td>
+                          <td style={{ textAlign: 'right' }}>{fmtQty(row.consumedIssuedQty)}</td>
+                          <td style={{ textAlign: 'right' }}>{fmtQty(row.availableStockQty)}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmtQty(row.remainingProcurementQty)}</td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtPhp(row.actualPurchasedAmount)}</td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: row.availableMaterialsBudget >= 0 ? '#15803d' : '#b91c1c' }}>
+                            {fmtPhp(row.availableMaterialsBudget)}
+                          </td>
+                        </>
+                      )}
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <span
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: '10px',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            backgroundColor: statusStyle.bg,
+                            color: statusStyle.fg,
+                          }}
+                        >
+                          {row.procurementStatus.replace('_', ' ')}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th
+                    colSpan={
+                      (isLocked && canCreateMRF ? 1 : 0) +
+                      6 +
+                      (showRevised && hasVo ? 3 : 0) +
+                      (showDetailedCols ? 6 : 0)
+                    }
+                    style={{ textAlign: 'right', padding: '12px 10px', backgroundColor: '#e2e8f0', borderTop: '2px solid #94a3b8' }}
+                  >
+                    {showRevised && hasVo ? (
+                      <span>
+                        Original: {fmtPhp(origBudget)}
+                        <span style={{ color: '#15803d', margin: '0 10px' }}>+ {fmtPhp(addBudget)}</span>
+                        <span style={{ color: '#b91c1c', marginRight: '10px' }}>- {fmtPhp(dedBudget)}</span>
+                        = REVISED MATERIALS TOTAL ({isTarget ? 'TARGET' : 'AGENCY'}):
+                      </span>
+                    ) : (
+                      `TOTAL MATERIALS BUDGET (${isTarget ? 'TARGET' : 'AGENCY'}):`
+                    )}
+                  </th>
+                  <th
+                    colSpan={showRevised && hasVo ? 3 : 2}
+                    style={{ textAlign: 'right', padding: '12px 10px', backgroundColor: '#e2e8f0', borderTop: '2px solid #94a3b8', color: '#0369a1', fontSize: '0.96rem' }}
+                  >
+                    {fmtPhp(showRevised && hasVo ? revBudget : origBudget)}
+                  </th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 2: LEGACY NON-UBOQ PROJECT VIEWER
+  // ============================================================================
+  const hasAnyVOImpact = consolidatedItems.some((i) => i.voAdditiveQty > 0 || i.voDeductiveQty > 0 || i.isVariationItem);
   const totalOriginalValue = consolidatedItems.reduce((sum: number, item: any) => sum + item.totalCost, 0);
   const totalVOAdditive = consolidatedItems.reduce((sum: number, item: any) => sum + (item.voAdditiveCost || 0), 0);
   const totalVODeductive = consolidatedItems.reduce((sum: number, item: any) => sum + (item.voDeductiveCost || 0), 0);
-  const totalRevisedValue = consolidatedItems.reduce((sum: number, item: any) => {
-    return sum + (item.revisedTotalCost > 0 ? item.revisedTotalCost : item.totalCost);
-  }, 0);
+  const totalRevisedValue = consolidatedItems.reduce((sum: number, item: any) => sum + (item.revisedTotalCost > 0 ? item.revisedTotalCost : item.totalCost), 0);
 
   return (
-    <div ref={containerRef} className={isFullscreen ? "fullscreen-wrapper" : "normal-wrapper"}>
+    <div ref={containerRef} className={isFullscreen ? 'fullscreen-wrapper' : 'normal-wrapper'}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
         <div>
-          {mixedCount>0 && <p role="alert" style={{color:'#fbbf24'}}>Review required for {mixedCount} mixed groups. Quantities below come from the stored benchmark. Check the workbook comparison before ordering. Locking and material requests are paused here.</p>}
+          {mixedCount > 0 && (
+            <p role="alert" style={{ color: '#fbbf24' }}>
+              Review required for {mixedCount} mixed groups. Quantities below come from the stored benchmark. Check the workbook comparison before ordering. Locking and material requests are paused here.
+            </p>
+          )}
           <h2 style={{ color: isFullscreen ? '#fff' : 'var(--text-primary)', margin: 0 }}>
             {showRevised && hasAnyVOImpact ? 'Revised Master Materials List' : 'Master Materials List Overview'}
           </h2>
           <p style={{ margin: '8px 0 0 0', color: isFullscreen ? '#aaa' : 'var(--text-secondary)', fontSize: '0.95rem' }}>
-            {totalItems} grouped items &bull; 
+            {totalItems} grouped items &bull;{' '}
             {showRevised && hasAnyVOImpact ? (
               <>
-                {' '}Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                {' '}&bull; Revised: <strong style={{ color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                Original: {fmtPhp(totalOriginalValue)} &bull; Revised: <strong style={{ color: 'var(--accent-color)' }}>{fmtPhp(totalRevisedValue)}</strong>
               </>
             ) : (
-              <> Total Value: ₱ {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>
+              <>Total Value: {fmtPhp(totalAmount)}</>
             )}
           </p>
         </div>
@@ -181,236 +969,97 @@ export default function ConsolidatedBOQViewer({
                 borderRadius: '6px',
                 fontWeight: 'bold',
                 cursor: 'pointer',
-                fontSize: '0.85rem'
+                fontSize: '0.85rem',
               }}
             >
               {showRevised ? '✓ Revised View' : '○ Original View'}
             </button>
           )}
           {isLocked && selectedItemIds.size > 0 && canCreateMRF && (
-            <button 
+            <button
               onClick={() => setIsModalOpen(true)}
               style={{
                 backgroundColor: 'var(--accent-color)',
-                color: '#000', border: 'none', padding: '8px 16px',
-                borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer',
-                boxShadow: '0 0 10px var(--accent-glow)'
+                color: '#000',
+                border: 'none',
+                padding: '8px 16px',
+                borderRadius: '6px',
+                fontWeight: 'bold',
+                cursor: 'pointer',
               }}
             >
               📋 Generate MRF ({selectedItemIds.size})
             </button>
           )}
           {!isLocked && (
-            <button 
-              onClick={handleRegenerate}
-              disabled={isRegenerating || mixedCount>0}
-              className="btn-secondary"
-              style={{
-                backgroundColor: 'transparent',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--glass-border)',
-                fontWeight: 'bold',
-                padding: '8px 16px',
-                borderRadius: '6px',
-                cursor: isRegenerating ? 'not-allowed' : 'pointer'
-              }}
-            >
+            <button onClick={handleRegenerate} disabled={isRegenerating || mixedCount > 0} className="btn-secondary">
               {isRegenerating ? 'Regenerating...' : '⚡ Regenerate List'}
             </button>
           )}
           {!isLocked && (
-            <button
-              onClick={() => setIsAddManualModalOpen(true)}
-              className="btn-secondary"
-              style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                color: '#10b981',
-                border: '1px solid #10b981',
-                fontWeight: 'bold',
-                padding: '8px 16px',
-                borderRadius: '6px',
-                cursor: 'pointer'
-              }}
-            >
+            <button onClick={() => setIsAddManualModalOpen(true)} className="btn-secondary">
               ➕ Add Material Manually
             </button>
           )}
           {isSuperAdmin && !isLocked && (
-            <button
-              onClick={handleDelete}
-              disabled={isRegenerating || mixedCount>0}
-              className="btn-secondary"
-              style={{
-                backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                color: '#ef4444',
-                border: '1px solid #ef4444',
-                fontWeight: 'bold',
-                padding: '8px 16px',
-                borderRadius: '6px',
-                cursor: isRegenerating ? 'not-allowed' : 'pointer'
-              }}
-            >
+            <button onClick={handleDelete} disabled={isRegenerating || mixedCount > 0} className="btn-secondary">
               🗑️ Delete Materials List
             </button>
           )}
-          {canLock && (
-            <LockConsolidatedBOQButton projectId={projectId} isLocked={isLocked} />
-          )}
-          <button 
-            onClick={handleDownloadTemplate}
-            disabled={isDownloading}
-            className="btn-secondary"
-            style={{ 
-              backgroundColor: 'rgba(59, 130, 246, 0.1)', 
-              color: '#3b82f6',
-              borderColor: '#3b82f6',
-              fontWeight: 'bold',
-              padding: '8px 16px',
-              borderRadius: '6px',
-              cursor: isDownloading ? 'not-allowed' : 'pointer'
-            }}
-          >
+          {canLock && <LockConsolidatedBOQButton projectId={projectId} isLocked={isLocked} />}
+          <button onClick={handleDownloadTemplate} disabled={isDownloading} className="btn-secondary">
             {isDownloading ? 'Downloading...' : mixedCount ? 'Export review Excel' : '📥 Export Excel'}
           </button>
-          <button 
-            onClick={toggleFullscreen}
-            className="btn-secondary"
-            style={{ 
-              backgroundColor: isFullscreen ? 'var(--accent-color)' : 'transparent', 
-              color: isFullscreen ? '#000' : 'var(--accent-color)',
-              borderColor: 'var(--accent-color)',
-              fontWeight: 'bold',
-              zIndex: 10000
-            }}
-          >
+          <button onClick={toggleFullscreen} className="btn-secondary">
             {isFullscreen ? 'Exit Full Screen' : '⛶ Maximize'}
           </button>
         </div>
       </div>
 
-      {isModalOpen && (
-        <GenerateMRFModal 
-          projectId={projectId}
-          items={selectedItemsList}
-          users={users}
-          onClose={() => setIsModalOpen(false)}
-        />
-      )}
+      {isModalOpen && <GenerateMRFModal projectId={projectId} items={selectedItemsList} users={users} onClose={() => setIsModalOpen(false)} />}
+      {isAddManualModalOpen && <AddManualMaterialModal projectId={projectId} onClose={() => setIsAddManualModalOpen(false)} />}
 
-      {isAddManualModalOpen && (
-        <AddManualMaterialModal 
-          projectId={projectId}
-          onClose={() => setIsAddManualModalOpen(false)}
-        />
-      )}
-
-      {/* VO Impact Summary Banner */}
       {showRevised && hasAnyVOImpact && (
-        <div style={{
-          display: 'flex',
-          gap: '20px',
-          padding: '12px 20px',
-          marginBottom: '15px',
-          background: 'linear-gradient(135deg, rgba(0,200,83,0.08), rgba(255,82,82,0.08))',
-          borderRadius: '8px',
-          border: '1px solid rgba(255,255,255,0.1)',
-          alignItems: 'center',
-          flexWrap: 'wrap'
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '20px',
+            padding: '12px 20px',
+            marginBottom: '15px',
+            background: 'linear-gradient(135deg, rgba(0,200,83,0.08), rgba(255,82,82,0.08))',
+            borderRadius: '8px',
+            border: '1px solid rgba(255,255,255,0.1)',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+          }}
+        >
           <div style={{ flex: 1, minWidth: '140px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Original Materials Budget</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Original Materials Budget</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold' }}>{fmtPhp(totalOriginalValue)}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px' }}>
-            <div style={{ fontSize: '0.75rem', color: '#00c853', textTransform: 'uppercase', letterSpacing: '0.5px' }}>+ VO Additive</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#00c853' }}>₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '0.75rem', color: '#00c853', textTransform: 'uppercase' }}>+ VO Additive</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#00c853' }}>{fmtPhp(totalVOAdditive)}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px' }}>
-            <div style={{ fontSize: '0.75rem', color: '#ff5252', textTransform: 'uppercase', letterSpacing: '0.5px' }}>- VO Deductive</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ff5252' }}>₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '0.75rem', color: '#ff5252', textTransform: 'uppercase' }}>- VO Deductive</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#ff5252' }}>{fmtPhp(totalVODeductive)}</div>
           </div>
           <div style={{ flex: 1, minWidth: '140px', borderLeft: '2px solid rgba(255,255,255,0.15)', paddingLeft: '20px' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--accent-color)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Revised Materials Budget</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>₱ {totalRevisedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--accent-color)', textTransform: 'uppercase' }}>Revised Materials Budget</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--accent-color)' }}>{fmtPhp(totalRevisedValue)}</div>
           </div>
         </div>
       )}
 
       <div className="table-scroll-container" style={{ backgroundColor: '#fff', padding: '15px', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
-        <style dangerouslySetInnerHTML={{__html: `
-          .fullscreen-wrapper {
-            width: 100vw;
-            height: 100vh;
-            background-color: var(--bg-dark);
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-          }
-          .normal-wrapper {
-            position: relative;
-          }
-          .table-scroll-container {
-            overflow: auto;
-            flex-grow: 1;
-            max-height: ${isFullscreen ? 'calc(100vh - 200px)' : '600px'};
-          }
-          .consolidation-table { 
-            width: 100%; 
-            border-collapse: separate; 
-            border-spacing: 0;
-            color: #000; 
-            font-size: 0.85rem; 
-          }
-          .consolidation-table td, .consolidation-table th { 
-            padding: 10px; 
-            background-color: #fff;
-          }
-          .consolidation-table th {
-            background-color: #f0f0f0 !important;
-            position: sticky;
-            top: 0;
-            z-index: 10;
-            border-bottom: 2px solid #ccc;
-            text-align: left;
-          }
-          .consolidation-table td {
-            border-bottom: 1px solid #eaeaea;
-          }
-          .consolidation-table td:first-child, .consolidation-table th:first-child {
-            position: sticky;
-            left: 0;
-            z-index: 5;
-          }
-          .consolidation-table th:first-child {
-            z-index: 11;
-          }
-          .vo-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 3px;
-            background: linear-gradient(135deg, #e8f5e9, #c8e6c9);
-            color: #2e7d32;
-            padding: 2px 8px;
-            border-radius: 12px;
-            font-size: 0.7rem;
-            font-weight: bold;
-            white-space: nowrap;
-          }
-          .vo-impact-row {
-            background-color: rgba(0, 200, 83, 0.03) !important;
-          }
-          .vo-item-row {
-            background-color: rgba(0, 200, 83, 0.06) !important;
-          }
-        `}} />
         <table className="consolidation-table">
           <thead>
             <tr>
               {isLocked && (
                 <th style={{ textAlign: 'center', width: '40px' }}>
-                  <input 
-                    type="checkbox" 
+                  <input
+                    type="checkbox"
                     checked={selectedItemIds.size === consolidatedItems.length && consolidatedItems.length > 0}
                     onChange={handleSelectAll}
                   />
@@ -430,126 +1079,62 @@ export default function ConsolidatedBOQViewer({
               <th>Unit</th>
               <th style={{ textAlign: 'right' }}>Unit Cost</th>
               <th style={{ textAlign: 'right' }}>Orig Value</th>
-              {showRevised && hasAnyVOImpact && (
-                <th style={{ textAlign: 'right', fontWeight: 'bold' }}>Revised Value</th>
-              )}
+              {showRevised && hasAnyVOImpact && <th style={{ textAlign: 'right', fontWeight: 'bold' }}>Revised Value</th>}
             </tr>
           </thead>
           <tbody>
             {consolidatedItems.map((item) => {
               const hasVOImpact = item.voAdditiveQty > 0 || item.voDeductiveQty > 0;
-              const rowClass = item.isVariationItem ? 'vo-item-row' : (hasVOImpact ? 'vo-impact-row' : '');
-
               return (
-                <tr key={item.id} className={rowClass} style={{ backgroundColor: selectedItemIds.has(item.id) ? 'rgba(0, 255, 163, 0.05)' : undefined }}>
+                <tr key={item.id}>
                   {isLocked && (
                     <td style={{ textAlign: 'center' }}>
-                      <input 
-                        type="checkbox"
-                        checked={selectedItemIds.has(item.id)}
-                        onChange={() => toggleSelection(item.id)}
-                      />
+                      <input type="checkbox" checked={selectedItemIds.has(item.id)} onChange={() => toggleSelection(item.id)} />
                     </td>
                   )}
-                  <td style={{ fontWeight: 'bold' }}>
-                    {item.itemCode}
-                    {item.isVariationItem && (
-                      <span className="vo-badge" style={{ marginLeft: '6px' }}>
-                        ⚡ New via VO
-                      </span>
-                    )}
-                  </td>
-                  <td style={{minWidth:240}}>
-                    {item.parts?.length ? item.parts.map((part:any,index:number)=>
-                      <div key={index} style={{padding:'5px 0'}}>
-                        <strong>{part.heading || 'Heading missing · verify source'}</strong>
-                        <div>{part.spec}{item.parts.length>1 && ' · '+part.quantity.toLocaleString('en-PH',{maximumFractionDigits:4})+' '+part.unit}</div>
-                      </div>) : <>{item.category && item.category!==item.description && <strong>{item.category}<br/></strong>}{item.description}</>}
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    {item.isVariationItem || hasVOImpact ? (
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        backgroundColor: '#e8f5e9',
-                        color: '#2e7d32',
-                        padding: '2px 8px',
-                        borderRadius: '12px',
-                        fontSize: '0.75rem',
-                        fontWeight: 'bold',
-                        whiteSpace: 'nowrap'
-                      }}>
-                        {item.sourceVoNumber || 'VO Applied'}
-                      </span>
+                  <td style={{ fontWeight: 'bold' }}>{item.itemCode}</td>
+                  <td style={{ minWidth: 240 }}>
+                    {item.parts?.length ? (
+                      item.parts.map((part: any, index: number) => (
+                        <div key={index} style={{ padding: '5px 0' }}>
+                          <strong>{part.heading || 'Heading missing · verify source'}</strong>
+                          <div>
+                            {part.spec}
+                            {item.parts.length > 1 && ' · ' + part.quantity.toLocaleString('en-PH', { maximumFractionDigits: 4 }) + ' ' + part.unit}
+                          </div>
+                        </div>
+                      ))
                     ) : (
-                      <span style={{ 
-                        display: 'inline-flex', 
-                        alignItems: 'center', 
-                        gap: '4px', 
-                        backgroundColor: '#dcfce7', 
-                        color: '#166534', 
-                        padding: '2px 8px', 
-                        borderRadius: '12px', 
-                        fontSize: '0.75rem',
-                        fontWeight: 'bold'
-                      }}>
-                        {item.parts?.length>1 ? 'Mixed · review' : item.parts?.length ? 'Benchmark' : 'Other source'}
-                      </span>
+                      <>
+                        {item.category && item.category !== item.description && (
+                          <>
+                            <strong>{item.category}</strong>
+                            <br />
+                          </>
+                        )}
+                        {item.description}
+                      </>
                     )}
                   </td>
-                  <td style={{ textAlign: 'right', fontWeight: 'bold' }}>
-                    {item.parts?.length>1 ? 'See split' : item.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                  </td>
+                  <td style={{ textAlign: 'center' }}>{item.sourceVoNumber || (item.parts?.length ? 'Benchmark' : 'Other source')}</td>
+                  <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{item.parts?.length > 1 ? 'See split' : fmtQty(item.quantity)}</td>
                   {showRevised && hasAnyVOImpact && (
                     <>
-                      <td style={{ textAlign: 'right', color: item.voAdditiveQty > 0 ? '#2e7d32' : '#999', fontWeight: item.voAdditiveQty > 0 ? 'bold' : 'normal' }}>
-                        {item.voAdditiveQty > 0 ? `+${item.voAdditiveQty.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
-                      </td>
-                      <td style={{ textAlign: 'right', color: item.voDeductiveQty > 0 ? '#c62828' : '#999', fontWeight: item.voDeductiveQty > 0 ? 'bold' : 'normal' }}>
-                        {item.voDeductiveQty > 0 ? `-${item.voDeductiveQty.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
-                      </td>
-                      <td style={{ textAlign: 'right', fontWeight: 'bold', color: (item.revisedQuantity !== item.quantity && item.revisedQuantity > 0) ? 'var(--accent-color)' : '#000' }}>
-                        {(item.revisedQuantity > 0 ? item.revisedQuantity : item.quantity).toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                      </td>
+                      <td style={{ textAlign: 'right' }}>{item.voAdditiveQty > 0 ? `+${fmtQty(item.voAdditiveQty)}` : '—'}</td>
+                      <td style={{ textAlign: 'right' }}>{item.voDeductiveQty > 0 ? `-${fmtQty(item.voDeductiveQty)}` : '—'}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtQty(item.revisedQuantity > 0 ? item.revisedQuantity : item.quantity)}</td>
                     </>
                   )}
-                  <td>{item.parts?.length>1 ? '—' : item.unit}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    {item.parts?.length>1 ? '—' : '₱ '+item.unitCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </td>
-                  <td style={{ textAlign: 'right' }}>
-                    ₱ {item.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </td>
+                  <td>{item.parts?.length > 1 ? '—' : item.unit}</td>
+                  <td style={{ textAlign: 'right' }}>{item.parts?.length > 1 ? '—' : fmtPhp(item.unitCost)}</td>
+                  <td style={{ textAlign: 'right' }}>{fmtPhp(item.totalCost)}</td>
                   {showRevised && hasAnyVOImpact && (
-                    <td style={{ textAlign: 'right', fontWeight: 'bold', color: (item.revisedTotalCost > 0 && item.revisedTotalCost !== item.totalCost) ? 'var(--accent-color)' : '#000' }}>
-                      ₱ {(item.revisedTotalCost > 0 ? item.revisedTotalCost : item.totalCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtPhp(item.revisedTotalCost > 0 ? item.revisedTotalCost : item.totalCost)}</td>
                   )}
                 </tr>
               );
             })}
           </tbody>
-          <tfoot>
-            <tr>
-              <th colSpan={showRevised && hasAnyVOImpact ? (isLocked ? 11 : 10) : (isLocked ? 8 : 7)} style={{ textAlign: 'right', fontWeight: 'bold', fontSize: '1.05rem', padding: '15px 10px', backgroundColor: '#e0e0e0', position: 'sticky', bottom: 0, zIndex: 10, borderTop: '2px solid #ccc' }}>
-                {showRevised && hasAnyVOImpact ? (
-                  <span>
-                    Original: ₱ {totalOriginalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    <span style={{ color: '#2e7d32', margin: '0 12px' }}>+ ₱ {totalVOAdditive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                    <span style={{ color: '#c62828' }}>- ₱ {totalVODeductive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                    <span style={{ margin: '0 12px' }}>=</span>
-                    REVISED TOTAL:
-                  </span>
-                ) : (
-                  'GRAND TOTAL:'
-                )}
-              </th>
-              <th style={{ textAlign: 'right', fontWeight: 'bold', fontSize: '1.05rem', padding: '15px 10px', color: 'var(--accent-color)', backgroundColor: '#e0e0e0', position: 'sticky', bottom: 0, zIndex: 10, borderTop: '2px solid #ccc' }}>
-                ₱ {(showRevised && hasAnyVOImpact ? totalRevisedValue : totalAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </th>
-            </tr>
-          </tfoot>
         </table>
       </div>
     </div>

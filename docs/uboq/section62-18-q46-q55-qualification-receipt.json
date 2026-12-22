@@ -1,0 +1,123 @@
+{
+  "executedAt": "2026-12-22T01:56:36.387Z",
+  "scope": "Section 62.18 V1.2 Supplemental — Financial & Cost-Layer Integrity Controlled Failure Qualification (Q46-Q55)",
+  "isolatedFixtureMode": true,
+  "activeWalkthroughUntouched": true,
+  "productionUntouched": true,
+  "totalScenarios": 10,
+  "qualifiedPassed": 10,
+  "assuranceGaps": 0,
+  "verdict": "PASS",
+  "results": [
+    {
+      "scenarioId": "Q46",
+      "title": "Master Materials List total equals awarded/revised contract selling value",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "MML_EQUALS_CONTRACT_SELLING_PRICE,SELLING_PRICE_USED_AS_PURCHASE_COST",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q47",
+      "title": "Non-material work activities (excavation/installation/paving) classified as physical materials",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "NON_MATERIAL_ACTIVITY_CLASSIFIED_AS_INVENTORY",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q48",
+      "title": "Single canonical material (CEM-001 only) on multi-WBS material-bearing project",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "INCOMPLETE_RESOURCE_DECOMPOSITION",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q49",
+      "title": "Approved client VO selling price delta copied 1:1 into Master Materials budget",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "INCONSISTENT_VO_COST_TREATMENT",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q50",
+      "title": "Procurement Benchmark empty (0 records) on active procurement project",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "MISSING_PROCUREMENT_BENCHMARK",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q51",
+      "title": "Contractor Full-Cost Target Budget missing while profitability marked COMPLETE",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "MISSING_CONTRACTOR_TARGET_COST,UNSUPPORTED_COMPLETE_PROFITABILITY",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q52",
+      "title": "Materials-only Procurement Benchmark substituted as total project execution budget",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "UNSUPPORTED_COMPLETE_PROFITABILITY",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q53",
+      "title": "VAT-inclusive contract selling price compared directly against Ex-VAT costs",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "INCONSISTENT_VAT_BASIS",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q54",
+      "title": "Duplicate cost recognition across PO payment, subcontract settlement, or petty cash replenishment",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "DUPLICATE_COST_RECOGNITION",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q55",
+      "title": "Unexplained negative forecast project margin without approved loss-contract override",
+      "gateCheckId": "FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "UNEXPLAINED_NEGATIVE_MARGIN_REVIEW",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    }
+  ]
+}

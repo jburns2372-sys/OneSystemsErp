@@ -17,6 +17,7 @@ const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(__filename), '..', '..');
 const QUAL_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-16-qualification-receipt.json');
 const QUAL_Q31_Q45_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-18-q31-q45-qualification-receipt.json');
+const QUAL_Q46_Q55_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-18-q46-q55-qualification-receipt.json');
 
 export const MANDATORY_G10_CHECKS = [
   { id: 'FROZEN_BASELINE_INTEGRITY', gate: 'G10 / G15', severity: 'CRITICAL', desc: '13/13 frozen R2 baseline source files exact LF-SHA256 match' },
@@ -27,7 +28,8 @@ export const MANDATORY_G10_CHECKS = [
   { id: 'CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30', gate: 'G10', severity: 'CRITICAL', desc: 'All applicable Q01-Q30 controlled failure detectors qualified PASS' },
   { id: 'INDEPENDENT_DELTA_SECURITY_AND_REGRESSIONS', gate: 'G10 / G11', severity: 'CRITICAL', desc: 'Independent delta security review PASS (0 CRITICAL/HIGH) and mandatory regression suites PASS' },
   { id: 'BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD', gate: 'G10 / G11', severity: 'CRITICAL', desc: 'All mandatory business scenarios populated (zero-record false-pass prevented) and Q31-Q45 qualified PASS' },
-  { id: 'MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Production (#14-#57) and Preview (#46-#57) migration plans verified against authoritative 57-migration manifest (Q45)' },
+  { id: 'MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Production (#14-#59) and Preview (#46-#59) migration plans verified against authoritative migration manifest (Q45)' },
+  { id: 'FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Separated cost layers (Contract vs ADE vs Full-Cost Target vs Decomposed Physical MML vs Benchmark), VAT-consistent profitability, and Q46-Q55 qualified PASS' },
 ];
 
 export const VALID_CHECK_STATES = new Set(['PASS', 'FAIL', 'MISSING', 'SKIPPED', 'CANCELLED']);
@@ -174,6 +176,29 @@ export async function collectLiveReleaseEvidence({
           findings: [...prodPlan.errors, ...previewPlan.errors],
         };
 
+  // Section 62.18 Supplemental Check #10: Cost-Layer Separation & Q46-Q55 Integrity Guard
+  const q46Obj = fs.existsSync(QUAL_Q46_Q55_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(QUAL_Q46_Q55_RECEIPT_PATH, 'utf8')) : null;
+  const q46Ok = Boolean(q46Obj && q46Obj.verdict === 'PASS' && q46Obj.qualifiedPassed === 10);
+  const fin10Check = (health.financialReconciliation.checks || []).find(
+    (c) => c.id === 'FIN-10_COST_LAYERS_MML_BENCHMARK_AND_PROFITABILITY_INTEGRITY'
+  );
+  const fin10Ok = Boolean(fin10Check && fin10Check.status === 'PASS');
+  const costLayerEntry = !q46Obj
+    ? { status: 'MISSING', detail: 'Q46-Q55 cost integrity qualification receipt missing', findings: [] }
+    : fin10Ok && q46Ok
+      ? {
+          status: 'PASS',
+          detail: `FIN-10 cost-layer reconciliation PASS (${fin10Check.detail}) and Q46-Q55 10/10 PASS`,
+          findings: [],
+        }
+      : {
+          status: 'FAIL',
+          detail: `FIN-10=${fin10Check?.status || 'MISSING'}; Q46-Q55=${q46Ok ? 'PASS' : 'FAIL'}`,
+          findings: (health.financialReconciliation.findings || []).filter((f) =>
+            (f.scenarios || []).some((s) => /^Q(4[6-9]|5[0-5])$/.test(s))
+          ),
+        };
+
   return {
     FROZEN_BASELINE_INTEGRITY: {
       status: frozen.fail === 0 ? 'PASS' : 'FAIL',
@@ -202,6 +227,7 @@ export async function collectLiveReleaseEvidence({
     INDEPENDENT_DELTA_SECURITY_AND_REGRESSIONS: secEntry,
     BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD: completenessEntry,
     MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD: migPlanEntry,
+    FINANCIAL_COST_LAYER_AND_Q46_Q55_INTEGRITY_GUARD: costLayerEntry,
   };
 }
 

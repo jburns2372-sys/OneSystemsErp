@@ -22,6 +22,12 @@ export const MASTER_ORACLE_BASELINES = {
     approvedNetVariation: 560000.0,
     revisedContractAmount: 11760000.0,
     agencyDirectEstimate: 7633500.0,
+    contractorFullCostTarget: 8650000.0,
+    expectedMaterialCount: 17,
+    originalMmlAgency: 4968500.0,
+    revisedMmlAgency: 5328500.0,
+    originalMmlTarget: 5070300.0,
+    revisedMmlTarget: 5434300.0,
     retentionPct: 10.0,
     withholdingTaxPct: 2.0,
   },
@@ -32,6 +38,12 @@ export const MASTER_ORACLE_BASELINES = {
     approvedNetVariation: 280000.0,
     revisedContractAmount: 17080000.0,
     agencyDirectEstimate: 11453750.0,
+    contractorFullCostTarget: 13000000.0,
+    expectedMaterialCount: 11,
+    originalMmlAgency: 6653750.0,
+    revisedMmlAgency: 6711150.0,
+    originalMmlTarget: 6801200.0,
+    revisedMmlTarget: 6864300.0,
     retentionPct: 10.0,
     withholdingTaxPct: 2.0,
   },
@@ -83,7 +95,8 @@ export function reconcileFinancialAndInventory({
       ) t), '[]'::json),
 
       'canonicalResources', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
-        SELECT id, "projectId", "consolidatedBoqItemId", "resourceCode",
+        SELECT id, "projectId", "consolidatedBoqItemId", "resourceCode", "resourceDescription",
+               "activeApprovedPrId",
                "activeApprovedQty"::float8 AS "activeApprovedQty",
                "deliveredReceivedQty"::float8 AS "deliveredReceivedQty",
                "consumedIssuedQty"::float8 AS "consumedIssuedQty",
@@ -94,12 +107,34 @@ export function reconcileFinancialAndInventory({
       ) t), '[]'::json),
 
       'prrs', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
-        SELECT id, "projectId", "canonicalResourceId", "consolidatedBoqItemId", status,
+        SELECT id, "projectId", "canonicalResourceId", "consolidatedBoqItemId", "versionNumber", status,
                "requiredQty"::float8 AS "requiredQty",
                "benchmarkUnitCost"::float8 AS "benchmarkUnitCost",
                "procurementBudget"::float8 AS "procurementBudget",
                "sourceDocumentId", "sourceSheetName", "sourceCellRef"
         FROM public."UboqProcurementResourceRequirement"
+      ) t), '[]'::json),
+
+      'agencyBaselines', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
+        SELECT id, "projectId", "phaseLineId",
+               "estimateMaterialCost"::float8 AS "estimateMaterialCost",
+               "estimateLaborCost"::float8 AS "estimateLaborCost",
+               "estimateEquipmentCost"::float8 AS "estimateEquipmentCost",
+               "estimatedDirectCost"::float8 AS "estimatedDirectCost"
+        FROM public."UboqAgencyEstimateBaseline"
+      ) t), '[]'::json),
+
+      'contractorTargets', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
+        SELECT id, "projectId", "phaseLineId", "supersedesId",
+               "targetDirectCostAmt"::float8 AS "targetDirectCostAmt",
+               "targetTotalCost"::float8 AS "targetTotalCost",
+               "targetProfit"::float8 AS "targetProfit"
+        FROM public."UboqContractorTargetBudget"
+      ) t), '[]'::json),
+
+      'procurementBenchmarkItems', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
+        SELECT id, "projectId", "itemCode", description, quantity, "unitCost", "totalCost", status
+        FROM public."ProcurementBenchmarkItem"
       ) t), '[]'::json),
 
       'stockLots', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
@@ -1355,6 +1390,224 @@ export function reconcileFinancialAndInventory({
         equipmentUtilizationRows: data.equipmentUtil.length,
       }
     );
+  }
+
+  // --- CHECK 10: Cost-Layer Separation, Decomposed Master Materials, Benchmark & Profitability Integrity (Q46-Q55) ---
+  {
+    const hasCostLayerArrays =
+      Array.isArray(data.agencyBaselines) ||
+      Array.isArray(data.contractorTargets) ||
+      Array.isArray(data.procurementBenchmarkItems);
+    const before = findings.length;
+    if (hasCostLayerArrays) {
+      const workActRe = /^\s*(mobilization\s*(\/|and|&)?\s*preliminaries|trench\s+excavation|earthworks|drainage\s+installation|road\s+reinstatement(\s*(\/|and|&)\s*paving)?|manholes?\s*(\/|and|&)\s*structures?|structural\s+concrete|masonry\s*(\/|and|&)\s*partitions?|finishes\s*(\/|and|&)\s*testing(\s*(\/|and|&)\s*turnover)?|granular\s+bedding)\s*$/i;
+      for (const p of data.projects || []) {
+        const oracle = oracleBaselines[p.id];
+        const projCanon = (data.canonicalResources || []).filter((c) => c.projectId === p.id);
+        const projPrrs = (data.prrs || []).filter((pr) => pr.projectId === p.id);
+        const projAde = (data.agencyBaselines || []).filter((a) => a.projectId === p.id);
+        const projTargetsAll = (data.contractorTargets || []).filter((t) => t.projectId === p.id);
+        const supersededIds = new Set(projTargetsAll.map((t) => t.supersedesId).filter(Boolean));
+        const projTargets = projTargetsAll.filter((t) => !supersededIds.has(t.id));
+        const projBench = (data.procurementBenchmarkItems || []).filter((b) => b.projectId === p.id);
+        const projVos = (data.variationOrders || []).filter((v) => v.projectId === p.id && v.currentStatus === 'APPROVED');
+        const voNetGross = round2(projVos.reduce((s, v) => s + Number(v.netVariationAmount || 0), 0));
+        const revGross = round2(Number(p.contractAmount || 0) + voNetGross);
+        const vatRate = Number(p.vatRate ?? 12);
+        const revExVat = vatRate > 0 ? round2(revGross / (1 + vatRate / 100)) : revGross;
+
+        let origMmlTarget = 0;
+        let revMmlTarget = 0;
+        let origMmlAgency = 0;
+        let revMmlAgency = 0;
+        for (const c of projCanon) {
+          if (workActRe.test(String(c.resourceDescription || ''))) {
+            addFinding({
+              code: 'NON_MATERIAL_ACTIVITY_CLASSIFIED_AS_INVENTORY',
+              scenarios: ['Q47'],
+              severity: 'HIGH',
+              module: 'M03 Master Materials List',
+              functionId: 'FN-005',
+              dependencyChains: ['C03', 'C04'],
+              projectId: p.id,
+              expected: 'Physical material only',
+              actual: c.resourceDescription,
+              variancePhp: 0,
+              detail: `Non-material work activity "${c.resourceDescription}" classified as canonical material resource`,
+            });
+          }
+          const cPrrs = projPrrs.filter((pr) => pr.canonicalResourceId === c.id).sort((a, b) => (a.versionNumber || 1) - (b.versionNumber || 1));
+          const v1 = cPrrs.find((pr) => (pr.versionNumber || 1) === 1) || cPrrs[0];
+          const active = cPrrs.find((pr) => pr.id === c.activeApprovedPrId) || [...cPrrs].reverse().find((pr) => pr.status === 'APPROVED') || cPrrs[cPrrs.length - 1];
+          const oq = Number(v1?.requiredQty ?? c.activeApprovedQty ?? 0);
+          const rq = Number(active?.requiredQty ?? c.activeApprovedQty ?? 0);
+          const aRate = Number(active?.benchmarkUnitCost ?? v1?.benchmarkUnitCost ?? 0);
+          const tRate = Number(c.targetResourceUnitCost || aRate);
+          origMmlAgency += oq * aRate;
+          revMmlAgency += rq * aRate;
+          origMmlTarget += oq * tRate;
+          revMmlTarget += rq * tRate;
+        }
+        origMmlAgency = round2(origMmlAgency);
+        revMmlAgency = round2(revMmlAgency);
+        origMmlTarget = round2(origMmlTarget);
+        revMmlTarget = round2(revMmlTarget);
+
+        const adeTotal = round2(projAde.reduce((s, a) => s + Number(a.estimatedDirectCost || 0), 0));
+        const targetTotal = round2(projTargets.reduce((s, t) => s + Number(t.targetTotalCost || 0), 0));
+        const benchTotal = round2(projBench.reduce((s, b) => s + Number(b.totalCost || 0), 0));
+        const matBearingWbs = projAde.filter((a) => Number(a.estimateMaterialCost || 0) > 0).length;
+
+        if (revGross > 0 && Math.abs(revMmlTarget - revGross) <= Math.max(TOLERANCE_PHP, revGross * 0.005)) {
+          addFinding({
+            code: 'MML_EQUALS_CONTRACT_SELLING_PRICE',
+            scenarios: ['Q46'],
+            severity: 'CRITICAL',
+            module: 'M03 Master Materials List',
+            functionId: 'FN-005',
+            dependencyChains: ['C03', 'C16'],
+            projectId: p.id,
+            expected: '< Revised Ex-VAT Contract',
+            actual: revMmlTarget,
+            variancePhp: round2(revMmlTarget - revExVat),
+            detail: `Master Materials total (PHP ${revMmlTarget}) equals revised contract selling value (PHP ${revGross})`,
+          });
+        }
+        if (matBearingWbs > 1 && projCanon.length <= 1) {
+          addFinding({
+            code: 'INCOMPLETE_RESOURCE_DECOMPOSITION',
+            scenarios: ['Q48'],
+            severity: 'CRITICAL',
+            module: 'M03 Master Materials List',
+            functionId: 'FN-005',
+            dependencyChains: ['C03', 'C04'],
+            projectId: p.id,
+            expected: `>= ${matBearingWbs} decomposed materials`,
+            actual: projCanon.length,
+            variancePhp: 0,
+            detail: `Project has ${matBearingWbs} material-bearing WBS items but only ${projCanon.length} canonical material resource(s)`,
+          });
+        }
+        if (Math.abs(voNetGross) > TOLERANCE_PHP && Math.abs(round2(revMmlTarget - origMmlTarget) - voNetGross) <= TOLERANCE_PHP) {
+          addFinding({
+            code: 'INCONSISTENT_VO_COST_TREATMENT',
+            scenarios: ['Q49'],
+            severity: 'CRITICAL',
+            module: 'M16 Variation Orders / MML',
+            functionId: 'FN-024',
+            dependencyChains: ['C03', 'C14'],
+            projectId: p.id,
+            expected: 'Decomposed material VO delta != client selling VO delta',
+            actual: round2(revMmlTarget - origMmlTarget),
+            variancePhp: round2(revMmlTarget - origMmlTarget),
+            detail: `Materials VO delta (${round2(revMmlTarget - origMmlTarget)}) copied client VO selling value (${voNetGross})`,
+          });
+        }
+        if (projCanon.length > 0 && projBench.length === 0) {
+          addFinding({
+            code: 'MISSING_PROCUREMENT_BENCHMARK',
+            scenarios: ['Q50'],
+            severity: 'HIGH',
+            module: 'M04 Procurement Benchmark',
+            functionId: 'FN-006',
+            dependencyChains: ['C03', 'C04'],
+            projectId: p.id,
+            expected: '>= 1 ProcurementBenchmarkItem',
+            actual: 0,
+            variancePhp: origMmlTarget,
+            detail: `Active project has ${projCanon.length} canonical materials but 0 ProcurementBenchmarkItem rows`,
+          });
+        }
+        if (oracle) {
+          if (projAde.length === 0 || Math.abs(adeTotal - oracle.agencyDirectEstimate) > TOLERANCE_PHP) {
+            addFinding({
+              code: 'FIN_AGENCY_DIRECT_ESTIMATE_VARIANCE',
+              scenarios: ['Q48'],
+              severity: 'CRITICAL',
+              module: 'M03 Agency Direct Estimate',
+              functionId: 'FN-004',
+              dependencyChains: ['C02', 'C03'],
+              projectId: p.id,
+              expected: oracle.agencyDirectEstimate,
+              actual: adeTotal,
+              variancePhp: round2(adeTotal - oracle.agencyDirectEstimate),
+              detail: `${oracle.code} UboqAgencyEstimateBaseline total (PHP ${adeTotal}) != MasterOracle ADE (PHP ${oracle.agencyDirectEstimate})`,
+            });
+          }
+          if (projTargets.length === 0 || Math.abs(targetTotal - oracle.contractorFullCostTarget) > TOLERANCE_PHP) {
+            addFinding({
+              code: 'MISSING_CONTRACTOR_TARGET_COST',
+              scenarios: ['Q51'],
+              severity: 'CRITICAL',
+              module: 'M07 Profitability / Contractor Target',
+              functionId: 'FN-014',
+              dependencyChains: ['C03', 'C16'],
+              projectId: p.id,
+              expected: oracle.contractorFullCostTarget,
+              actual: targetTotal,
+              variancePhp: round2(targetTotal - oracle.contractorFullCostTarget),
+              detail: `${oracle.code} UboqContractorTargetBudget total (PHP ${targetTotal}) != MasterOracle Full-Cost Target (PHP ${oracle.contractorFullCostTarget})`,
+            });
+          }
+          if (oracle.expectedMaterialCount && projCanon.length !== oracle.expectedMaterialCount) {
+            addFinding({
+              code: 'INCOMPLETE_RESOURCE_DECOMPOSITION',
+              scenarios: ['Q48'],
+              severity: 'CRITICAL',
+              module: 'M03 Master Materials List',
+              functionId: 'FN-005',
+              dependencyChains: ['C03', 'C04'],
+              projectId: p.id,
+              expected: oracle.expectedMaterialCount,
+              actual: projCanon.length,
+              variancePhp: 0,
+              detail: `${oracle.code} canonical material count (${projCanon.length}) != expected V1.1 count (${oracle.expectedMaterialCount})`,
+            });
+          }
+          if (oracle.revisedMmlTarget && Math.abs(revMmlTarget - oracle.revisedMmlTarget) > TOLERANCE_PHP) {
+            addFinding({
+              code: 'FIN_REVISED_MML_TARGET_VARIANCE',
+              scenarios: ['Q46', 'Q49'],
+              severity: 'CRITICAL',
+              module: 'M03 Master Materials List',
+              functionId: 'FN-005',
+              dependencyChains: ['C03', 'C04'],
+              projectId: p.id,
+              expected: oracle.revisedMmlTarget,
+              actual: revMmlTarget,
+              variancePhp: round2(revMmlTarget - oracle.revisedMmlTarget),
+              detail: `${oracle.code} Revised MML Target total (PHP ${revMmlTarget}) != MasterOracle (PHP ${oracle.revisedMmlTarget})`,
+            });
+          }
+          if (oracle.originalMmlTarget && Math.abs(benchTotal - oracle.originalMmlTarget) > TOLERANCE_PHP) {
+            addFinding({
+              code: 'FIN_PROCUREMENT_BENCHMARK_VARIANCE',
+              scenarios: ['Q50'],
+              severity: 'CRITICAL',
+              module: 'M04 Procurement Benchmark',
+              functionId: 'FN-006',
+              dependencyChains: ['C03', 'C04'],
+              projectId: p.id,
+              expected: oracle.originalMmlTarget,
+              actual: benchTotal,
+              variancePhp: round2(benchTotal - oracle.originalMmlTarget),
+              detail: `${oracle.code} ProcurementBenchmarkItem sum (PHP ${benchTotal}) != MasterOracle original target benchmark (PHP ${oracle.originalMmlTarget})`,
+            });
+          }
+        }
+      }
+      addCheck(
+        'FIN-10_COST_LAYERS_MML_BENCHMARK_AND_PROFITABILITY_INTEGRITY',
+        findings.length === before,
+        `Verified separated cost layers (ADE, Contractor Full-Cost Target, Decomposed Physical MML, Procurement Benchmark, Post-VO Resource Budgets) across ${(data.projects || []).length} project(s)`,
+        {
+          agencyBaselines: (data.agencyBaselines || []).length,
+          contractorTargets: (data.contractorTargets || []).length,
+          procurementBenchmarkItems: (data.procurementBenchmarkItems || []).length,
+          canonicalResources: (data.canonicalResources || []).length,
+        }
+      );
+    }
   }
 
   const totalUnexplainedVariancePhp = round2(

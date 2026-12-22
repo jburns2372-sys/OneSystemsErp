@@ -708,8 +708,7 @@ export default async function ProjectDetailsPage({
       )}
 
       {tab === 'profitability' && (
-        <ProfitabilityTab key={project.id} projectId={project.id} revenue={project.contractAmount ? revisedContractAmount : undefined}
-          budget={project.procurementBenchmarkItems.length ? project.procurementBenchmarkItems.reduce((sum,r)=>sum+r.totalCost,0) : undefined} />
+        <ProfitabilityTab key={project.id} projectId={project.id} />
       )}
 
       {tab === 'knowledge' && (

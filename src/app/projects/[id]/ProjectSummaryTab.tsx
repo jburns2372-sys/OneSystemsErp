@@ -41,6 +41,10 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
     expenses,
     subcontractBillings,
     payrolls,
+    pettyCashExpenses,
+    costLedgers,
+    canonicalAccounts,
+    contractorTargetRows,
     materialRequests,
     activeWorkers,
     activePOs,
@@ -58,10 +62,44 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
       prisma.expense.findMany({ where: { projectId, status: 'APPROVED' } })
     ),
     safeQuery('Subcontract Billings', [], () =>
-      prisma.subcontractBilling.findMany({ where: { projectId, approvalStatus: 'APPROVED' } })
+      prisma.subcontractBilling.findMany({
+        where: {
+          projectId,
+          OR: [{ approvalStatus: 'APPROVED' }, { status: { in: ['APPROVED_FOR_PAYMENT', 'PAID'] } }],
+        },
+      })
     ),
-    safeQuery('Paid Payrolls', [], () =>
-      prisma.payroll.findMany({ where: { projectId, paymentStatus: 'PAID' } })
+    safeQuery('Approved Payrolls', [], () =>
+      prisma.payroll.findMany({
+        where: {
+          projectId,
+          OR: [
+            { paymentStatus: { in: ['APPROVED', 'PAID'] } },
+            { payrollPeriod: { status: { in: ['APPROVED', 'PAID', 'POSTED'] } } },
+          ],
+        },
+      })
+    ),
+    safeQuery('Petty Cash Liquidations', [], () =>
+      prisma.pettyCashExpense.findMany({
+        where: { account: { projectId }, status: { in: ['APPROVED', 'LIQUIDATED'] } },
+        select: { id: true, amount: true, expenseId: true },
+      })
+    ),
+    safeQuery('Project Cost Ledger', [], () =>
+      prisma.projectCostLedger.findMany({ where: { projectId, approvalStatus: 'APPROVED' } })
+    ),
+    safeQuery('Canonical Material Accounts', [], () =>
+      prisma.uboqCanonicalResourceAccount.findMany({
+        where: { projectId },
+        select: { consumedIssuedQty: true, targetResourceUnitCost: true },
+      })
+    ),
+    safeQuery('Contractor Target Budget', [], () =>
+      prisma.uboqContractorTargetBudget.findMany({
+        where: { projectId },
+        select: { id: true, supersedesId: true, targetTotalCost: true },
+      })
     ),
     safeQuery('Material Requests', [], () =>
       prisma.materialRequest.findMany({ where: { projectId } })
@@ -82,8 +120,8 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
   const denied = (...labels: string[]) => labels.some(label => restrictedPanels.includes(label));
   const contractState = denied('Variation Orders') ? 'Unavailable' : !project.contractAmount ? 'Pending' : null;
   const billingState = denied('Billings & Payments') ? 'Unavailable' : null;
-  const costState = denied('Approved Expenses', 'Subcontract Billings', 'Paid Payrolls') ? 'Unavailable' : null;
-  // Calculate Financials
+  const costState = denied('Approved Expenses', 'Subcontract Billings', 'Approved Payrolls') ? 'Unavailable' : null;
+  // Calculate Financials (Gross & Ex-VAT)
   const originalContract = project.contractAmount || 0;
   let approvedAdditive = 0;
   let approvedDeductive = 0;
@@ -92,6 +130,8 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
     approvedDeductive += (vo.deductiveAmount || 0);
   });
   const revisedContract = originalContract + approvedAdditive - approvedDeductive;
+  const vatRate = Number(project.vatRate ?? 12);
+  const revisedContractExVat = vatRate > 0 ? revisedContract / (1 + vatRate / 100) : revisedContract;
 
   const totalBilled = billings.reduce((sum, b) => sum + b.currentBillingAmount, 0);
   const totalCollected = billings.reduce((sum, b) => {
@@ -99,19 +139,45 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
   }, 0);
   const financialProgress = revisedContract > 0 ? (totalBilled / revisedContract) * 100 : 0;
 
-  // Calculate Costs (approved expenses + approved/paid subcontract billings + paid payrolls)
-  const totalExpenses = expenses.reduce((sum, e) => sum + e.netAmount, 0);
-  const totalSubcontract = subcontractBillings.reduce((sum, sb) => sum + sb.currentGross, 0);
-  const totalPayroll = payrolls.reduce((sum, pr) => sum + Number(pr.netPay || 0), 0);
-  const totalCostToDate = totalExpenses + totalSubcontract + totalPayroll;
-  
-  // Profitability Projection
-  const budget = await safeQuery('Procurement benchmark', null, ()=>
-    prisma.procurementBenchmarkItem.aggregate({where:{projectId},_sum:{totalCost:true}}));
-  const targetCost=project.procurementBenchmarkLocked ? budget?._sum.totalCost : null;
-  const estimateState=contractState ?? (targetCost==null ? 'Awaiting verified benchmark' : null);
-  const estimatedProfit = revisedContract - (targetCost ?? 0);
-  const margin = revisedContract > 0 ? (estimatedProfit / revisedContract) * 100 : 0;
+  // Deduplicated Consumption-Based Actual Cost (matches Profitability Center exactly!)
+  const ledgerEquipment = costLedgers
+    .filter((c) => ['EQUIPMENT', 'EQUIPMENT_MAINTENANCE'].includes(String(c.costCategory || '').toUpperCase()))
+    .reduce((sum, c) => sum + Number(c.netAmount || 0), 0);
+  const ledgerMaterials = costLedgers
+    .filter((c) => String(c.costCategory || '').toUpperCase() === 'MATERIALS')
+    .reduce((sum, c) => sum + Number(c.netAmount || 0), 0);
+  const materialsConsumed = canonicalAccounts.length > 0
+    ? canonicalAccounts.reduce((sum, a) => sum + Number(a.consumedIssuedQty || 0) * Number(a.targetResourceUnitCost || 0), 0)
+    : ledgerMaterials;
+  const totalSubcontract = subcontractBillings.reduce((sum, sb) => sum + Number(sb.currentGross || 0), 0);
+  const totalPayroll = payrolls.reduce((sum, pr) => sum + Number(pr.grossPay || pr.netPay || 0), 0);
+  const linkedPcIds = new Set(pettyCashExpenses.map((pc) => pc.expenseId).filter(Boolean));
+  const totalPettyCash = pettyCashExpenses.reduce((sum, pc) => sum + Number(pc.amount || 0), 0);
+  const nonMirroredDirectExpenses = expenses
+    .filter((e) => {
+      if (linkedPcIds.has(e.id)) return false;
+      const cat = String(e.category || '').toUpperCase();
+      const desc = String(e.description || '');
+      const ref = String(e.receiptRef || '').toUpperCase();
+      if ((cat === 'SUBCONTRACT_PAYMENT' || cat === 'JOB_ORDER_PAYMENT') && totalSubcontract > 0) return false;
+      if (cat === 'MATERIALS' && (desc.includes(' for PO: ') || ref.startsWith('PV-') || desc.startsWith('Payment to ') || desc.startsWith('Simulated Release to '))) return false;
+      if (cat === 'PAYROLL' && (desc.startsWith('Payroll Funding Request ') || totalPayroll > 0)) return false;
+      return true;
+    })
+    .reduce((sum, e) => sum + Number(e.netAmount || e.amount || 0), 0);
+  const totalExpenses = totalPettyCash + nonMirroredDirectExpenses;
+  const totalCostToDate = materialsConsumed + totalPayroll + totalSubcontract + ledgerEquipment + totalExpenses;
+
+  // Profitability Projection strictly against Contractor Full-Cost Target Budget (Ex-VAT!)
+  // NEVER substitutes materials-only ProcurementBenchmarkItem as total project budget!
+  const supersededTargets = new Set(contractorTargetRows.map((t) => t.supersedesId).filter(Boolean));
+  const activeTargets = contractorTargetRows.filter((t) => !supersededTargets.has(t.id));
+  const targetCost = activeTargets.length > 0
+    ? activeTargets.reduce((sum, t) => sum + Number(t.targetTotalCost || 0), 0)
+    : null;
+  const estimateState = contractState ?? (targetCost == null ? 'Executive target required' : null);
+  const estimatedProfit = targetCost != null ? revisedContractExVat - targetCost : 0;
+  const margin = revisedContractExVat > 0 && targetCost != null ? (estimatedProfit / revisedContractExVat) * 100 : 0;
 
   const pendingMRs = materialRequests.filter(mr => mr.status === 'PENDING').length;
   const approvedMRs = materialRequests.filter(mr => mr.status === 'APPROVED').length;
@@ -209,13 +275,13 @@ export default async function ProjectSummaryTab({ projectId }: { projectId: stri
           
           <div style={{ marginTop: '20px', padding: '12px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Target margin vs benchmark</span>
+              <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Target margin (Ex-VAT vs Full-Cost Target)</span>
               <span style={{ fontSize: '1.2rem', fontWeight: 'bold', color: margin > 15 ? '#4ade80' : margin > 5 ? '#fbbf24' : '#ef4444' }}>
-                {estimateState ?? (revisedContract > 0 ? `${margin.toFixed(1)}%` : 'N/A')}
+                {estimateState ?? (revisedContractExVat > 0 ? `${margin.toFixed(2)}%` : 'N/A')}
               </span>
             </div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              Contract less benchmark {estimateState ?? formatCurrency(estimatedProfit)}
+              Ex-VAT Revenue less Full-Cost Target: {estimateState ?? formatCurrency(estimatedProfit)}
             </div>
           </div>
         </div>

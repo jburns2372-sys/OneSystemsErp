@@ -376,6 +376,97 @@ router.post('/:projectId/download-template', async (req, res) => {
   try {
     const { projectId } = req.params;
 
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true, name: true, uboqGovernanceEnabled: true, contractAmount: true, vatRate: true },
+    });
+
+    const canonicalAccounts = await prisma.uboqCanonicalResourceAccount.findMany({
+      where: { projectId },
+      orderBy: { resourceCode: 'asc' },
+      include: {
+        prrVersions: {
+          orderBy: { versionNumber: 'asc' },
+          include: {
+            workItemAllocations: {
+              include: {
+                phaseLine: { select: { itemCode: true } },
+                awardedBoqItem: { select: { itemCode: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (project?.uboqGovernanceEnabled || canonicalAccounts.length > 0) {
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet('Master_Materials_List');
+      sheet.addRow([
+        'Material Code',
+        'Material Name',
+        'Specification',
+        'Source WBS',
+        'Unit',
+        'Original Qty',
+        '+ VO Additive Qty',
+        '- VO Deductive Qty',
+        'Revised Qty',
+        'Agency Unit Cost (PHP)',
+        'Contractor Target Unit Cost (PHP)',
+        'Original Budget - Target (PHP)',
+        'Revised Budget - Target (PHP)',
+        'Revised Budget - Agency (PHP)',
+        'Delivered Qty',
+        'Consumed Qty',
+        'On-Hand Stock Qty',
+        'Remaining To Buy Qty',
+      ]);
+      for (const acct of canonicalAccounts) {
+        const sorted = [...(acct.prrVersions || [])].sort((a, b) => a.versionNumber - b.versionNumber);
+        const v1 = sorted.find((p) => p.versionNumber === 1) || sorted[0];
+        const active =
+          sorted.find((p) => p.id === acct.activeApprovedPrId) ||
+          [...sorted].reverse().find((p) => p.status === 'APPROVED') ||
+          sorted[sorted.length - 1];
+        const origQty = Number(v1?.requiredQty ?? acct.activeApprovedQty ?? 0);
+        const revQty = Number(active?.requiredQty ?? acct.activeApprovedQty ?? 0);
+        const delta = revQty - origQty;
+        const addQty = delta > 0 ? delta : 0;
+        const dedQty = delta < 0 ? Math.abs(delta) : 0;
+        const agencyRate = Number(active?.benchmarkUnitCost ?? v1?.benchmarkUnitCost ?? 0);
+        const targetRate = Number(acct.targetResourceUnitCost || agencyRate);
+        const wbsSet = new Set<string>();
+        const allocs = active?.workItemAllocations?.length ? active.workItemAllocations : v1?.workItemAllocations || [];
+        for (const al of allocs) {
+          const code = String(al.phaseLine?.itemCode || al.awardedBoqItem?.itemCode || '').trim();
+          if (code) wbsSet.add(code);
+        }
+        sheet.addRow([
+          acct.resourceCode,
+          acct.resourceDescription,
+          acct.resourceSpec,
+          Array.from(wbsSet).sort().join(', '),
+          acct.resourceUomNormalized,
+          origQty,
+          addQty,
+          dedQty,
+          revQty,
+          agencyRate,
+          targetRate,
+          Math.round(origQty * targetRate * 100) / 100,
+          Math.round(revQty * targetRate * 100) / 100,
+          Math.round(revQty * agencyRate * 100) / 100,
+          Number(acct.deliveredReceivedQty || 0),
+          Number(acct.consumedIssuedQty || 0),
+          Number(acct.availablePhysicalStockQty || 0),
+          Number(acct.remainingProcurementQty || 0),
+        ]);
+      }
+      const buffer = await workbook.xlsx.writeBuffer();
+      return res.json({ success: true, file: Buffer.from(buffer).toString('base64') });
+    }
+
     const templateDoc = await prisma.document.findFirst({
       where: { projectId, category: 'BOQ_TEMPLATE' }, // Find the BOQ template document
       orderBy: { createdAt: 'desc' }

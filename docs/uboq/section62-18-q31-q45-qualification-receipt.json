@@ -1,5 +1,5 @@
 {
-  "executedAt": "2026-12-22T00:44:59.331Z",
+  "executedAt": "2026-12-22T01:59:23.690Z",
   "directive": "Section 62.18 V1.2 (Section 11 — Additional Controlled Failure Qualification Q31-Q45)",
   "isolatedNonDestructive": true,
   "activeWalkthroughUntouched": true,
@@ -168,7 +168,7 @@
       "gateCheckId": "MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD",
       "controlPassed": true,
       "failureDetected": true,
-      "diagnosticCode": "MIG_PLAN_CONFLICTS_WITH_VERIFIED_MANIFEST:SKIPPED_REQUIRED_MIGRATIONS: proposed start #46 skips required pending migrations starting at #14 (expected #14-#57) for PRODUCTION_DEPLOYED_C9240741",
+      "diagnosticCode": "MIG_PLAN_CONFLICTS_WITH_VERIFIED_MANIFEST:SKIPPED_REQUIRED_MIGRATIONS: proposed start #46 skips required pending migrations starting at #14 (expected #14-#59) for PRODUCTION_DEPLOYED_C9240741",
       "releaseGateBlocked": true,
       "recoveryVerified": true,
       "verdict": "QUALIFIED_PASS"

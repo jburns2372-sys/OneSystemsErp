@@ -389,6 +389,19 @@ async function applyVariationOrderToConsolidatedBOQ(voId: string) {
     });
     if (!vo) return;
 
+    // Section 62.18 Financial Integrity Guard:
+    // On UBOQ-governed projects, ConsolidatedBOQItem rows hold phase-level work-activity scopes
+    // while physical materials live in UboqCanonicalResourceAccount + versioned PRRs.
+    // NEVER copy client-facing VO selling prices directly into ConsolidatedBOQItem as a fake materials budget!
+    const hasGovernedResources =
+      Boolean(vo.project?.uboqGovernanceEnabled) ||
+      (await prisma.consolidatedBOQItem.count({
+        where: { projectId: vo.projectId, isUboqResourceGoverned: true },
+      })) > 0;
+    if (hasGovernedResources) {
+      return;
+    }
+
     for (const item of vo.items) {
       if (item.itemClassification === 'ADDITIONAL_WORK' || item.itemClassification === 'NEW_ITEM') {
         const itemCount = await prisma.consolidatedBOQItem.count({ where: { projectId: vo.projectId } });
