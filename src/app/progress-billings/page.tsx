@@ -1,53 +1,40 @@
-import { verifySession } from '@/lib/dal/auth';
-import React from "react";
-import { prisma } from "@/lib/prisma";
-import { listAuthorizedProjects } from "@/lib/uboq/project-discovery";
-import ProgressBillingsClient from "./ProgressBillingsClient";
-import { cookies } from 'next/headers';
+import React from 'react';
+import { redirect } from 'next/navigation';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
+import { loadUnifiedAccomplishmentsWorkspace } from '@/lib/accomplishments/unified-service';
+import AccessRestrictedScreen from '@/components/navigation/AccessRestrictedScreen';
+import AccomplishmentDashboardClient from '../accomplishments/AccomplishmentDashboardClient';
 
-export default async function ProgressBillingsDashboard() {
-  const cookieStore = await cookies();
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
-  const __session = await verifySession();
-  const userId = __session?.id || '';
-  const sessionVersion = __session?.sessionVersion ?? 0;
+export const dynamic = 'force-dynamic';
 
-  const billingSelect = {
-    id: true,
-    name: true,
-    contractAmount: true,
-    status: true,
-    projectAccomplishmentFiles: {
-      where: { status: "BILLING" },
-      orderBy: { createdAt: 'desc' as const }
-    }
-  };
+export default async function ProgressBillingsDashboard({
+  searchParams,
+}: {
+  searchParams: Promise<{ projectId?: string }>;
+}) {
+  const params = await searchParams;
+  const requestedProjectId = params?.projectId ? String(params.projectId).trim() : null;
 
-  const discovered = await listAuthorizedProjects(
-    prisma,
-    { userId, sessionVersion },
-    {
-      fallbackActiveProjectId: activeProjectId,
-      fetchById: async (pid) => {
-        const p = await prisma.project.findUnique({ where: { id: pid }, select: billingSelect });
-        if (!p || ["PLANNING", "COMPLETED", "CLOSED"].includes(p.status)) return null;
-        return p;
-      },
-      fetchAllNonRls: (isGlobal) =>
-        prisma.project.findMany({
-          where: {
-            status: { notIn: ["PLANNING", "COMPLETED", "CLOSED"] },
-            ...(isGlobal ? {} : {
-              OR: [
-                { managerId: userId },
-                { userAssignments: { some: { userId, assignmentStatus: { in: ['active', 'ACTIVE'] } } } }
-              ]
-            })
-          },
-          select: billingSelect,
-        }),
-    }
-  );
+  const scope = await resolveAuthoritativeProjectScope({
+    urlProjectId: requestedProjectId,
+  });
 
-  return <ProgressBillingsClient projects={discovered.projects} />;
+  if (!scope.actor) {
+    redirect('/login');
+  }
+
+  if (scope.unauthorizedRequestedProjectId) {
+    return (
+      <AccessRestrictedScreen
+        title="ACCESS RESTRICTED"
+        message="You do not have active assignment or permission to view progress billings for the requested project."
+        fallbackHref="/accomplishments"
+        fallbackLabel="Accomplishments"
+      />
+    );
+  }
+
+  const workspace = await loadUnifiedAccomplishmentsWorkspace(scope);
+
+  return <AccomplishmentDashboardClient workspace={workspace} initialTab="billings" />;
 }

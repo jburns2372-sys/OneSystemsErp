@@ -1,67 +1,51 @@
 import React from 'react';
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { prisma } from '@/lib/prisma';
-import { verifyOperationalSession } from '@/lib/dal/auth';
-import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
+import { loadUnifiedAccomplishmentsWorkspace } from '@/lib/accomplishments/unified-service';
+import AccessRestrictedScreen from '@/components/navigation/AccessRestrictedScreen';
 import AccomplishmentDashboardClient from './AccomplishmentDashboardClient';
+import type { AccomplishmentDashboardTab } from '@/lib/accomplishments/unified-types';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AccomplishmentDashboard() {
-  const actor = await verifyOperationalSession();
-  if (!actor) {
+const VALID_TABS = new Set<AccomplishmentDashboardTab>([
+  'overview',
+  'record',
+  'inspection',
+  'billings',
+  'documents',
+]);
+
+export default async function AccomplishmentDashboard({
+  searchParams,
+}: {
+  searchParams: Promise<{ projectId?: string; tab?: string }>;
+}) {
+  const params = await searchParams;
+  const requestedProjectId = params?.projectId ? String(params.projectId).trim() : null;
+  const rawTab = String(params?.tab || 'overview').toLowerCase() as AccomplishmentDashboardTab;
+  const initialTab: AccomplishmentDashboardTab = VALID_TABS.has(rawTab) ? rawTab : 'overview';
+
+  const scope = await resolveAuthoritativeProjectScope({
+    urlProjectId: requestedProjectId,
+  });
+
+  if (!scope.actor) {
     redirect('/login');
   }
-  const cookieStore = await cookies();
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
 
-  const accSelect = {
-    id: true,
-    name: true,
-    contractAmount: true,
-    status: true,
-    documentTemplates: true,
-    projectAccomplishmentFiles: {
-      orderBy: { createdAt: 'desc' as const },
-    },
-  };
+  if (scope.unauthorizedRequestedProjectId) {
+    return (
+      <AccessRestrictedScreen
+        title="ACCESS RESTRICTED"
+        message="You do not have active assignment or permission to view accomplishments for the requested project."
+        fallbackHref="/accomplishments"
+        fallbackLabel="Accomplishments"
+      />
+    );
+  }
 
-  const discovered = await listAuthorizedProjects(
-    prisma,
-    { userId: actor.userId, sessionVersion: actor.sessionVersion },
-    {
-      fallbackActiveProjectId: activeProjectId,
-      fetchById: async (pid) => {
-        const p = await prisma.project.findUnique({ where: { id: pid }, select: accSelect });
-        if (!p || ['CLOSED', 'CANCELLED'].includes(p.status)) return null;
-        return p;
-      },
-      fetchAllNonRls: (isGlobal) =>
-        prisma.project.findMany({
-          where: {
-            status: { notIn: ['CLOSED', 'CANCELLED'] },
-            ...(isGlobal
-              ? {}
-              : {
-                  OR: [
-                    { managerId: actor.userId },
-                    {
-                      userAssignments: {
-                        some: {
-                          userId: actor.userId,
-                          assignmentStatus: { in: ['active', 'ACTIVE'] },
-                        },
-                      },
-                    },
-                  ],
-                }),
-          },
-          select: accSelect,
-          orderBy: { createdAt: 'desc' },
-        }),
-    }
-  );
+  const workspace = await loadUnifiedAccomplishmentsWorkspace(scope);
 
-  return <AccomplishmentDashboardClient projects={discovered.projects} />;
+  return <AccomplishmentDashboardClient workspace={workspace} initialTab={initialTab} />;
 }
