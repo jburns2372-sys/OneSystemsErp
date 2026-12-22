@@ -1,0 +1,28 @@
+{
+  "directive": "Section 62.18.3 MRF Duplicate/Stale Approval Retry Gap Closure (via Section 62.18.5 §11)",
+  "executedAtManila": "2026-12-23T02:22:59+08:00",
+  "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+  "status": "PASS",
+  "mrfId": "cmxz16qqs0001nr02skvir7js",
+  "mrNumber": "MR-2026-0001-7A6794",
+  "qty": 5,
+  "preApprovalAblk": {
+    "id": "cra_qa_a_ablk_RZ15KZ7",
+    "reserved": 0,
+    "remaining": 12500
+  },
+  "afterFirstApprovalAblk": {
+    "id": "cra_qa_a_ablk_RZ15KZ7",
+    "reserved": 5,
+    "remaining": 12495
+  },
+  "afterStaleTabRetryAblk": {
+    "id": "cra_qa_a_ablk_RZ15KZ7",
+    "reserved": 5,
+    "remaining": 12495
+  },
+  "ledgerEntryCount": 1,
+  "approvalAuditCount": 1,
+  "staleTabFeedbackSeen": true,
+  "server5xxCount": 0
+}

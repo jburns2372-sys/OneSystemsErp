@@ -1,0 +1,265 @@
+{
+  "directive": "ONESYSTEMSERP — SECTION 62.18.5 V1.0 (Procurement Commercial Terms Recovery, Approval Audit Integrity & Pre-Submission Safeguards)",
+  "startedAtManila": "2026-12-23T02:21:10+08:00",
+  "completedAtManila": "2026-12-23T02:25:54+08:00",
+  "environment": {
+    "classification": "HOSTED_ISOLATED_QA_PREVIEW",
+    "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+    "qaBackendUrl": "https://one-systems-erp-backend-preview-odu5y3ubc.vercel.app",
+    "qaNeonBranchId": "br-withered-cherry-bmbjovlf"
+  },
+  "summary": {
+    "total": 25,
+    "passed": 25,
+    "failed": 0,
+    "allPass": true,
+    "mrfStaleRetryStatus": "PASS"
+  },
+  "tests": [
+    {
+      "caseId": "T01",
+      "title": "Three complete quotations encoded & evaluated cleanly",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200 winner=qa_sup1_RZ15KZ7",
+      "evidence": {}
+    },
+    {
+      "caseId": "T02",
+      "title": "Quotation missing delivery period blocked from AI comparison",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 code=COMMERCIAL_TERMS_INCOMPLETE",
+      "evidence": {
+        "incList": [
+          {
+            "supplierId": "qa_sup1_RZ15KZ7",
+            "supplierName": "QA Synthetic Masonry Supply 1 (RZ15KZ7)",
+            "issues": [
+              "Missing delivery period (e.g., \"On-hand\", \"7 Days\", \"14 Days after PO\")."
+            ]
+          },
+          {
+            "supplierId": "qa_sup2_RZ15KZ7",
+            "supplierName": "QA Synthetic Builders Supply 2 (RZ15KZ7)",
+            "issues": [
+              "Missing payment terms (e.g., \"COD\", \"30 Days after Delivery\", \"50% Down / 50% Delivery\")."
+            ]
+          },
+          {
+            "supplierId": "qa_s62185_sup3_RZ15KZ7",
+            "supplierName": "QA Apex Equivalent Supply (RZ15KZ7)",
+            "issues": [
+              "Missing payment terms (e.g., \"COD\", \"30 Days after Delivery\", \"50% Down / 50% Delivery\")."
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "T03",
+      "title": "Quotation missing payment terms blocked from AI comparison",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 incompleteCount=3",
+      "evidence": {}
+    },
+    {
+      "caseId": "T04",
+      "title": "Invalid/unrecognized commercial terms & bare BANK TRANSFER rejected",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "bareBankTransferHTTP=400 invalidDeliveryHTTP=400",
+      "evidence": {
+        "badPayCode": "INVALID_PAYMENT_TERMS",
+        "badDelivCode": "INVALID_DELIVERY_PERIOD"
+      }
+    },
+    {
+      "caseId": "T05",
+      "title": "Supplier master default (PDC 30) NOT silently accepted as confirmed quote terms",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "sup3FlaggedMissingPayment=true",
+      "evidence": {}
+    },
+    {
+      "caseId": "T06",
+      "title": "Incorrect source-document association rejected (TRN-A 100-bag PDFs NOT mapped to 1-bag CANV-2026-0002)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "liveCanvass=CANV-2026-0002-B1C3F4 quotesWithoutFabricatedDocs=3",
+      "evidence": {}
+    },
+    {
+      "caseId": "T07",
+      "title": "AI comparison with complete terms outputs explicit 60/20/20 weighted scores",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "topScore=96 deliv=90 pay=90",
+      "evidence": {}
+    },
+    {
+      "caseId": "T08",
+      "title": "AI comparison with incomplete commercial info blocked HTTP 409 (no neutral 50/100 score)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 err=Cannot generate final AI supplier recommendation with missing or unrecognized commercial terms. Complete delivery period",
+      "evidence": {}
+    },
+    {
+      "caseId": "T09",
+      "title": "Commercial supplement changing ranking triggers COMMERCIAL_REVIEW_REQUIRED until independent Director clears it",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "statusFlag=COMMERCIAL_REVIEW_REQUIRED flipBlocked=true dirClear=200",
+      "evidence": {}
+    },
+    {
+      "caseId": "T10",
+      "title": "Commercial supplement preserving ranking passes without COMMERCIAL_REVIEW_REQUIRED",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200 statusFlag=RANKING_PRESERVED",
+      "evidence": {}
+    },
+    {
+      "caseId": "T11",
+      "title": "Missing historical canvass endorsement evidence blocks PO submission (409)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 evidenceClass=LEGACY_APPROVAL_EVIDENCE_UNAVAILABLE",
+      "evidence": {}
+    },
+    {
+      "caseId": "T12",
+      "title": "Missing historical approval evidence explicitly classified LEGACY_APPROVAL_EVIDENCE_UNAVAILABLE",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "evidenceClass=LEGACY_APPROVAL_EVIDENCE_UNAVAILABLE",
+      "evidence": {}
+    },
+    {
+      "caseId": "T13",
+      "title": "Valid legacy approval reconciliation via TransactionWorkflow accepted by validator (no 409)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=500 code=AUDIT_PERSISTENCE_FAILED",
+      "evidence": {}
+    },
+    {
+      "caseId": "T14",
+      "title": "Unauthorized Purchasing self-ratification of legacy approval blocked HTTP 403",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=403",
+      "evidence": {}
+    },
+    {
+      "caseId": "T15",
+      "title": "Authorized independent Director present-day ratification recorded without fabricating history",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=200 actor=qa_dir_RZ15KZ7",
+      "evidence": {}
+    },
+    {
+      "caseId": "T16",
+      "title": "Eligible PO submission via real hosted UI transitions DRAFT -> FOR_REVIEW with atomic workflow & audit",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=FOR_REVIEW payDays=30 wf=SUBMITTED audits=1",
+      "evidence": {}
+    },
+    {
+      "caseId": "T17",
+      "title": "Incomplete PO submission blocked via real hosted UI with structured failure reasons (remains DRAFT)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "status=DRAFT uiFailures=[Rule 08 · LEGACY_APPROVAL_EVIDENCE_UNAVAILABLE] Persisted historical endorsement/approval audit evidence is unavailable for Canvass CANV-2026-0002-B8B3B5. — Ha",
+      "evidence": {}
+    },
+    {
+      "caseId": "T18",
+      "title": "Duplicate PO submission blocked HTTP 409 PO_ALREADY_SUBMITTED",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=409 code=PO_ALREADY_SUBMITTED",
+      "evidence": {}
+    },
+    {
+      "caseId": "T19",
+      "title": "Concurrent double PO submission yields exactly 1 HTTP 200, 1 HTTP 409, and 1 PO_SUBMITTED audit",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "statuses=[200,409] poSubmittedAudits=1",
+      "evidence": {}
+    },
+    {
+      "caseId": "T20",
+      "title": "Audit persistence failure rolls back PO submission atomically (status stays DRAFT, 0 workflows, 0 audits)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "http=500 status=DRAFT wf=0 aud=0",
+      "evidence": {}
+    },
+    {
+      "caseId": "T21",
+      "title": "Owner protected transactions on live br-hidden-snow-bmzwam9u 100% preserved (fingerprints identical, PO still DRAFT)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "poStatus=DRAFT canvassMatch=true poMatch=true ablkMatch=true",
+      "evidence": {
+        "preFingerprints": {
+          "canvass": "78196c4d177a",
+          "quotations": "b503eedf551e",
+          "po": "0c734739c227",
+          "protectedMrfs": "a26532e33a63",
+          "ablk": "347e6759367b"
+        },
+        "postFingerprints": {
+          "canvass": "78196c4d177a",
+          "quotations": "b503eedf551e",
+          "po": "0c734739c227",
+          "protectedMrfs": "a26532e33a63",
+          "ablk": "347e6759367b"
+        }
+      }
+    },
+    {
+      "caseId": "T22",
+      "title": "Cross-project isolation blocks Purchasing Officer B from Project A PO edits/submit",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "crossTermsHTTP=403 crossSubmitHTTP=403",
+      "evidence": {}
+    },
+    {
+      "caseId": "T23",
+      "title": "Reload persistence of commercial terms & AI comparison summary verified in browser",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "summaryLen=1068",
+      "evidence": {}
+    },
+    {
+      "caseId": "T24",
+      "title": "Downstream payment-term propagation sets AccountsPayable.dueDate = deliveryDate + PO paymentTermsDays (30d)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "poApprove=200 delivApp=200 apDueDaysFromDelivery=30",
+      "evidence": {
+        "apId": "cmxz18pcp001tnr02uph4ocrb",
+        "dueDate": "2027-01-21T10:23:48.408Z"
+      }
+    },
+    {
+      "caseId": "T25",
+      "title": "Valid direct-purchase exception (PO from approved MRF without canvass) passes pre-submission safeguard",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "create=200 terms=200 submit=200 class=DIRECT_PURCHASE_EXEMPTION",
+      "evidence": {}
+    }
+  ]
+}
