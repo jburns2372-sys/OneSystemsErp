@@ -233,6 +233,25 @@ router.post('/endorseSubcontractPayment', asyncHandler(async (req, res) => {
   const paymentDate = paymentData.paidAt ? new Date(paymentData.paidAt) : new Date();
 
   const newPayment = await prisma.$transaction(async (tx) => {
+    const existingPays = await tx.paymentRecord.findMany({
+      where: { billingId },
+      select: { amountPaid: true },
+    });
+    const priorPaid = Math.round(existingPays.reduce((s, p) => s + Number(p.amountPaid || 0), 0) * 100) / 100;
+    const remainingBefore = Math.round((Number(billing.netPayable || 0) - priorPaid) * 100) / 100;
+    if (remainingBefore <= 0.01) {
+      throw Object.assign(
+        new Error(`SUBCONTRACT_PAYMENT_ALREADY_SETTLED: Billing ${billing.billingNumber} has zero remaining balance`),
+        { statusCode: 409 }
+      );
+    }
+    if (amount > remainingBefore + 0.01) {
+      throw Object.assign(
+        new Error(`SUBCONTRACT_OVERPAYMENT_BLOCKED: Amount PHP ${amount} exceeds remaining payable PHP ${remainingBefore}`),
+        { statusCode: 409 }
+      );
+    }
+
     const claimed = await tx.subcontractBilling.updateMany({
       where: {
         id: billingId,
@@ -281,7 +300,7 @@ router.post('/endorseSubcontractPayment', asyncHandler(async (req, res) => {
         moduleName: 'SUBCONTRACTING',
         transactionId: billingId,
         userId,
-        newValue: JSON.stringify({ paymentRecordId: rec.id, amountPaid: amount, method, referenceNumber: cleanRef }),
+        newValue: JSON.stringify({ paymentRecordId: rec.id, amountPaid: amount, remainingAfterEstimate: Math.max(0, Math.round((remainingBefore - amount) * 100) / 100), method, referenceNumber: cleanRef }),
       },
     });
 
@@ -300,6 +319,23 @@ router.post('/approveSubcontractPayment', asyncHandler(async (req, res) => {
   await assertBackendProjectAccess(prisma, userId, userRole, projectId);
 
   const result = await prisma.$transaction(async (tx) => {
+    const preBilling = await tx.subcontractBilling.findUnique({
+      where: { id: billingId },
+      include: { subcontractor: true, package: true, jobOrder: true, payments: { orderBy: { createdAt: 'desc' } } },
+    });
+    if (!preBilling || preBilling.status !== 'APPROVED_FOR_PAYMENT' || preBilling.paymentStatus !== 'PENDING' || preBilling.approvalStatus !== 'FOR_APPROVAL') {
+      throw Object.assign(
+        new Error(`SUBCONTRACT_PAYMENT_REPLAY_BLOCKED: Billing must be endorsed for approval before release (current: ${billing.status}/${billing.approvalStatus}/${billing.paymentStatus})`),
+        { statusCode: 409 }
+      );
+    }
+
+    const latestPay = preBilling.payments?.[0];
+    const paidAmount = Math.round(Number(latestPay?.amountPaid ?? preBilling.netPayable ?? 0) * 100) / 100;
+    const totalPaid = Math.round(preBilling.payments.reduce((s, p) => s + Number(p.amountPaid || 0), 0) * 100) / 100;
+    const remainingPayable = Math.max(0, Math.round((Number(preBilling.netPayable || 0) - totalPaid) * 100) / 100);
+    const isFullyPaid = remainingPayable <= 0.01;
+
     const claimed = await tx.subcontractBilling.updateMany({
       where: {
         id: billingId,
@@ -308,26 +344,26 @@ router.post('/approveSubcontractPayment', asyncHandler(async (req, res) => {
         approvalStatus: 'FOR_APPROVAL',
       },
       data: {
-        status: 'PAID',
-        paymentStatus: 'PAID',
+        status: isFullyPaid ? 'PAID' : 'APPROVED_FOR_PAYMENT',
+        paymentStatus: isFullyPaid ? 'PAID' : 'PENDING',
         approvalStatus: 'APPROVED',
+        remainingBalance: remainingPayable,
       },
     });
     if (claimed.count !== 1) {
       throw Object.assign(
-        new Error(`SUBCONTRACT_PAYMENT_REPLAY_BLOCKED: Billing must be endorsed for approval before release (current: ${billing.status}/${billing.approvalStatus}/${billing.paymentStatus})`),
+        new Error(`SUBCONTRACT_PAYMENT_REPLAY_BLOCKED: Concurrent update detected on billing ${billingId}`),
         { statusCode: 409 }
       );
     }
 
     const fullBilling = await tx.subcontractBilling.findUnique({
       where: { id: billingId },
-      include: { subcontractor: true, package: true, jobOrder: true, payments: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      include: { subcontractor: true, package: true, jobOrder: true, payments: { orderBy: { createdAt: 'desc' } } },
     });
-    const latestPay = fullBilling?.payments?.[0];
-    const paidAmount = Number(latestPay?.amountPaid ?? fullBilling?.netPayable ?? 0);
     const expenseCategory = fullBilling?.jobOrderId ? 'JOB_ORDER_PAYMENT' : 'SUBCONTRACT_PAYMENT';
     const subName = fullBilling?.subcontractor?.name || 'Subcontractor';
+    const refNo = latestPay?.referenceNumber || fullBilling?.billingNumber || billingId;
 
     await tx.expense.create({
       data: {
@@ -336,8 +372,8 @@ router.post('/approveSubcontractPayment', asyncHandler(async (req, res) => {
         totalBreakdownAmount: paidAmount,
         date: latestPay?.paymentDate || new Date(),
         category: expenseCategory,
-        description: `Subcontract Progress Payment for Invoice ${fullBilling?.billingNumber} - ${subName}`,
-        receiptRef: latestPay?.referenceNumber || fullBilling?.billingNumber || billingId,
+        description: `Subcontract ${isFullyPaid ? 'Final' : 'Partial'} Progress Payment for Invoice ${fullBilling?.billingNumber} - ${subName}`,
+        receiptRef: refNo,
         supplierName: subName,
         isAccrued: false,
         netAmount: paidAmount,
@@ -348,7 +384,7 @@ router.post('/approveSubcontractPayment', asyncHandler(async (req, res) => {
         costType: 'DIRECT',
         breakdownItems: {
           create: [{
-            description: `${expenseCategory} Billing ${fullBilling?.billingNumber}`,
+            description: `${expenseCategory} Billing ${fullBilling?.billingNumber} (${refNo})`,
             quantity: 1,
             unit: 'lot',
             unitCost: paidAmount,
@@ -359,30 +395,50 @@ router.post('/approveSubcontractPayment', asyncHandler(async (req, res) => {
       },
     });
 
-    await tx.projectCostLedger.create({
-      data: {
+    // Upsert single canonical ProjectCostLedger row per SubcontractBilling (zero double-counting across partial payments!)
+    const existingLedger = await tx.projectCostLedger.findFirst({
+      where: {
         projectId,
-        costDate: latestPay?.paymentDate || new Date(),
-        costCategory: 'SUBCONTRACT',
-        costType: 'DIRECT',
-        directIndirect: 'DIRECT',
-        subcontractorName: subName,
         referenceDocumentType: 'SUBCONTRACT_BILLING',
         referenceDocumentNo: fullBilling?.billingNumber || billingId,
-        quantity: 1,
-        unitCost: fullBilling?.currentGross ?? paidAmount,
-        grossAmount: fullBilling?.currentGross ?? paidAmount,
-        vatAmount: 0,
-        withholdingTaxAmount: fullBilling?.whtDeduction ?? 0,
-        netAmount: paidAmount,
-        paidAmount,
-        unpaidBalance: 0,
-        paymentStatus: 'PAID',
-        approvalStatus: 'APPROVED',
-        encodedById: userId,
-        approvedById: userId,
       },
     });
+    if (existingLedger) {
+      await tx.projectCostLedger.update({
+        where: { id: existingLedger.id },
+        data: {
+          paidAmount: totalPaid,
+          unpaidBalance: remainingPayable,
+          paymentStatus: isFullyPaid ? 'PAID' : 'PARTIAL',
+          approvedById: userId,
+        },
+      });
+    } else {
+      await tx.projectCostLedger.create({
+        data: {
+          projectId,
+          costDate: latestPay?.paymentDate || new Date(),
+          costCategory: 'SUBCONTRACT',
+          costType: 'DIRECT',
+          directIndirect: 'DIRECT',
+          subcontractorName: subName,
+          referenceDocumentType: 'SUBCONTRACT_BILLING',
+          referenceDocumentNo: fullBilling?.billingNumber || billingId,
+          quantity: 1,
+          unitCost: fullBilling?.currentGross ?? paidAmount,
+          grossAmount: fullBilling?.currentGross ?? paidAmount,
+          vatAmount: 0,
+          withholdingTaxAmount: fullBilling?.whtDeduction ?? 0,
+          netAmount: fullBilling?.netPayable ?? paidAmount,
+          paidAmount: totalPaid,
+          unpaidBalance: remainingPayable,
+          paymentStatus: isFullyPaid ? 'PAID' : 'PARTIAL',
+          approvalStatus: 'APPROVED',
+          encodedById: userId,
+          approvedById: userId,
+        },
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -394,7 +450,11 @@ router.post('/approveSubcontractPayment', asyncHandler(async (req, res) => {
           billingNumber: fullBilling?.billingNumber,
           currentGross: fullBilling?.currentGross,
           retentionDeduction: fullBilling?.retentionDeduction,
-          netPayable: paidAmount,
+          netPayable: fullBilling?.netPayable,
+          tranchePaid: paidAmount,
+          totalPaid,
+          remainingPayable,
+          paymentStatus: isFullyPaid ? 'PAID' : 'PARTIAL',
           referenceNumber: latestPay?.referenceNumber || null,
         }),
       },

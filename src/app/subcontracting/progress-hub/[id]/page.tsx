@@ -2,6 +2,7 @@ import React from 'react';
 import { getPackageProgressHubData } from '@/app/actions/progressActions';
 import { notFound } from 'next/navigation';
 import UnifiedProgressHub from './UnifiedProgressHub';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 import Link from 'next/link';
 
 export default async function ProgressHubPage({ params }: { params: Promise<{ id: string }> }) {
@@ -66,6 +67,13 @@ export default async function ProgressHubPage({ params }: { params: Promise<{ id
       </div>
 
       <UnifiedProgressHub packageData={pkg} />
+
+      <LinkedTransactionDocuments
+        projectId={pkg.projectId}
+        title="Linked Subcontract Progress, Measurement & Retention Documents (Private Vault)"
+        matchTerms={[pkg.packageNumber, 'Subcontract', 'LumpSum', 'UnitRate', 'Certified_Progress', 'Measurement_Certificate', 'Retention']}
+        moduleKeywords={['SUBCONTRACT']}
+      />
     </div>
   );
 }

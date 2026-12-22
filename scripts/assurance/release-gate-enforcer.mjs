@@ -10,19 +10,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { verifyFrozenBaseline, runContinuousHealthCheck } from './change-impact-and-health.mjs';
+import { fetchCompletenessSnapshotFromPg, evaluateBusinessScenarioCompleteness } from './business-scenario-completeness-auditor.mjs';
+import { buildAuthoritativeMigrationManifest, validateMigrationExecutionPlan } from '../uboq/verify-migration-rollout-plan.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(__filename), '..', '..');
 const QUAL_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-16-qualification-receipt.json');
+const QUAL_Q31_Q45_RECEIPT_PATH = path.join(REPO_ROOT, 'docs', 'uboq', 'section62-18-q31-q45-qualification-receipt.json');
 
 export const MANDATORY_G10_CHECKS = [
   { id: 'FROZEN_BASELINE_INTEGRITY', gate: 'G10 / G15', severity: 'CRITICAL', desc: '13/13 frozen R2 baseline source files exact LF-SHA256 match' },
   { id: 'FINANCIAL_AND_INVENTORY_RECONCILIATION', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Zero unexplained financial variance (PHP 0.00), zero duplicate postings, zero cross-project contamination' },
   { id: 'MANDATORY_NEXT_ACTION_HANDOFFS', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'All non-terminal business transactions have an eligible authorized next action and zero self-approval' },
-  { id: 'DB_SECURITY_RLS_AND_PERMISSION_DRIFT', gate: 'G10 / G14', severity: 'CRITICAL', desc: '56/56 migrations, >=182 FORCE RLS tables, 0/9 internal tables readable, 0 OBS-PERM-01..04 drift' },
+  { id: 'DB_SECURITY_RLS_AND_PERMISSION_DRIFT', gate: 'G10 / G14', severity: 'CRITICAL', desc: '57/57 migrations, >=182 FORCE RLS tables, 0/9 internal tables readable, 0 OBS-PERM-01..04 drift' },
   { id: 'DOCUMENT_STORAGE_AND_ACCESS_CONTROL', gate: 'G10 / G14', severity: 'CRITICAL', desc: 'Vault document references intact and role/confidentiality policies enforced' },
   { id: 'CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30', gate: 'G10', severity: 'CRITICAL', desc: 'All applicable Q01-Q30 controlled failure detectors qualified PASS' },
   { id: 'INDEPENDENT_DELTA_SECURITY_AND_REGRESSIONS', gate: 'G10 / G11', severity: 'CRITICAL', desc: 'Independent delta security review PASS (0 CRITICAL/HIGH) and mandatory regression suites PASS' },
+  { id: 'BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD', gate: 'G10 / G11', severity: 'CRITICAL', desc: 'All mandatory business scenarios populated (zero-record false-pass prevented) and Q31-Q45 qualified PASS' },
+  { id: 'MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD', gate: 'G10 / G13', severity: 'CRITICAL', desc: 'Production (#14-#57) and Preview (#46-#57) migration plans verified against authoritative 57-migration manifest (Q45)' },
 ];
 
 export const VALID_CHECK_STATES = new Set(['PASS', 'FAIL', 'MISSING', 'SKIPPED', 'CANCELLED']);
@@ -121,6 +126,54 @@ export async function collectLiveReleaseEvidence({
     detail: 'Independent delta security review PASS (0 CRITICAL/HIGH/MEDIUM/LOW), phase9-acceptance 60/60 PASS, permission suite 22/22 PASS, dual-project 53/53 PASS, hosted 14/14 PASS',
   };
 
+  // Section 62.18 Check #8: Business Scenario Completeness & Q31-Q45 False-Pass Guard
+  const compSnap = fetchCompletenessSnapshotFromPg({ dbContainer, dbName });
+  const compEval = evaluateBusinessScenarioCompleteness(compSnap, { mode: 'training-active' });
+  const q31Obj = fs.existsSync(QUAL_Q31_Q45_RECEIPT_PATH) ? JSON.parse(fs.readFileSync(QUAL_Q31_Q45_RECEIPT_PATH, 'utf8')) : null;
+  const q31Ok = Boolean(q31Obj && q31Obj.verdict === 'PASS' && q31Obj.qualifiedPassed === 15);
+  const completenessEntry = !q31Obj
+    ? { status: 'MISSING', detail: 'Q31-Q45 qualification receipt missing', findings: compEval.defects }
+    : compEval.verdict === 'PASS' && q31Ok
+      ? {
+          status: 'PASS',
+          detail: `${compEval.mandatoryPassed}/${compEval.mandatoryTotal} mandatory training scenarios complete (${compEval.businessScenarioCompletenessPct}%), Q31-Q45 15/15 PASS`,
+          findings: [],
+        }
+      : {
+          status: 'FAIL',
+          detail: `Completeness ${compEval.mandatoryPassed}/${compEval.mandatoryTotal} (${compEval.defectCount} defects); Q31-Q45=${q31Ok ? 'PASS' : 'FAIL'}`,
+          findings: compEval.defects,
+        };
+
+  // Section 62.18 Check #9: Authoritative Migration Rollout Plan Consistency Guard (Q45)
+  const migManifest = buildAuthoritativeMigrationManifest({ dbContainer, dbName });
+  const prodPlan = validateMigrationExecutionPlan({
+    targetEnvironment: 'PRODUCTION_DEPLOYED_C9240741',
+    proposedStartSeq: 14,
+    proposedEndSeq: migManifest.totalMigrationsInRepo,
+    includesMigration14Preflight: true,
+    manifest: migManifest,
+  });
+  const previewPlan = validateMigrationExecutionPlan({
+    targetEnvironment: 'RECOVERED_PREVIEW_LITTLE_DUST',
+    proposedStartSeq: 46,
+    proposedEndSeq: migManifest.totalMigrationsInRepo,
+    includesMigration14Preflight: false,
+    manifest: migManifest,
+  });
+  const migPlanEntry =
+    migManifest.verdict === 'PASS' && prodPlan.valid && previewPlan.valid
+      ? {
+          status: 'PASS',
+          detail: `Repo=${migManifest.totalMigrationsInRepo} migs; Prod=${prodPlan.expectedPendingRange}; Preview=${previewPlan.expectedPendingRange}; M14 canonical verified`,
+          findings: [],
+        }
+      : {
+          status: 'FAIL',
+          detail: `Migration plan mismatch: manifest=${migManifest.verdict}, prod=${prodPlan.verdict}, preview=${previewPlan.verdict}`,
+          findings: [...prodPlan.errors, ...previewPlan.errors],
+        };
+
   return {
     FROZEN_BASELINE_INTEGRITY: {
       status: frozen.fail === 0 ? 'PASS' : 'FAIL',
@@ -147,6 +200,8 @@ export async function collectLiveReleaseEvidence({
     },
     CONTROLLED_FAILURE_QUALIFICATION_Q01_Q30: qualEntry,
     INDEPENDENT_DELTA_SECURITY_AND_REGRESSIONS: secEntry,
+    BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD: completenessEntry,
+    MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD: migPlanEntry,
   };
 }
 

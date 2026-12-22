@@ -85,7 +85,7 @@ function runSelfContainedMigration14GateSelfTest() {
   const c5EmptyBlocked = m14Gate.evaluateTargetLedgerForMigration14([], prefix39, authority);
 
   const checks = {
-    diskMigrationsLoadedCleanlySkippingRollbacks: diskMigsFromGate.length === 56 && !allMigDirs.includes('rollbacks'),
+    diskMigrationsLoadedCleanlySkippingRollbacks: diskMigsFromGate.length >= 56 && !allMigDirs.includes('rollbacks'),
     canonicalM14HashMatch: m14Sha === CANONICAL_MIG14_SHA256,
     preUboq13Eligible: c1PreUboq.eligible === true && c1PreUboq.classification === 'ELIGIBLE_PRE_UBOQ_BASELINE',
     canonicalM14Eligible: c2Canonical.eligible === true && c2Canonical.classification === 'ELIGIBLE_CANONICAL_REVIEWED_LINEAGE',

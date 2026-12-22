@@ -1,0 +1,661 @@
+{
+  "json_build_object": {
+    "capturedAt": "2026-12-22T00:30:02.920475+00:00",
+    "dbIdentity": {
+      "db": "neondb",
+      "user": "neondb_owner",
+      "pgVersion": "PostgreSQL 18.7 (70668ff2) on aarch64-unknown-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, 64-bit",
+      "appliedMigrations": 56,
+      "forceRlsTables": 182
+    },
+    "projects": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "status": "ACTIVE",
+        "contractAmount": 11200000,
+        "retentionPercentage": 10,
+        "withholdingTaxPercentage": 2,
+        "vatRate": 12,
+        "startDate": "2027-01-11T00:00:00",
+        "endDate": "2027-10-07T00:00:00",
+        "updatedAt": "2026-12-21T23:10:21.385"
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "status": "ACTIVE",
+        "contractAmount": 16800000,
+        "retentionPercentage": 10,
+        "withholdingTaxPercentage": 2,
+        "vatRate": 12,
+        "startDate": "2027-02-01T00:00:00",
+        "endDate": "2027-08-29T00:00:00",
+        "updatedAt": "2026-12-21T23:10:22.084"
+      }
+    ],
+    "countsGlobalA": {
+      "Project": 2,
+      "User": 20,
+      "ProjectUserAssignment": 22,
+      "UboqSourceDocument": 99,
+      "AwardedBOQItem": 14,
+      "ConsolidatedBOQItem": 14,
+      "UboqCanonicalResourceAccount": 2,
+      "UboqProcurementResourceRequirement": 2,
+      "MaterialRequest": 4,
+      "MaterialRequestItem": 4,
+      "CanvassForm": 2,
+      "Supplier": 3,
+      "SupplierQuotation": 6,
+      "PurchaseOrder": 2,
+      "PurchaseOrderItem": 2,
+      "Delivery": 4,
+      "DeliveryItem": 4,
+      "MaterialIssuance": 2,
+      "IssuanceItem": 2,
+      "MaterialReturn": 2,
+      "ReturnItem": 2,
+      "Subcontractor": 2,
+      "SubcontractPackage": 0,
+      "SubcontractorBOQItem": 0,
+      "SubcontractAccomplishment": 0,
+      "SubcontractBilling": 0,
+      "SubcontractorVariationOrder": 0,
+      "JobOrder": 0
+    },
+    "countsGlobalB": {
+      "Worker": 4,
+      "DailyTimeRecord": 18,
+      "PayrollPeriod": 2,
+      "Payroll": 4,
+      "Equipment": 2,
+      "EquipmentDeployment": 2,
+      "EquipmentUtilization": 2,
+      "EquipmentMaintenance": 2,
+      "ProjectSchedule": 2,
+      "ScheduleActivity": 42,
+      "Accomplishment": 2,
+      "VariationOrder": 2,
+      "Expense": 6,
+      "PettyCashAccount": 2,
+      "PettyCashExpense": 2,
+      "PettyCashReplenishment": 2,
+      "AccountsPayable": 4,
+      "PaymentIssuanceRequest": 1,
+      "PaymentBatch": 0,
+      "Billing": 2,
+      "BillingDeduction": 2,
+      "Payment": 2,
+      "PaymentRecord": 0,
+      "ProjectCostLedger": 6,
+      "SecurityEvent": 14,
+      "AuditLog": 372
+    },
+    "countsByProject": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "status": "ACTIVE",
+        "docs": 51,
+        "awarded_boq": 8,
+        "consolidated_boq": 8,
+        "canonical_res": 1,
+        "prrs": 1,
+        "mrs": 2,
+        "canvasses": 1,
+        "pos": 1,
+        "deliveries": 2,
+        "issuances": 1,
+        "returns": 1,
+        "subcon_pkgs": 0,
+        "job_orders": 0,
+        "dtrs": 8,
+        "payroll_periods": 1,
+        "equip_deploy": 1,
+        "equip_util": 1,
+        "equip_maint": 1,
+        "schedules": 1,
+        "schedule_acts": 25,
+        "accomplishments": 1,
+        "vos": 1,
+        "expenses": 3,
+        "pc_accts": 1,
+        "pc_expenses": 1,
+        "pc_replen": 1,
+        "aps": 2,
+        "pirs": 1,
+        "pay_batches": 0,
+        "billings": 1,
+        "collections": 1
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "status": "ACTIVE",
+        "docs": 48,
+        "awarded_boq": 6,
+        "consolidated_boq": 6,
+        "canonical_res": 1,
+        "prrs": 1,
+        "mrs": 2,
+        "canvasses": 1,
+        "pos": 1,
+        "deliveries": 2,
+        "issuances": 1,
+        "returns": 1,
+        "subcon_pkgs": 0,
+        "job_orders": 0,
+        "dtrs": 10,
+        "payroll_periods": 1,
+        "equip_deploy": 1,
+        "equip_util": 1,
+        "equip_maint": 1,
+        "schedules": 1,
+        "schedule_acts": 17,
+        "accomplishments": 1,
+        "vos": 1,
+        "expenses": 3,
+        "pc_accts": 1,
+        "pc_expenses": 1,
+        "pc_replen": 1,
+        "aps": 2,
+        "pirs": 0,
+        "pay_batches": 0,
+        "billings": 1,
+        "collections": 1
+      }
+    ],
+    "subcontractors": [
+      {
+        "id": "cab9faf0-31c2-4222-b613-d2182df7dd24",
+        "name": "RiverLine Drainage Works Inc",
+        "businessName": "RiverLine Drainage Works Inc.",
+        "contractType": "SUBCONTRACTOR",
+        "createdAt": "2026-12-21T11:34:12.764"
+      },
+      {
+        "id": "e1de528d-c6ac-4458-8a4a-1980e701b59b",
+        "name": "Alpha Fit-Out Subcon Corp",
+        "businessName": "Alpha Fit-Out Subcon Corp.",
+        "contractType": "SUBCONTRACTOR",
+        "createdAt": "2026-12-21T11:34:04.727"
+      }
+    ],
+    "expensesBreakdown": [
+      {
+        "id": "cmxx683lw002avc4wwpl1tl52",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "category": "MATERIALS",
+        "amount": 1200,
+        "receiptRef": "PC-1797851266624",
+        "description": "TRN-A jobsite fasteners, safety gloves and survey chalk",
+        "status": "DRAFT",
+        "createdAt": "2026-12-21T11:07:46.627"
+      },
+      {
+        "id": "cmxx7tlru0031vcjktvizb84y",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "category": "MATERIALS",
+        "amount": 80000,
+        "receiptRef": "PV-2026-0001-ugzv",
+        "description": "Payment to NorthBuild Supply Co. for PO: PO-2026-0001-E1215D | DR: DR-A001",
+        "status": "APPROVED",
+        "createdAt": "2026-12-21T11:52:29.559"
+      },
+      {
+        "id": "cmxxltl12000nvcck6enw5ix4",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "category": "MATERIALS",
+        "amount": 20000,
+        "receiptRef": "PV-2026-0002-2mub",
+        "description": "Simulated Release to NorthBuild Supply Co. for PO: PO-2026-0001-E1215D | DR: DR-A002",
+        "status": "APPROVED",
+        "createdAt": "2026-12-21T18:24:23.221"
+      },
+      {
+        "id": "cmxx6kitc002svc4wd1z6h9l4",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "category": "MATERIALS",
+        "amount": 96000,
+        "receiptRef": "PV-2026-0001-ghtu",
+        "description": "Payment to MetroMat Hardware for PO: PO-2026-0001-AD6952 | DR: DR-B001",
+        "status": "APPROVED",
+        "createdAt": "2026-12-21T11:17:26.207"
+      },
+      {
+        "id": "cmxx6kwpc0031vc4w4vv83vdv",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "category": "MATERIALS",
+        "amount": 2500,
+        "receiptRef": "PC-1797851864207",
+        "description": "TRN-B dewatering pump fuel, traffic cones and safety barricades",
+        "status": "DRAFT",
+        "createdAt": "2026-12-21T11:17:44.209"
+      },
+      {
+        "id": "cmxx7tnyh0037vcjkev39z1gx",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "category": "MATERIALS",
+        "amount": 64000,
+        "receiptRef": "PV-2026-0002-qkgj",
+        "description": "Payment to MetroMat Hardware for PO: PO-2026-0001-AD6952 | DR: DR-B002",
+        "status": "APPROVED",
+        "createdAt": "2026-12-21T11:52:32.393"
+      }
+    ],
+    "billingsBreakdown": [
+      {
+        "id": "cmxx7cgmg000tvcwsui2yfyjx",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "billingNumber": "PB-2026-001-9731",
+        "status": "PARTIALLY_PAID",
+        "contractAmount": 11200000,
+        "revisedContractAmount": 11200000,
+        "currentBillingAmount": 2520000,
+        "grossBilling": 2520000,
+        "retention": 252000,
+        "withholdingTax": 50400,
+        "mobilizationAdvanceRecoupment": 0,
+        "netAmountDue": 2217600,
+        "collected": 1500000
+      },
+      {
+        "id": "cmxx7d9ay0010vcwsdo5erir9",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "billingNumber": "PB-2026-001-6904",
+        "status": "PARTIALLY_PAID",
+        "contractAmount": 16800000,
+        "revisedContractAmount": 16800000,
+        "currentBillingAmount": 3920000,
+        "grossBilling": 3920000,
+        "retention": 392000,
+        "withholdingTax": 78400,
+        "mobilizationAdvanceRecoupment": 0,
+        "netAmountDue": 3449600,
+        "collected": 2000000
+      }
+    ],
+    "voBreakdown": [
+      {
+        "id": "cmxx7e3lz0023vcjkx23l0g56",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "voNumber": "CO-TRN-A-2027-001-2026-0001",
+        "currentStatus": "APPROVED",
+        "originalContractAmount": 11200000,
+        "additionalAmount": 560000,
+        "deductiveAmount": 0,
+        "netVariationAmount": 560000,
+        "currentRevisedContractAmount": 11760000
+      },
+      {
+        "id": "cmxx7m0f9002jvcjk9a0rxq1k",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "voNumber": "CO-TRN-B-2027-001-2026-0001",
+        "currentStatus": "APPROVED",
+        "originalContractAmount": 16800000,
+        "additionalAmount": 840000,
+        "deductiveAmount": 560000,
+        "netVariationAmount": 280000,
+        "currentRevisedContractAmount": 17080000
+      }
+    ],
+    "subcontractDocs": [
+      {
+        "id": "cmxxi5kxi001dvc8oi1hupg42",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "fileName": "TRN-A_Certified_Progress_40pct.xlsx",
+        "documentRole": "PROCUREMENT",
+        "sha256Hash": "8889ba5af7931c6a87a3e3cfb5f81a2153ddbaf3a4936da5997d11998253ce87",
+        "byteSize": 6706
+      },
+      {
+        "id": "cmxxi5l87001fvc8o9pdzf8p4",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "fileName": "TRN-A_LumpSum_Subcontract_Agreement.docx",
+        "documentRole": "PROCUREMENT",
+        "sha256Hash": "390b78ec85f0dcd3426e54305f9cf2b627f402b0823b2260fd16953e041b12bd",
+        "byteSize": 1410
+      },
+      {
+        "id": "cmxxi5rh4002dvc8os012kqyz",
+        "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "fileName": "TRN-A_Retention_Release_588k.pdf",
+        "documentRole": "FINANCIAL_EVIDENCE",
+        "sha256Hash": "6d881bd6132956024992a15750056593d85a6bc01a4fa8cb73a8f1be771b160e",
+        "byteSize": 2058
+      },
+      {
+        "id": "cmxxi64dc003zvc8o33leg9g4",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "fileName": "TRN-B_Measured_UnitRate_Package.docx",
+        "documentRole": "PROCUREMENT",
+        "sha256Hash": "2cf374ee88ece6fdfadd412e15886d3026f3c8a300f814602dada08c5090348c",
+        "byteSize": 1422
+      },
+      {
+        "id": "cmxxi6ahe004vvc8oblq8g9yp",
+        "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "fileName": "TRN-B_Retention_Release_1708k.pdf",
+        "documentRole": "FINANCIAL_EVIDENCE",
+        "sha256Hash": "42f634726dbb393787da53296d172293cff4674f58e21faa728d84172ac4d0a0",
+        "byteSize": 2050
+      }
+    ],
+    "recentAuditLogs": [
+      {
+        "id": "cmxxvzxde0007l6021eenyn52",
+        "userId": "trn_pm_shared",
+        "userRole": "PROJECT_MANAGER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxx5n0wp00o0vc1c2ogesrer",
+        "remarks": "Authorized download (OTHER_UNCLASSIFIED)",
+        "createdAt": "2026-12-21T23:09:15.314"
+      },
+      {
+        "id": "cmxxvzwdt0005l602g2duq0h4",
+        "userId": "trn_pm_shared",
+        "userRole": "PROJECT_MANAGER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxx5inb700kmvc1c1eb5cx6r",
+        "remarks": "Authorized download (OTHER_UNCLASSIFIED)",
+        "createdAt": "2026-12-21T23:09:14.033"
+      },
+      {
+        "id": "cmxxvzvra0003l602ucj2spal",
+        "userId": "trn_pm_shared",
+        "userRole": "PROJECT_MANAGER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxx5jbcg00lqvc1cn9s5w3fq",
+        "remarks": "Authorized download (OTHER_UNCLASSIFIED)",
+        "createdAt": "2026-12-21T23:09:13.223"
+      },
+      {
+        "id": "cmxxvzv2u0001l602ks4gd421",
+        "userId": "trn_pm_shared",
+        "userRole": "PROJECT_MANAGER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxx5izkp00l6vc1czcyi2t26",
+        "remarks": "Authorized download (OTHER_UNCLASSIFIED)",
+        "createdAt": "2026-12-21T23:09:12.342"
+      },
+      {
+        "id": "cmxxux6cy000voy02eg7b5jk0",
+        "userId": "trn_director_shared",
+        "userRole": "PROJECT_DIRECTOR",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5l87001fvc8o9pdzf8p4",
+        "remarks": "Authorized download (PROCUREMENT_VENDOR)",
+        "createdAt": "2026-12-21T22:39:07.379"
+      },
+      {
+        "id": "cmxxuwssl000toy0242trsbot",
+        "userId": "trn_eng_a",
+        "userRole": "PROJECT_ENGINEER",
+        "moduleName": "Scheduling",
+        "actionType": "ACCESS_DENIED",
+        "transactionId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "remarks": "{\"requestedAction\":\"VIEW\",\"reason\":\"Project does not exist in this tenant\",\"projectRole\":\"None\",\"accessLevel\":\"None\"}",
+        "createdAt": "2026-12-21T22:38:49.798"
+      },
+      {
+        "id": "cmxxuwphl000roy02zqp7dp5o",
+        "userId": "trn_guest_a",
+        "userRole": "GUEST_USER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5mf7001nvc8oak1kog4x",
+        "remarks": "DOCUMENT_PERMISSION_DENIED",
+        "createdAt": "2026-12-21T22:38:45.513"
+      },
+      {
+        "id": "cmxxuwphf000poy02crxhcaag",
+        "userId": "trn_guest_a",
+        "userRole": "GUEST_USER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5mf7001nvc8oak1kog4x",
+        "remarks": "DOCUMENT_PERMISSION_DENIED: role lacks DOCUMENTS.canDownloadAttachment",
+        "createdAt": "2026-12-21T22:38:45.507"
+      },
+      {
+        "id": "cmxxuwp0a000noy02v5cl9n0g",
+        "userId": "trn_guest_a",
+        "userRole": "GUEST_USER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5cit0007vc8oxekasf2c",
+        "remarks": "DOCUMENT_PERMISSION_DENIED",
+        "createdAt": "2026-12-21T22:38:44.891"
+      },
+      {
+        "id": "cmxxuwp05000loy0246hlgexo",
+        "userId": "trn_guest_a",
+        "userRole": "GUEST_USER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5cit0007vc8oxekasf2c",
+        "remarks": "DOCUMENT_PERMISSION_DENIED: role lacks DOCUMENTS.canDownloadAttachment",
+        "createdAt": "2026-12-21T22:38:44.886"
+      },
+      {
+        "id": "cmxxuwecn000joy021xm21h2e",
+        "userId": "trn_pay_a",
+        "userRole": "PAYROLL_OFFICER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5hi5000zvc8or5w5uddq",
+        "remarks": "PAYROLL_CATEGORY_RESTRICTED (PROCUREMENT_VENDOR)",
+        "createdAt": "2026-12-21T22:38:31.079"
+      },
+      {
+        "id": "cmxxuwdvj000hoy024es0ettt",
+        "userId": "trn_pay_a",
+        "userRole": "PAYROLL_OFFICER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5mf7001nvc8oak1kog4x",
+        "remarks": "Authorized download (CONFIDENTIAL_PAYROLL_BANKING)",
+        "createdAt": "2026-12-21T22:38:30.464"
+      },
+      {
+        "id": "cmxxuwdcy000foy02uiger5n0",
+        "userId": "trn_eng_a",
+        "userRole": "PROJECT_ENGINEER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5mf7001nvc8oak1kog4x",
+        "remarks": "ENGINEER_FINANCIAL_AND_VENDOR_RESTRICTED (CONFIDENTIAL_PAYROLL_BANKING)",
+        "createdAt": "2026-12-21T22:38:29.795"
+      },
+      {
+        "id": "cmxxuwcwh000doy02adg2yed5",
+        "userId": "trn_eng_a",
+        "userRole": "PROJECT_ENGINEER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5cit0007vc8oxekasf2c",
+        "remarks": "Authorized download (TECHNICAL_EXECUTION)",
+        "createdAt": "2026-12-21T22:38:29.201"
+      },
+      {
+        "id": "cmxxuwcep000boy029lhl35fy",
+        "userId": "trn_site_a",
+        "userRole": "WAREHOUSEMAN",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5qlx0027vc8omyt9qn4w",
+        "remarks": "WAREHOUSE_FINANCIAL_AND_COMMERCIAL_RESTRICTED (FINANCIAL_COMMERCIAL)",
+        "createdAt": "2026-12-21T22:38:28.562"
+      },
+      {
+        "id": "cmxxuwblh0009oy0266yybu8l",
+        "userId": "trn_site_a",
+        "userRole": "WAREHOUSEMAN",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5klh001bvc8o2ccgltb0",
+        "remarks": "Authorized download (DELIVERY_INVENTORY)",
+        "createdAt": "2026-12-21T22:38:27.509"
+      },
+      {
+        "id": "cmxxuwazl0007oy02pgcz20a8",
+        "userId": "trn_site_a",
+        "userRole": "WAREHOUSEMAN",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5iel0015vc8or2p3awkd",
+        "remarks": "Authorized download (DELIVERY_INVENTORY)",
+        "createdAt": "2026-12-21T22:38:26.721"
+      },
+      {
+        "id": "cmxxuwagm0005qb027my0p40c",
+        "userId": "trn_pur_a",
+        "userRole": "PURCHASING_OFFICER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5qlx0027vc8omyt9qn4w",
+        "remarks": "PURCHASING_FINANCIAL_AND_CONFIDENTIAL_RESTRICTED (FINANCIAL_COMMERCIAL)",
+        "createdAt": "2026-12-21T22:38:26.038"
+      },
+      {
+        "id": "cmxxuw9y90005oy02ha40mb9q",
+        "userId": "trn_pur_a",
+        "userRole": "PURCHASING_OFFICER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5hi5000zvc8or5w5uddq",
+        "remarks": "Authorized download (PROCUREMENT_VENDOR)",
+        "createdAt": "2026-12-21T22:38:25.378"
+      },
+      {
+        "id": "cmxxuw8zj0003oy029o0wnwa1",
+        "userId": "trn_fin_a",
+        "userRole": "FINANCE_OFFICER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5qlx0027vc8omyt9qn4w",
+        "remarks": "Authorized download (FINANCIAL_COMMERCIAL)",
+        "createdAt": "2026-12-21T22:38:24.128"
+      },
+      {
+        "id": "cmxxuw8cx0001oy021i98ndqx",
+        "userId": "trn_director_shared",
+        "userRole": "PROJECT_DIRECTOR",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5mf7001nvc8oak1kog4x",
+        "remarks": "CONFIDENTIAL_PAYROLL_PROTECTED (CONFIDENTIAL_PAYROLL_BANKING)",
+        "createdAt": "2026-12-21T22:38:23.313"
+      },
+      {
+        "id": "cmxxuw7jj0003qb02tdta64uq",
+        "userId": "trn_director_shared",
+        "userRole": "PROJECT_DIRECTOR",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5zp9003jvc8ogmbwf2a2",
+        "remarks": "Authorized download (PROCUREMENT_VENDOR)",
+        "createdAt": "2026-12-21T22:38:22.255"
+      },
+      {
+        "id": "cmxxuw6uw0001qb02vnfwgcm8",
+        "userId": "trn_director_shared",
+        "userRole": "PROJECT_DIRECTOR",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5bui0003vc8of52y1oy2",
+        "remarks": "Authorized download (CONTRACT_COMMERCIAL)",
+        "createdAt": "2026-12-21T22:38:21.368"
+      },
+      {
+        "id": "cmxxueht50011rm02h9mxwznn",
+        "userId": "trn_director_shared",
+        "userRole": "PROJECT_DIRECTOR",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOADED",
+        "transactionId": "cmxxi5l87001fvc8o9pdzf8p4",
+        "remarks": "Authorized download (PROCUREMENT_VENDOR)",
+        "createdAt": "2026-12-21T22:24:35.753"
+      },
+      {
+        "id": "cmxxue16j000zrm02pspu3k2s",
+        "userId": "trn_eng_a",
+        "userRole": "PROJECT_ENGINEER",
+        "moduleName": "Scheduling",
+        "actionType": "ACCESS_DENIED",
+        "transactionId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "remarks": "{\"requestedAction\":\"VIEW\",\"reason\":\"Project does not exist in this tenant\",\"projectRole\":\"None\",\"accessLevel\":\"None\"}",
+        "createdAt": "2026-12-21T22:24:14.203"
+      },
+      {
+        "id": "cmxxudq7r000xrm02zpjioyrc",
+        "userId": "trn_guest_a",
+        "userRole": "GUEST_USER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5mf7001nvc8oak1kog4x",
+        "remarks": "DOCUMENT_PERMISSION_DENIED",
+        "createdAt": "2026-12-21T22:23:59.992"
+      },
+      {
+        "id": "cmxxudq7n000vrm02vre1zr2c",
+        "userId": "trn_guest_a",
+        "userRole": "GUEST_USER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5mf7001nvc8oak1kog4x",
+        "remarks": "DOCUMENT_PERMISSION_DENIED: role lacks DOCUMENTS.canDownloadAttachment",
+        "createdAt": "2026-12-21T22:23:59.987"
+      },
+      {
+        "id": "cmxxudpos000trm02np6td2sm",
+        "userId": "trn_guest_a",
+        "userRole": "GUEST_USER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5cit0007vc8oxekasf2c",
+        "remarks": "DOCUMENT_PERMISSION_DENIED",
+        "createdAt": "2026-12-21T22:23:59.308"
+      },
+      {
+        "id": "cmxxudpon000rrm02n041qgn5",
+        "userId": "trn_guest_a",
+        "userRole": "GUEST_USER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5cit0007vc8oxekasf2c",
+        "remarks": "DOCUMENT_PERMISSION_DENIED: role lacks DOCUMENTS.canDownloadAttachment",
+        "createdAt": "2026-12-21T22:23:59.303"
+      },
+      {
+        "id": "cmxxudevi000prm02efkr2e6h",
+        "userId": "trn_pay_a",
+        "userRole": "PAYROLL_OFFICER",
+        "moduleName": "DOCUMENTS",
+        "actionType": "DOCUMENT_DOWNLOAD_DENIED",
+        "transactionId": "cmxxi5hi5000zvc8or5w5uddq",
+        "remarks": "PAYROLL_CATEGORY_RESTRICTED (PROCUREMENT_VENDOR)",
+        "createdAt": "2026-12-21T22:23:45.294"
+      }
+    ],
+    "triggersOnSubcontract": [
+      {
+        "tbl": "JobOrder",
+        "tgname": "g02_targets_ordinary_write",
+        "def": "CREATE TRIGGER g02_targets_ordinary_write BEFORE INSERT OR UPDATE ON public.\"JobOrder\" FOR EACH ROW EXECUTE FUNCTION uboq_h02_guard_ordinary_write()"
+      },
+      {
+        "tbl": "SubcontractPackage",
+        "tgname": "g02_targets_ordinary_write",
+        "def": "CREATE TRIGGER g02_targets_ordinary_write BEFORE INSERT OR UPDATE ON public.\"SubcontractPackage\" FOR EACH ROW EXECUTE FUNCTION uboq_h02_guard_ordinary_write()"
+      }
+    ]
+  },
+  "countsGlobal": {}
+}

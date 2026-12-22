@@ -202,7 +202,17 @@ router.post('/deleteSubcontractor', async (req: Request, res: Response) => {
 router.post('/createSubcontractPackage', async (req: Request, res: Response) => {
   try {
     const { data } = req.body;
-    const result = await backendPrisma.subcontractPackage.create({ data });
+    const result = await backendPrisma.$transaction(async (tx) => {
+      const rpcRows: any = await tx.$queryRaw`
+        SELECT public.phase9_create_governed_subcontract_package(
+          ${JSON.stringify(data || {})}::jsonb,
+          '[]'::jsonb,
+          NULL::jsonb
+        ) AS created
+      `;
+      const createdId = rpcRows?.[0]?.created?.id;
+      return tx.subcontractPackage.findUnique({ where: { id: createdId } });
+    });
     res.json({ success: true, data: result });
   } catch (error: any) {
     handleError(res, error, 'Prisma Error in createSubcontractPackage:');
@@ -244,30 +254,20 @@ router.post('/createFullSubcontractPackage', async (req: Request, res: Response)
   try {
     const { packageData, boqItems, powData } = req.body;
     const result = await backendPrisma.$transaction(async (tx) => {
-      if (packageData.startDate) packageData.startDate = new Date(packageData.startDate);
-      if (packageData.targetCompletion) packageData.targetCompletion = new Date(packageData.targetCompletion);
-      if (!packageData.packageNumber) packageData.packageNumber = 'SP-' + Date.now();
+      const pkgPayload = { ...(packageData || {}) };
+      if (!pkgPayload.packageNumber) pkgPayload.packageNumber = 'SP-' + Date.now();
+      const normalizedBoq = Array.isArray(boqItems) ? boqItems : [];
+      const normalizedPow = powData && typeof powData === 'object' ? powData : null;
 
-      const newPackage = await tx.subcontractPackage.create({ data: packageData });
-
-      if (boqItems && boqItems.length > 0) {
-        const boqData = boqItems.map((item: any) => ({
-          subcontractorId: newPackage.subcontractorId,
-          awardedBoqItemId: item.id,
-          quantity: parseFloat(item.subcontractorQuantity) || 0,
-          unitCost: parseFloat(item.subcontractorUnitCost) || 0,
-          totalCost: (parseFloat(item.subcontractorQuantity) || 0) * (parseFloat(item.subcontractorUnitCost) || 0),
-        }));
-        await tx.subcontractorBOQItem.createMany({ data: boqData });
-      }
-
-      if (powData) {
-        if (powData.startDate) powData.startDate = new Date(powData.startDate);
-        if (powData.endDate) powData.endDate = new Date(powData.endDate);
-        await tx.programOfWorks.create({ data: { ...powData, packageId: newPackage.id } });
-      }
-
-      return newPackage;
+      const rpcRows: any = await tx.$queryRaw`
+        SELECT public.phase9_create_governed_subcontract_package(
+          ${JSON.stringify(pkgPayload)}::jsonb,
+          ${JSON.stringify(normalizedBoq)}::jsonb,
+          ${normalizedPow ? JSON.stringify(normalizedPow) : null}::jsonb
+        ) AS created
+      `;
+      const createdId = rpcRows?.[0]?.created?.id;
+      return tx.subcontractPackage.findUnique({ where: { id: createdId } });
     });
     res.json({ success: true, data: result });
   } catch (error: any) {

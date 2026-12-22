@@ -1,0 +1,93 @@
+{
+  "executedAt": "2026-12-22T00:50:02.577Z",
+  "target": "local",
+  "backendUrl": "http://127.0.0.1:4100",
+  "operations": [
+    {
+      "label": "TRN-A_LUMP_SUM_SUBCONTRACT",
+      "packageNumber": "SUB-TRN-A-01",
+      "billingNumber": "SUB-BILL-TRN-A-01",
+      "actions": [
+        "CREATED_PACKAGE:d204fbf6-0613-41fd-ab6b-77f31a7fbd48",
+        "TRANSITIONED_FOR_REVIEW",
+        "TRANSITIONED_FOR_FINAL_APPROVAL",
+        "APPROVED_BY_DIRECTOR_SOD",
+        "CREATED_ACCOMPLISHMENT:691b50cb-d622-4db6-b724-30ca3195999b",
+        "APPROVED_ACCOMPLISHMENT:691b50cb-d622-4db6-b724-30ca3195999b",
+        "CREATED_BILLING:36d6ccae-42b8-4e04-8248-fcb794def4a1",
+        "BILLING_SUBMITTED",
+        "BILLING_ENDORSED_TO_PD",
+        "BILLING_APPROVED_FOR_PAYMENT",
+        "ENDORSED_PARTIAL_PAYMENT:SUBPAY-TRNA-001:50000",
+        "APPROVED_PARTIAL_PAYMENT:SUBPAY-TRNA-001:50000"
+      ],
+      "packageId": "d204fbf6-0613-41fd-ab6b-77f31a7fbd48",
+      "accomplishmentId": "691b50cb-d622-4db6-b724-30ca3195999b",
+      "billing": {
+        "id": "36d6ccae-42b8-4e04-8248-fcb794def4a1",
+        "billingNumber": "SUB-BILL-TRN-A-01",
+        "status": "APPROVED_FOR_PAYMENT",
+        "paymentStatus": "PENDING",
+        "currentGross": 80000,
+        "retentionDeduction": 4000,
+        "netPayable": 76000,
+        "remainingBalance": 26000
+      }
+    },
+    {
+      "label": "TRN-B_UNIT_RATE_SUBCONTRACT",
+      "packageNumber": "SUB-TRN-B-01",
+      "billingNumber": "SUB-BILL-TRN-B-01",
+      "actions": [
+        "CREATED_PACKAGE:ee164a99-9156-48a0-b87a-4937e7a52879",
+        "TRANSITIONED_FOR_REVIEW",
+        "TRANSITIONED_FOR_FINAL_APPROVAL",
+        "APPROVED_BY_DIRECTOR_SOD",
+        "CREATED_ACCOMPLISHMENT:2e21fdf7-80ce-4347-84b3-7bcc82310afa",
+        "APPROVED_ACCOMPLISHMENT:2e21fdf7-80ce-4347-84b3-7bcc82310afa",
+        "CREATED_BILLING:3073133d-197f-4d20-a541-45c95d65d065",
+        "BILLING_SUBMITTED",
+        "BILLING_ENDORSED_TO_PD",
+        "BILLING_APPROVED_FOR_PAYMENT",
+        "ENDORSED_PARTIAL_PAYMENT:SUBPAY-TRNB-001:100000",
+        "APPROVED_PARTIAL_PAYMENT:SUBPAY-TRNB-001:100000"
+      ],
+      "packageId": "ee164a99-9156-48a0-b87a-4937e7a52879",
+      "accomplishmentId": "2e21fdf7-80ce-4347-84b3-7bcc82310afa",
+      "billing": {
+        "id": "3073133d-197f-4d20-a541-45c95d65d065",
+        "billingNumber": "SUB-BILL-TRN-B-01",
+        "status": "APPROVED_FOR_PAYMENT",
+        "paymentStatus": "PENDING",
+        "currentGross": 150000,
+        "retentionDeduction": 15000,
+        "netPayable": 135000,
+        "remainingBalance": 35000
+      }
+    },
+    {
+      "label": "TRN-A_EQUIP_MAINT",
+      "id": "cmxx71opo001qvcjkld1ia0oj",
+      "cost": 3000,
+      "action": "COMPLETED_AND_POSTED_TO_COST_LEDGER"
+    },
+    {
+      "label": "TRN-B_EQUIP_MAINT",
+      "id": "cmxx72js80021vcjk944kkqmr",
+      "cost": 5000,
+      "action": "COMPLETED_AND_POSTED_TO_COST_LEDGER"
+    }
+  ],
+  "postCounts": {
+    "SubcontractPackage": 2,
+    "SubcontractorBOQItem": 2,
+    "SubcontractAccomplishment": 2,
+    "SubcontractBilling": 2,
+    "PaymentRecord": 2,
+    "SubcontractExpenseRows": 2,
+    "SubcontractLedgerRows": 2,
+    "CompletedEquipMaint": 2,
+    "EquipLedgerRows": 4
+  },
+  "verdict": "PASS"
+}

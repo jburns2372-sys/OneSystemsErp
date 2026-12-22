@@ -1,0 +1,78 @@
+{
+  "executedAt": "2026-12-22T00:50:22.085Z",
+  "directive": "Section 62.18 V1.2 (Section 9 — PHP 840,000 VO-Inclusive Final Closeout Reconciliation)",
+  "sandboxDatabase": "oserp_sec62_18_closeout_sandbox",
+  "sandboxDroppedCleanly": true,
+  "activeWalkthroughUntouched": true,
+  "simulatedTransactionsOnly": true,
+  "variationReconciliationPhp": {
+    "trnAOriginal": 11200000,
+    "trnAApprovedVo": 560000,
+    "trnARevisedCertifiedAndBilled": 11760000,
+    "trnBOriginal": 16800000,
+    "trnBApprovedNetVo": 280000,
+    "trnBRevisedCertifiedAndBilled": 17080000,
+    "combinedVoDeltaReconciled": 840000,
+    "combinedRevisedGrossBilled": 28840000,
+    "omittedVariationAmount": 0,
+    "erpTaxDeductionProfileBridge": "Configured ERP Project profile applies 10% gross retention and 2% gross WHT (TRN-A net cash 10,348,800 + DLP ret 1,176,000 + WHT 235,200 = 11,760,000; TRN-B net cash 15,030,400 + DLP ret 1,708,000 + WHT 341,600 = 17,080,000; combined 28,840,000, PHP 0.00 variance). MasterOracle.xlsx illustrative profile (5%/10% ret, 10% advance recoup, 2%/3% ex-VAT WHT -> 11,550,000 + 16,622,500 = 28,172,500 cash + 667,500 WHT = 28,840,000) reconciles to the exact same PHP 28,840,000 gross contract."
+  },
+  "externalDependenciesPreserved": [
+    "FN-022: Production Employer bank-transfer payroll disbursement authority remains intentionally external.",
+    "Defects Liability Period (DLP) Retention Release: separately tracked (TRN-A client PHP 1,176,000 + subcon PHP 4,000; TRN-B client PHP 1,708,000 + subcon PHP 15,000)."
+  ],
+  "financialReconciliationVerdict": "PASS",
+  "financialReconciliationScore": "9/9",
+  "unexplainedFinancialVariancePhp": 0,
+  "allCloseoutInvariantsMet": true,
+  "completedCloseoutCheckpointV12": {
+    "path": "C:\\Users\\user\\Documents\\JD SOFTWARE PROJECTS\\OneSystemsERP-UBOQ-001\\training-package-v1.1\\OneSystemsERP_Dual_Project_Training_v1.1\\06_Admin_Reset\\completed_closeout_reference_v12.dump",
+    "bytes": 2034660,
+    "sha256": "86848aeac52531de385d788c7e6369eec3e079ca94fc67f33a2545209f0a0c5c",
+    "headerMagic": "PGDMP",
+    "priorSec6217DumpPreservedUntouched": true
+  },
+  "projectCloseoutSummary": [
+    {
+      "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+      "name": "Northpoint Training Commercial Building",
+      "status": "COMPLETED",
+      "contractAmount": 11200000,
+      "approved_vo": 560000,
+      "revised_contract_amount": 11760000,
+      "total_accomplished": 11760000,
+      "total_billed_gross": 11760000,
+      "client_retention_held_for_dlp": 1176000,
+      "total_wht": 235200,
+      "total_net_receivable": 10348800,
+      "total_collected": 10348800,
+      "unpaid_supplier_ap_count": 0,
+      "unpaid_subcontract_ap": 0,
+      "subcontract_retention_held_for_dlp": 4000,
+      "total_recognized_expenses": 177200,
+      "total_payroll_approved_pending_bank_rail": 8000,
+      "turnover_docs_count": 2
+    },
+    {
+      "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+      "name": "Rivergate Training Drainage & Road Works",
+      "status": "COMPLETED",
+      "contractAmount": 16800000,
+      "approved_vo": 280000,
+      "revised_contract_amount": 17080000,
+      "total_accomplished": 17080000,
+      "total_billed_gross": 17080000,
+      "client_retention_held_for_dlp": 1708000,
+      "total_wht": 341600,
+      "total_net_receivable": 15030400,
+      "total_collected": 15030400,
+      "unpaid_supplier_ap_count": 0,
+      "unpaid_subcontract_ap": 0,
+      "subcontract_retention_held_for_dlp": 15000,
+      "total_recognized_expenses": 297500,
+      "total_payroll_approved_pending_bank_rail": 11200,
+      "turnover_docs_count": 2
+    }
+  ],
+  "verdict": "PASS"
+}

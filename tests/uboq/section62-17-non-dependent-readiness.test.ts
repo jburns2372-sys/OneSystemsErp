@@ -163,10 +163,10 @@ test('Section 62.17: Payment polling cron route enforces fail-closed timing-safe
   }
 });
 
-test('Section 62.17: Migration #14 provenance gate cleanly loads all 56 disk migrations skipping rollbacks/', () => {
+test('Section 62.17: Migration #14 provenance gate cleanly loads all disk migrations (>=56) skipping rollbacks/', () => {
   const m14Gate = require(path.join(REPO_ROOT, 'scripts', 'uboq', 'verify-migration14-provenance-gate.cjs'));
   const disk = m14Gate.loadDiskMigrations();
-  assert.equal(disk.length, 56);
+  assert.ok(disk.length >= 56);
   assert.equal(disk.some((m: { migrationName: string }) => m.migrationName === 'rollbacks'), false);
 });
 

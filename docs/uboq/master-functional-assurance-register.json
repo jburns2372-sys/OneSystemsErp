@@ -1125,26 +1125,29 @@
     },
     {
       "functionId": "FN-018",
-      "masterPlanRef": "UMP v2.2 / M08 / C11 / Sec 55, 60",
+      "masterPlanRef": "UMP v2.2 / M08 / C11 / Sec 55, 60, 62.18",
       "module": "M08 Subcontracting",
-      "submodule": "Subcontractor Master Registry, Packages, Accomplishments, Retention & Billing",
+      "submodule": "Subcontractor Master Registry, Governed Packages, Accomplishments, Retention & Partial/Full Billing Settlement",
       "authorizedRoles": [
         "PROJECT_MANAGER",
         "PROJECT_DIRECTOR",
         "FINANCE_OFFICER",
         "SUPER_ADMIN"
       ],
-      "navigationPath": "Sidebar -> Subcontracting (/subcontracting, /subcontracting/create, /job-orders)",
+      "navigationPath": "Sidebar -> Subcontracting (/subcontracting/dashboard, /subcontracting/packages/[id], /subcontracting/progress-hub/[id], /supplier-payables/subcontract/[id])",
       "prerequisites": [
         "Registered master subcontractor",
-        "H02 governance compliance on UBOQ-governed projects"
+        "H02 governed RPC compliance (Migration #57 phase9_create_governed_subcontract_package & phase9_transition_subcontract_package)"
       ],
       "availableActions": [
         "Register subcontractor",
-        "Create subcontract package & POW (non-H02-blocked / governed path)",
-        "Certify accomplishment, hold retention & settle"
+        "Create governed subcontract package, BOQ mapping & POW via H02 RPC",
+        "Multi-actor SoD package approval (PM submit -> Director approve)",
+        "Certify lump-sum & unit-rate accomplishments with package retentionPct",
+        "Endorse & approve partial or full subcontract payments with ProjectCostLedger sync",
+        "Download linked subcontract agreements & progress certs from vault"
       ],
-      "expectedResult": "Master vendor registry operational; H02 governed-project write protection verified active; full package->cert->retention->payment proven in Sec 55 C11",
+      "expectedResult": "Full governed subcontracting lifecycle operational on both UBOQ-governed training projects: TRN-A SUB-TRN-A-01 (Lump Sum 200k, 40%=80k, 5% ret=4k, net=76k, paid=50k, open AP=26k) & TRN-B SUB-TRN-B-01 (Unit Rate 500m@1.5k=750k, 100m=150k, 10% ret=15k, net=135k, paid=100k, open AP=35k); H02 direct ordinary writes remain blocked",
       "upstreamDependencies": [
         "FN-003",
         "FN-004"
@@ -1155,26 +1158,38 @@
       ],
       "projectScope": "SINGLE_PROJECT",
       "documentRequirements": "LumpSum_Subcontract_Agreement.docx, Certified_Progress_40pct.xlsx, Measured_UnitRate_Package.docx, Measurement_Certificate_100m.xlsx",
-      "financialAndInventoryImplications": "Tracks certified subcontract cost, retention held (5%/10%), net payable, and settlement separately from supplier AP",
-      "existingAcceptanceEvidence": "Master Ledger Sec 55 (SP-1797800362185 -> INV-1797801346537 -> PHP 45k) & Sec 60.2 (Alpha Fit-Out / RiverLine + H02 protection verified)",
+      "financialAndInventoryImplications": "Tracks certified subcontract cost, package-specific retention held (5%/10%), net payable, partial/full payment postings to Expense + ProjectCostLedger without double counting",
+      "existingAcceptanceEvidence": "Master Ledger Sec 62.18 V1.2 (Migration #57 9/9 rehearsal PASS; TRN-A SUB-TRN-A-01 & TRN-B SUB-TRN-B-01 executed end-to-end via authenticated APIs; Q31-Q45 15/15 PASS; VO-inclusive closeout settles remaining AP to PHP 0.00)",
       "automatedTestRef": [
-        "scripts/uboq/verify-h02-targets-source.ts"
+        "scripts/uboq/verify-h02-targets-source.ts",
+        "scripts/uboq/rehearse-migration57-subcontract-rpcs.mjs",
+        "tests/uboq/section62-18-completeness-and-subcontract.test.ts",
+        "scripts/assurance/business-scenario-completeness-auditor.mjs",
+        "scripts/assurance/qualify-completeness-q31-q45.mjs"
       ],
       "watchedPaths": [
         "src/app/subcontracting/",
+        "src/app/supplier-payables/subcontract/",
         "src/app/job-orders/",
         "apps/aws-backend/src/routes/subcontracting.ts",
-        "apps/aws-backend/src/routes/subcontractingActions.ts"
+        "apps/aws-backend/src/routes/subcontractingActions.ts",
+        "apps/aws-backend/src/routes/progressActions.ts"
       ],
-      "status": "ACCEPTED_UNAFFECTED",
+      "status": "ACCEPTED_REVERIFIED",
       "frozenStatus": "UNFROZEN_GOVERNED",
-      "knownDefects": [
-        "H02 governed-project SubcontractPackage UI wizard currently calls direct tx.subcontractPackage.create() which H02 blocks fail-closed (no bypass; Sec 55 non-governed C11 REUSED_PASS)"
-      ],
+      "knownDefects": [],
       "externalDependencies": [],
-      "controlledFailureScenarios": [],
-      "qualificationResult": "COVERED_VIA_SHARED_CONTROLS_AND_REGRESSION",
-      "releaseEnforcementMapping": "G10 / G13 / G14 (release-gate-enforcer.mjs)",
+      "controlledFailureScenarios": [
+        "Q31",
+        "Q32",
+        "Q33",
+        "Q34",
+        "Q35",
+        "Q39",
+        "Q40"
+      ],
+      "qualificationResult": "QUALIFIED_PASS (Q31, Q32, Q33, Q34, Q35, Q39, Q40)",
+      "releaseEnforcementMapping": "G10 / G11 / G13 / G14 (release-gate-enforcer.mjs)",
       "evidenceValidity": "VALID_VERIFIED_2026-12-22"
     },
     {
@@ -2161,16 +2176,16 @@
       "evidence": "30/30 designated priority critical failure scenarios (Q01-Q30) qualified PASS in disposable PG18 sandbox + isolated temp frozen fixture (0 gaps; 4 real detector blind spots exposed and closed during qualification; note: 30 qualified scenarios prove critical detector sensitivity, not absence of all possible defects)."
     },
     "E_mandatoryReleaseEnforcement": {
-      "numerator": 7,
-      "denominator": 7,
+      "numerator": 9,
+      "denominator": 9,
       "percent": 100,
-      "evidence": "7/7 mandatory G10 technical gate checks enforced by scripts/assurance/release-gate-enforcer.mjs rejecting FAIL/MISSING/SKIPPED/CANCELLED; 4/4 non-deploying rehearsal scenarios (A/B/C/D) PASS; GitHub Actions workflow added (branch protection activation on main pending Owner G11)."
+      "evidence": "9/9 mandatory G10 technical gate checks enforced by scripts/assurance/release-gate-enforcer.mjs (including Check #8 Business Scenario Completeness & False-Pass Guard + Check #9 Migration Execution Plan Consistency Guard) rejecting FAIL/MISSING/SKIPPED/CANCELLED; 4/4 non-deploying rehearsal scenarios (A/B/C/D) PASS; GitHub branch protection activation on main pending Owner G11."
     },
     "F_financialReconciliation": {
       "numerator": 9,
       "denominator": 9,
       "percent": 100,
-      "evidence": "9/9 independent financial & inventory reconciliation controls PASS on TRN-A & TRN-B with PHP 0.00 unexplained variance, 0 duplicate postings, and verified PHP 1.00 sensitivity (Q18)."
+      "evidence": "9/9 independent financial & inventory reconciliation controls PASS on TRN-A & TRN-B (active & VO-inclusive closeout) with PHP 0.00 unexplained variance, 0 duplicate postings, full Subcontracting financial/retention/ledger parity, PHP 840,000 VO delta reconciled to PHP 28,840,000, and verified PHP 1.00 sensitivity (Q18)."
     },
     "G_crossProjectIntegrity": {
       "numerator": 2,
@@ -2183,6 +2198,34 @@
       "denominator": 11,
       "percent": 100,
       "evidence": "11/11 deterministic continuous functional health checks PASS in scripts/assurance/change-impact-and-health.mjs --health (DB migrations/RLS/internal locks, project visibility, vault availability, OBS-PERM-01..04 drift, scheduling baseline, security/audit, financial reconciliation, next-action handoffs, frozen baseline)."
+    },
+    "I_businessScenarioCompleteness": {
+      "numerator": 37,
+      "denominator": 37,
+      "percent": 100,
+      "evidence": "37/37 mandatory dual-project business scenario requirements across 19 categories (A-S) verified PASS in scripts/assurance/business-scenario-completeness-auditor.mjs (29 PASS_COMPLETE, 8 PASS_VALID_OPEN_STATE, 1 PASS_DOCUMENTED_NOT_APPLICABLE, 0 defects)."
+    },
+    "J_controlledFailureQualificationQ31Q45": {
+      "numerator": 15,
+      "denominator": 15,
+      "percent": 100,
+      "evidence": "15/15 zero-record false-pass, VO-omission, migration-plan inconsistency, and subcontracting failure scenarios (Q31-Q45) qualified PASS in scripts/assurance/qualify-completeness-q31-q45.mjs (0 assurance gaps; combined Q01-Q45 = 45/45)."
     }
+  },
+  "section62_18CompletenessAndFalsePassSummary": {
+    "directive": "Section 62.18 V1.2",
+    "executedAt": "2026-12-22T00:51:00.000Z",
+    "migration57Name": "20261222090000_section62_18_governed_subcontract_rpcs",
+    "migration57RehearsalVerdict": "PASS (9/9)",
+    "completenessAuditReceipt": "docs/uboq/section62-18-completeness-local-active-receipt.json",
+    "q31ToQ45QualificationReceipt": "docs/uboq/section62-18-q31-q45-qualification-receipt.json",
+    "voInclusiveCloseoutReceipt": "docs/uboq/section62-18-project-closeout-receipt.json",
+    "migrationRolloutPlanManifest": "docs/uboq/migration-rollout-plan-manifest.json",
+    "gapsResolved": [
+      "GAP-1: Governed Subcontracting (TRN-A Lump Sum SUB-TRN-A-01 & TRN-B Unit Rate SUB-TRN-B-01) enabled via additive H02 RPCs in Migration #57, dynamic retentionPct, partial payment support, LinkedTransactionDocuments, and real API execution",
+      "GAP-2: PHP 840,000 Variation Order closeout omission resolved (TRN-A 11.76M + TRN-B 17.08M = PHP 28,840,000, PHP 0.00 variance, completed_closeout_reference_v12.dump)",
+      "GAP-3: Production migration rollout documentation reconciled (#14-#57 Production vs #46-#57 Preview vs #57 Hosted Training; canonical manifest + G10 Check #9)",
+      "GAP-4: Stuck IN_PROGRESS EquipmentMaintenance records (EQ-A01 PHP 3,000 & EQ-B01 PHP 5,000) completed via Equipment API and posted to ProjectCostLedger"
+    ]
   }
 }

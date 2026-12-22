@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import SubcontractPaymentForm from './SubcontractPaymentForm';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 import styles from '../../../projects/page.module.css';
 import { getUserPermissions } from '@/lib/permissions';
 import { getActiveProjectScope } from '@/lib/uboq/module-scope';
@@ -134,6 +135,13 @@ export default async function SubcontractPayableDetailsPage({
           <SubcontractPaymentForm billing={billing} userRole={userRole} canIssue={canIssue} />
         </div>
       </div>
+
+      <LinkedTransactionDocuments
+        projectId={billing.projectId}
+        title="Linked Subcontract Agreement, Progress & Retention Documents (Private Vault)"
+        matchTerms={[refNo, billing.billingNumber, 'Subcontract', 'LumpSum', 'UnitRate', 'Certified_Progress', 'Measurement_Certificate']}
+        moduleKeywords={['SUBCONTRACT']}
+      />
     </div>
   );
 }

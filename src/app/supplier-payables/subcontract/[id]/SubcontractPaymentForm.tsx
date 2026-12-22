@@ -17,8 +17,11 @@ export default function SubcontractPaymentForm({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const priorPaid = Math.round((billing.payments || []).reduce((s: number, p: any) => s + Number(p.amountPaid || 0), 0) * 100) / 100;
+  const remainingPayable = Math.max(0, Math.round((Number(billing.netPayable || 0) - priorPaid) * 100) / 100);
+
   const [formData, setFormData] = useState({
-    amount: billing.netPayable,
+    amount: remainingPayable > 0 ? remainingPayable : billing.netPayable,
     paymentMethod: 'BANK TRANSFER',
     paymentRef: '',
     paidAt: new Date(new Date().getTime() + 8 * 60 * 60 * 1000).toISOString().split('T')[0] // GMT+8 today
@@ -182,23 +185,26 @@ export default function SubcontractPaymentForm({
       ) : (
         <form onSubmit={handleEndorse} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div>
-            <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Amount to Pay (₱)</label>
+            <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>
+              Amount to Pay (₱) {priorPaid > 0 ? `— Paid so far: ₱${priorPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} | Remaining: ₱${remainingPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : ''}
+            </label>
             <input 
               type="number" 
               step="0.01"
+              min="0.01"
+              max={remainingPayable > 0 ? remainingPayable : billing.netPayable}
               required
-              disabled
               value={formData.amount}
+              onChange={e => setFormData({...formData, amount: parseFloat(e.target.value) || 0})}
               style={{ 
                 width: '100%', 
                 padding: '12px', 
-                background: 'rgba(255,255,255,0.03)', 
+                background: 'var(--bg-primary)', 
                 border: '1px solid var(--glass-border)', 
                 color: 'var(--text-primary)',
                 borderRadius: '6px',
                 fontSize: '1rem',
-                fontWeight: 'bold',
-                cursor: 'not-allowed'
+                fontWeight: 'bold'
               }}
             />
           </div>

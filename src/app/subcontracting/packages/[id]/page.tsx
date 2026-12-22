@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import PackageWorkflowControls from './PackageWorkflowControls';
+import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export default async function ViewSubcontractPackagePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -212,6 +213,13 @@ export default async function ViewSubcontractPackagePage({ params }: { params: P
             <div style={{ color: '#6b7280', fontStyle: 'italic', padding: '12px 0' }}>No BOQ items linked to this subcontractor.</div>
           )}
         </div>
+
+        <LinkedTransactionDocuments
+          projectId={pkg.projectId}
+          title="Linked Subcontract Agreement & Supporting Documents (Private Vault)"
+          matchTerms={[pkg.packageNumber, 'Subcontract', 'LumpSum', 'UnitRate', 'Certified_Progress', 'Measurement_Certificate']}
+          moduleKeywords={['SUBCONTRACT']}
+        />
       </div>
     </div>
   );

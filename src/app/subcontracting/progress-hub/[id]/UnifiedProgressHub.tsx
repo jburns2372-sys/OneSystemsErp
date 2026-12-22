@@ -154,11 +154,10 @@ export default function UnifiedProgressHub({ packageData }: { packageData: any }
       return;
     }
     const totalGross = previousBilled + billingGross;
-    const remaining = packageData.contractAmount - totalGross;
-    
-    // Auto calculate 10% retention for demo purposes
-    const retention = billingGross * 0.10;
-    const netPayable = billingGross - retention;
+    const retentionRate = Number(packageData.retentionPct ?? 10) / 100;
+    const retention = Math.round(billingGross * retentionRate * 100) / 100;
+    const netPayable = Math.round((billingGross - retention) * 100) / 100;
+    const remaining = netPayable;
 
     const res = await createBilling({
       projectId: packageData.projectId,

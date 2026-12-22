@@ -1,0 +1,20 @@
+{
+  "executedAt": "2026-12-22T00:45:27.055Z",
+  "migrationName": "20261222090000_section62_18_governed_subcontract_rpcs",
+  "forwardLfSha256": "7abfeecc0afa7f05e871b6b5f4304eed03342ae21955611a71268de8c22a17d6",
+  "rollbackLfSha256": "ad08a294a733feea77a688e782340f70046531eb74f43b182605c283e2453841",
+  "sandboxDatabase": "oserp_sec62_18_m57_rehearsal",
+  "sandboxDroppedCleanly": true,
+  "checks": {
+    "forceRlsPreserved": true,
+    "zeroDataLossDocs": true,
+    "directOrdinaryInsertStillBlockedH02": true,
+    "crossProjectBoqInjectionBlocked": true,
+    "governedCreateDraftSucceeded": true,
+    "creatorSelfApprovalBlockedSoD": true,
+    "independentDirectorApprovalSucceeded": true,
+    "rollbackDroppedFunctionCleanly": true,
+    "idempotentReForwardSucceeded": true
+  },
+  "verdict": "PASS"
+}

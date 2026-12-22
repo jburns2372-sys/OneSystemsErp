@@ -54,6 +54,8 @@ export function reconcileFinancialAndInventory({
   dbContainer = DEFAULT_CONTAINER,
   dbName = DEFAULT_DB,
   oracleBaselines = MASTER_ORACLE_BASELINES,
+  requirePopulatedTrainingScope = false,
+  snapshotOverride = null,
 } = {}) {
   const snapshotSql = `
     SELECT json_build_object(
@@ -212,8 +214,17 @@ export function reconcileFinancialAndInventory({
       ) t), '[]'::json),
 
       'subcontracts', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
-        SELECT sp.id, sp."projectId", sp."packageNumber", sp."contractAmount", sp.status,
-               COALESCE((SELECT SUM(sb."currentGross") FROM public."SubcontractBilling" sb WHERE sb."packageId" = sp.id), 0) AS "billedGross"
+        SELECT sp.id, sp."projectId", sp."packageNumber", sp."contractAmount", sp."retentionPct", sp.status,
+               (SELECT COUNT(*)::int FROM public."SubcontractorBOQItem" sbi JOIN public."AwardedBOQItem" abi ON abi.id=sbi."awardedBoqItemId" WHERE sbi."subcontractorId"=sp."subcontractorId" AND abi."projectId"=sp."projectId") AS "boqItemCount",
+               (SELECT COUNT(*)::int FROM public."SubcontractAccomplishment" sa WHERE sa."packageId"=sp.id AND sa.status='APPROVED') AS "approvedAccCount",
+               COALESCE((SELECT json_agg(json_build_object(
+                 'id', sb.id, 'billingNumber', sb."billingNumber", 'currentGross', sb."currentGross",
+                 'retentionDeduction', COALESCE(sb."retentionDeduction", 0), 'netPayable', sb."netPayable",
+                 'remainingBalance', sb."remainingBalance", 'status', sb.status, 'paymentStatus', sb."paymentStatus",
+                 'paidSum', COALESCE((SELECT SUM(pr."amountPaid") FROM public."PaymentRecord" pr WHERE pr."billingId"=sb.id), 0),
+                 'paymentCount', (SELECT COUNT(*)::int FROM public."PaymentRecord" pr WHERE pr."billingId"=sb.id),
+                 'ledgerCount', (SELECT COUNT(*)::int FROM public."ProjectCostLedger" pcl WHERE pcl."projectId"=sb."projectId" AND pcl."referenceDocumentType"='SUBCONTRACT_BILLING' AND pcl."referenceDocumentNo"=sb."billingNumber")
+               )) FROM public."SubcontractBilling" sb WHERE sb."packageId"=sp.id), '[]'::json) AS billings
         FROM public."SubcontractPackage" sp
       ) t), '[]'::json),
 
@@ -245,7 +256,7 @@ export function reconcileFinancialAndInventory({
     );
   `;
 
-  const data = runSqlJson({ dbContainer, dbName, sql: snapshotSql });
+  const data = snapshotOverride || runSqlJson({ dbContainer, dbName, sql: snapshotSql });
   const findings = [];
   const checks = [];
 
@@ -254,6 +265,31 @@ export function reconcileFinancialAndInventory({
   }
   function addCheck(id, passed, detail, metrics = {}) {
     checks.push({ id, status: passed ? 'PASS' : 'FAIL', detail, metrics });
+  }
+
+  // --- PRE-CHECK (Q36): Reject empty mandatory datasets BEFORE running arithmetic checks ---
+  if (requirePopulatedTrainingScope) {
+    const emptyErrors = [];
+    if (!data.projects?.length) emptyErrors.push('projects=0');
+    if (!data.awardedBoqItems?.length) emptyErrors.push('awardedBoqItems=0');
+    if (!data.billings?.length) emptyErrors.push('billings=0');
+    if (!data.expenses?.length) emptyErrors.push('expenses=0');
+    if (!data.subcontracts?.length) emptyErrors.push('subcontractPackages=0');
+    if (emptyErrors.length > 0) {
+      addFinding({
+        code: 'FIN_EMPTY_REQUIRED_DATASET',
+        scenarios: ['Q31', 'Q36'],
+        severity: 'CRITICAL',
+        module: 'Financial & Inventory Control Reconciler',
+        functionId: 'FN-014',
+        dependencyChains: ['C16'],
+        projectId: 'PORTFOLIO',
+        expected: 'Populated mandatory operational datasets',
+        actual: emptyErrors.join(', '),
+        variancePhp: 0,
+        detail: `Refusing false-pass financial reconciliation against empty required dataset(s): ${emptyErrors.join(', ')}`,
+      });
+    }
   }
 
   const projectMap = new Map(data.projects.map((p) => [p.id, p]));
@@ -1197,6 +1233,112 @@ export function reconcileFinancialAndInventory({
     const consolidatedExpenses = round2(data.expenses.reduce((s, e) => s + Number(e.amount || 0), 0));
     const consolidatedBilledGross = round2(data.billings.reduce((s, b) => s + Number(b.currentBillingAmount || 0), 0));
     const consolidatedCollected = round2(data.billings.reduce((s, b) => s + Number(b.paymentsSum || 0) + Number(b.paymentRecordsSum || 0), 0));
+
+    // Check 9b: Subcontracting Financial, Retention, Partial/Full Payment & Downstream Ledger Parity (Q32, Q33, Q39)
+    for (const sc of data.subcontracts || []) {
+      const scBillings = Array.isArray(sc.billings) ? sc.billings : [];
+      for (const sb of scBillings) {
+        const expectedNet = round2(Number(sb.currentGross || 0) - Number(sb.retentionDeduction || 0));
+        if (Math.abs(round2(sb.netPayable) - expectedNet) > TOLERANCE_PHP) {
+          addFinding({
+            code: 'FIN_SUBCONTRACT_NET_PAYABLE_VARIANCE',
+            scenarios: ['Q18', 'Q21'],
+            severity: 'CRITICAL',
+            module: 'M08 Subcontracting',
+            functionId: 'FN-021',
+            dependencyChains: ['C10', 'C16'],
+            projectId: sc.projectId,
+            expected: expectedNet,
+            actual: round2(sb.netPayable),
+            variancePhp: round2(Number(sb.netPayable) - expectedNet),
+            detail: `SubcontractBilling ${sb.billingNumber} netPayable (${sb.netPayable}) != gross (${sb.currentGross}) - retention (${sb.retentionDeduction})`,
+          });
+        }
+        const expectedRem = Math.max(0, round2(Number(sb.netPayable || 0) - Number(sb.paidSum || 0)));
+        if (Math.abs(round2(sb.remainingBalance) - expectedRem) > TOLERANCE_PHP) {
+          addFinding({
+            code: 'FIN_SUBCONTRACT_REMAINING_BALANCE_VARIANCE',
+            scenarios: ['Q18', 'Q20'],
+            severity: 'CRITICAL',
+            module: 'M08 Subcontracting',
+            functionId: 'FN-021',
+            dependencyChains: ['C10', 'C16'],
+            projectId: sc.projectId,
+            expected: expectedRem,
+            actual: round2(sb.remainingBalance),
+            variancePhp: round2(Number(sb.remainingBalance) - expectedRem),
+            detail: `SubcontractBilling ${sb.billingNumber} remainingBalance (${sb.remainingBalance}) != netPayable (${sb.netPayable}) - paidSum (${sb.paidSum})`,
+          });
+        }
+        if (Number(sb.paidSum || 0) > 0 && Number(sb.ledgerCount || 0) === 0) {
+          addFinding({
+            code: 'FIN_SUBCONTRACT_MISSING_COST_LEDGER_POSTING',
+            scenarios: ['Q39'],
+            severity: 'CRITICAL',
+            module: 'M08 Subcontracting',
+            functionId: 'FN-021',
+            dependencyChains: ['C10', 'C16'],
+            projectId: sc.projectId,
+            expected: '>= 1 ProjectCostLedger row',
+            actual: 0,
+            variancePhp: round2(sb.paidSum),
+            detail: `Paid SubcontractBilling ${sb.billingNumber} (PHP ${sb.paidSum}) lacks required downstream ProjectCostLedger posting`,
+          });
+        }
+      }
+    }
+
+    // Check 9c: Completed-Project VO-Inclusive Final Billing & Closeout Obligation Guard (Q37, Q38)
+    for (const p of data.projects || []) {
+      if (p.status !== 'COMPLETED') continue;
+      const projApprovedVo = round2(
+        (data.variationOrders || [])
+          .filter((v) => v.projectId === p.id && v.currentStatus === 'APPROVED')
+          .reduce((s, v) => s + Number(v.netVariationAmount || 0), 0)
+      );
+      const expectedRevised = round2(Number(p.contractAmount || 0) + projApprovedVo);
+      const billedGross = round2(
+        (data.billings || [])
+          .filter((b) => b.projectId === p.id)
+          .reduce((s, b) => s + Number(b.grossBilling ?? b.currentBillingAmount ?? 0), 0)
+      );
+      if (Math.abs(billedGross - expectedRevised) > TOLERANCE_PHP) {
+        addFinding({
+          code: 'FIN_CLOSEOUT_APPROVED_VARIATION_OMITTED_FROM_BILLING',
+          scenarios: ['Q37', 'Q38'],
+          severity: 'CRITICAL',
+          module: 'M16 Variation Orders / Project Closeout',
+          functionId: 'FN-024',
+          dependencyChains: ['C13', 'C14', 'C16'],
+          projectId: p.id,
+          expected: expectedRevised,
+          actual: billedGross,
+          variancePhp: round2(billedGross - expectedRevised),
+          detail: `COMPLETED project "${p.name}" final billed gross (PHP ${billedGross}) disagrees with approved revised contract incl. VOs (PHP ${expectedRevised})`,
+        });
+      }
+      const unpaidSub = round2(
+        (data.subcontracts || [])
+          .filter((sc) => sc.projectId === p.id)
+          .flatMap((sc) => sc.billings || [])
+          .reduce((s, sb) => s + Number(sb.remainingBalance || 0), 0)
+      );
+      if (unpaidSub > TOLERANCE_PHP) {
+        addFinding({
+          code: 'FIN_CLOSEOUT_UNRESOLVED_SUBCONTRACT_OBLIGATION',
+          scenarios: ['Q38'],
+          severity: 'CRITICAL',
+          module: 'M08 Subcontracting / Project Closeout',
+          functionId: 'FN-021',
+          dependencyChains: ['C10', 'C16'],
+          projectId: p.id,
+          expected: 0,
+          actual: unpaidSub,
+          variancePhp: unpaidSub,
+          detail: `COMPLETED project "${p.name}" still has PHP ${unpaidSub} unpaid subcontract AP balance`,
+        });
+      }
+    }
 
     addCheck(
       'FIN-09_CONSOLIDATED_ROLLUP_SUBCONTRACT_EQUIPMENT_AND_ORPHANS',

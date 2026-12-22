@@ -1,0 +1,177 @@
+{
+  "executedAt": "2026-12-22T00:44:59.331Z",
+  "directive": "Section 62.18 V1.2 (Section 11 — Additional Controlled Failure Qualification Q31-Q45)",
+  "isolatedNonDestructive": true,
+  "activeWalkthroughUntouched": true,
+  "applicableScenarios": 15,
+  "qualifiedPassed": 15,
+  "assuranceGaps": 0,
+  "verdict": "PASS",
+  "scenarios": [
+    {
+      "scenarioId": "Q31",
+      "title": "Required module contains zero transactions",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "MISSING_PURCHASE_ORDERS",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q32",
+      "title": "Subcontractor profile exists without a required subcontract package",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "SUBCONTRACTOR_PROFILE_WITHOUT_PACKAGE_AND_DOC_WITHOUT_TX",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q33",
+      "title": "Contract exists without required BOQ items or applicable milestones",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "SUBCONTRACT_MISSING_BOQ_ITEMS_OR_MILESTONES",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q34",
+      "title": "Accomplishment lacks mandatory supporting evidence",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "MISSING_OR_BROKEN_REQUIRED_TRAINING_DOCUMENT,ACCOMPLISHMENT_MISSING_SUPPORTING_EVIDENCE",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q35",
+      "title": "Required source training document is missing",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "MISSING_OR_BROKEN_REQUIRED_TRAINING_DOCUMENT,ACCOMPLISHMENT_MISSING_SUPPORTING_EVIDENCE",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q36",
+      "title": "Financial reconciliation fails closed against an empty mandatory dataset",
+      "gateCheckId": "FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "FIN_EMPTY_REQUIRED_DATASET",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q37",
+      "title": "Approved earned variation omitted from final closeout billing",
+      "gateCheckId": "FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "CLOSEOUT_OMITTED_APPROVED_VARIATION_FROM_FINAL_BILLING,PROJECT_MARKED_COMPLETED_WITH_UNRESOLVED_OBLIGATIONS",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q38",
+      "title": "Project marked completed with unresolved mandatory closeout obligations",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "CLOSEOUT_UNPAID_SUBCONTRACT_OBLIGATION,CLOSEOUT_UNRESOLVED_OBLIGATIONS,PROJECT_MARKED_COMPLETED_WITH_UNRESOLVED_OBLIGATIONS",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q39",
+      "title": "Paid subcontract billing lacks required downstream ProjectCostLedger posting",
+      "gateCheckId": "FINANCIAL_AND_INVENTORY_RECONCILIATION",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "FIN_SUBCONTRACT_MISSING_COST_LEDGER_POSTING",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q40",
+      "title": "Dashboard/global completion claim rejected when underlying mandatory data is incomplete",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "EQUIPMENT_MAINTENANCE_STUCK_IN_PROGRESS,DASHBOARD_FALSE_COMPLETION_CLAIM",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q41",
+      "title": "Mandatory dual-project scenario populated in only TRN-A and absent in TRN-B",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "SUBCONTRACTOR_PROFILE_WITHOUT_PACKAGE_AND_DOC_WITHOUT_TX",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q42",
+      "title": "Reused historical technical evidence rejected as substitute for mandatory training execution",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "REUSED_TECHNICAL_EVIDENCE_SUBSTITUTED_FOR_TRAINING",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q43",
+      "title": "Supporting subcontract document exists without required operational SubcontractPackage",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "SUBCONTRACTOR_PROFILE_WITHOUT_PACKAGE_AND_DOC_WITHOUT_TX",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q44",
+      "title": "Silently skipped mandatory test rejected (NOT ACCEPTED)",
+      "gateCheckId": "BUSINESS_SCENARIO_COMPLETENESS_AND_FALSE_PASS_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "MANDATORY_TEST_SILENTLY_SKIPPED",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    },
+    {
+      "scenarioId": "Q45",
+      "title": "Conflicting Production migration plan (#46-#57 instead of verified #14-#57) rejected",
+      "gateCheckId": "MIGRATION_EXECUTION_PLAN_CONSISTENCY_GUARD",
+      "controlPassed": true,
+      "failureDetected": true,
+      "diagnosticCode": "MIG_PLAN_CONFLICTS_WITH_VERIFIED_MANIFEST:SKIPPED_REQUIRED_MIGRATIONS: proposed start #46 skips required pending migrations starting at #14 (expected #14-#57) for PRODUCTION_DEPLOYED_C9240741",
+      "releaseGateBlocked": true,
+      "recoveryVerified": true,
+      "verdict": "QUALIFIED_PASS"
+    }
+  ]
+}

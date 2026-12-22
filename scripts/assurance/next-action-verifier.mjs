@@ -115,6 +115,18 @@ export function verifyNextActions({
         FROM public."PayrollPeriod"
       ) t), '[]'::json),
 
+      'subcontractPackages', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
+        SELECT sp.id, sp."packageNumber", sp.status, sp."projectId", sp."isLocked",
+               (SELECT COUNT(*)::int FROM public."SubcontractBilling" sb WHERE sb."packageId" = sp.id) AS "billingCount"
+        FROM public."SubcontractPackage" sp
+      ) t), '[]'::json),
+
+      'subcontractBillings', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
+        SELECT sb.id, sb."billingNumber", sb.status, sb."paymentStatus", sb."approvalStatus",
+               sb."projectId", sb."netPayable", sb."remainingBalance"
+        FROM public."SubcontractBilling" sb
+      ) t), '[]'::json),
+
       'docsByProject', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
         SELECT "projectId", COUNT(*)::int AS "docCount",
                COUNT(*) FILTER (WHERE "storageUri" IS NULL OR "storageUri" = '' OR "sha256Hash" IS NULL OR "sha256Hash" = '')::int AS "brokenDocs"
@@ -426,6 +438,49 @@ export function verifyNextActions({
       classification: pp.status === 'RELEASED' ? 'TERMINAL' : 'VALID_WAITING_EXTERNAL_DEPENDENCY',
       nextRole: pp.status === 'RELEASED' ? null : 'EXTERNAL_EMPLOYER_BANK_AUTHORITY (FN-022)',
       eligibleActors: eligibleProjectActors(pp.projectId, 'PAYROLL', 'canView').length,
+    });
+  }
+
+  // 7. Subcontract Packages & Billings (Section 62.18)
+  for (const sp of data.subcontractPackages || []) {
+    const isTerminal = sp.status === 'APPROVED' || sp.status === 'CLOSED';
+    const approvers = eligibleProjectActors(sp.projectId, 'SUBCONTRACTING', 'canApprove');
+    if (!isTerminal && approvers.length === 0) {
+      addFinding({
+        code: 'NEXT_ACTION_SUBCONTRACT_PACKAGE_NO_APPROVER',
+        scenarios: ['Q32'],
+        severity: 'CRITICAL',
+        module: 'M08 Subcontracting',
+        functionId: 'FN-021',
+        dependencyChains: ['C10'],
+        projectId: sp.projectId,
+        transactionId: sp.id,
+        detail: `SubcontractPackage ${sp.packageNumber} (${sp.status}) has 0 eligible approvers with SUBCONTRACTING.canApprove`,
+      });
+    }
+    recordTransition({
+      entity: 'SubcontractPackage',
+      id: sp.id,
+      ref: sp.packageNumber,
+      projectId: sp.projectId,
+      state: sp.status,
+      classification: isTerminal ? 'TERMINAL' : approvers.length > 0 ? 'VALID_WAITING_OR_NEXT_ACTION_READY' : 'STALLED_OR_BROKEN',
+      nextRole: isTerminal ? null : 'PROJECT_DIRECTOR (Approve Subcontract Package)',
+      eligibleActors: approvers.length,
+    });
+  }
+  for (const sb of data.subcontractBillings || []) {
+    const isTerminal = sb.status === 'PAID' && Number(sb.remainingBalance || 0) <= 0.01;
+    const payers = eligibleProjectActors(sb.projectId, 'PAYMENT_ISSUANCE', 'canApprove');
+    recordTransition({
+      entity: 'SubcontractBilling',
+      id: sb.id,
+      ref: sb.billingNumber,
+      projectId: sb.projectId,
+      state: `${sb.status}/${sb.paymentStatus}`,
+      classification: isTerminal ? 'TERMINAL' : 'VALID_WAITING_OR_NEXT_ACTION_READY',
+      nextRole: isTerminal ? null : 'FINANCE_OFFICER / PROJECT_DIRECTOR (Settle Remaining Balance)',
+      eligibleActors: payers.length,
     });
   }
 
