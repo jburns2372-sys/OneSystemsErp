@@ -418,7 +418,9 @@ router.post('/:id/approve', async (req, res) => {
         });
 
         let termDays = 0;
-        if (freshDeliv.po.supplier.paymentTerms) {
+        if (typeof freshDeliv.po.paymentTermsDays === 'number' && Number.isFinite(freshDeliv.po.paymentTermsDays) && freshDeliv.po.paymentTermsDays >= 0) {
+          termDays = freshDeliv.po.paymentTermsDays;
+        } else if (freshDeliv.po.supplier.paymentTerms) {
           const match = freshDeliv.po.supplier.paymentTerms.match(/(\d+)/);
           if (match) termDays = parseInt(match[1], 10);
         }

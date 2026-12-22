@@ -165,7 +165,7 @@ h1, h2, h3 {
 }
 
 @media print {
-  aside, header {
+  aside, header, .no-print-nav {
     display: none !important;
   }
   body > div {

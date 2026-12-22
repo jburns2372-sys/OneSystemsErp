@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import CanvassClientTabs from './CanvassClientTabs';
 import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
+import AccessRestrictedScreen from '@/components/navigation/AccessRestrictedScreen';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,7 @@ export default async function CanvassDetailsPage({ params }: { params: Promise<{
   if (!actor) return <Link href="/login">Sign in</Link>;
   const permissions = await getUserPermissions(actor.userId);
   if (!permissions.IS_ADMIN && !(permissions.PROCUREMENT as { canView?: boolean } | undefined)?.canView) {
-    return <p role="alert">Access restricted.</p>;
+    return <AccessRestrictedScreen title="ACCESS RESTRICTED" message="Your current role does not have permission to view Canvassing records." />;
   }
 
   const load = async () => {
@@ -176,10 +177,7 @@ export default async function CanvassDetailsPage({ params }: { params: Promise<{
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <Link href="/procurement/canvassing" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.9rem' }}>
-            ← Back to Canvassing Dashboard
-          </Link>
-          <h1 style={{ color: 'var(--accent-color)', margin: '10px 0 0 0', textShadow: '0 0 10px var(--accent-glow)' }}>
+          <h1 style={{ color: 'var(--accent-color)', margin: '0', textShadow: '0 0 10px var(--accent-glow)' }}>
             Canvass #{canvass.canvassNumber}
           </h1>
           <p style={{ color: 'var(--text-secondary)', margin: '5px 0 0 0' }}>

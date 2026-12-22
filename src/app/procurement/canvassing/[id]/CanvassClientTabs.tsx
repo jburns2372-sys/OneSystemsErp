@@ -918,7 +918,14 @@ export default function CanvassClientTabs({
                     {q.aiRank ? <span style={{ marginLeft: '8px', fontSize: '0.8rem', color: '#c4b5fd' }}>Rank #{q.aiRank}</span> : null}
                   </h4>
                   <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}>Total: <strong style={{ color: '#fff' }}>₱{q.totalAmount.toLocaleString()}</strong></p>
-                  <p style={{ margin: '5px 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Delivery: {q.deliveryPeriod || 'Not provided'} | Payment: {q.paymentTerms || 'Not provided'}</p>
+                  <p style={{ margin: '5px 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                    Delivery: {q.deliveryPeriod || <strong style={{ color: '#f59e0b' }}>Missing (required)</strong>} | Payment: {q.paymentTerms || <strong style={{ color: '#f59e0b' }}>Missing (required)</strong>}
+                  </p>
+                  {(!q.deliveryPeriod || !q.paymentTerms) && (
+                    <p data-testid={`quote-incomplete-badge-${q.supplierId}`} style={{ margin: '4px 0', fontSize: '0.78rem', color: '#fbbf24' }}>
+                      ⚠️ Incomplete commercial terms — complete before running AI Tabulation.
+                    </p>
+                  )}
                   {q.aiRationale && <p style={{ margin: '5px 0', color: '#c4b5fd', fontSize: '0.8rem' }}>{q.aiRationale}</p>}
                   <p style={{ margin: '5px 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Status: {q.status}</p>
 
@@ -962,7 +969,7 @@ export default function CanvassClientTabs({
               lineHeight: 1.5,
             }}
           >
-            <strong>How AI Tabulation &amp; Recommendation Works:</strong> Running comparison calculates weighted scores (<strong>60% Price</strong>, <strong>20% Delivery Period</strong>, <strong>20% Payment Terms</strong>), ranks all complete supplier quotations, and <strong>proposes the highest-scoring supplier</strong> for independent Project Manager endorsement and Project Director approval. It does <strong>not</strong> endorse, approve, or award the order. Ties select no supplier. Editing any quotation clears prior results so comparison must be re-run.
+            <strong>How AI Tabulation &amp; Recommendation Works:</strong> Running comparison calculates weighted scores (<strong>60% Price</strong>, <strong>20% Delivery Period</strong>, <strong>20% Payment Terms</strong>), ranks all complete supplier quotations, and <strong>proposes the highest-scoring supplier</strong> for independent Project Manager endorsement and Project Director approval. It does <strong>not</strong> endorse, approve, or award the order. Missing or unrecognized delivery/payment terms are strictly blocked (never given a silent neutral score). Ties select no supplier. Editing any quotation clears prior results so comparison must be re-run.
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>

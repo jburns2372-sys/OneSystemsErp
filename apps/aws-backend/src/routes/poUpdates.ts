@@ -43,6 +43,13 @@ router.post('/updatePOStatus', async (req, res) => {
       .map((i) => i.canonicalResourceId)
       .filter((x): x is string => Boolean(x));
 
+    if (status === 'FOR_REVIEW') {
+      return res.status(409).json({
+        success: false,
+        error: 'UBOQ_USE_DEDICATED_PO_SUBMIT: Purchase Order submission must run via /api/procurement/po/:poId/submit so all pre-submission safeguards and audit events execute atomically.',
+      });
+    }
+
     if (govResourceIds.length > 0) {
       if (status === 'APPROVED') {
         return res.status(409).json({

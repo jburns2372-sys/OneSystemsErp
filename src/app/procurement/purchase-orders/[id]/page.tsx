@@ -3,50 +3,125 @@ import Link from 'next/link';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { getUserPermissions } from '@/lib/permissions';
+import { parseDeliveryPeriod, parsePaymentTerms } from '@/lib/procurement/commercialTerms';
 import PrintOrder from './PrintOrder';
 import PurchaseOrderWorkflowActions from './PurchaseOrderWorkflowActions';
 import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
+import AccessRestrictedScreen from '@/components/navigation/AccessRestrictedScreen';
 
 export const dynamic = 'force-dynamic';
+
+function safeJson(raw: string | null | undefined): any {
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
 
 export default async function PurchaseOrderDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
   const actor = await verifyOperationalSession();
   if (!actor) return <Link href="/login">Sign in</Link>;
-  const {userId,role,sessionVersion} = actor;
+  const { userId, role, sessionVersion } = actor;
   const permissions = await getUserPermissions(userId);
-  if (!permissions.IS_ADMIN && !permissions.PURCHASE_ORDER?.canView) return <p role="alert">Purchase order access restricted.</p>;
+  if (!permissions.IS_ADMIN && !permissions.PURCHASE_ORDER?.canView) {
+    return <AccessRestrictedScreen title="ACCESS RESTRICTED" message="Your current role does not have permission to view Purchase Orders." />;
+  }
   const load = async () => {
-    const [owner] = await prisma.$queryRaw<Array<{proj:string|null}>>`SELECT public.uboq_resolve_po_id_project(${id}::text) AS proj`;
+    const [owner] = await prisma.$queryRaw<Array<{ proj: string | null }>>`SELECT public.uboq_resolve_po_id_project(${id}::text) AS proj`;
     const projectId = owner?.proj;
     if (!projectId) return null;
-    return withUboqRlsContext({userId,sessionVersion,projectId},async () => {
-      await assertProjectGraphOwnership(prisma,{userId,userRole:role,projectId,poId:id});
-      return prisma.purchaseOrder.findFirst({
-        where:{id,mr:{projectId},OR:[{canvassFormId:null},{canvassForm:{projectId}}]},
-        include:{
-          preparer:{select:{id:true,name:true,role:true}},
-          approver:{select:{id:true,name:true,role:true}},
-          supplier:{select:{name:true,contactPerson:true,email:true}},
-          mr:{select:{mrNumber:true,projectId:true,project:{select:{name:true}}}},
-          canvassForm:{select:{canvassNumber:true}},
-          items:{include:{consolidatedBoqItem:{select:{itemCode:true,description:true,unit:true}},canonicalResource:{select:{resourceCode:true,resourceDescription:true,resourceUomNormalized:true}}}}
-        }
+    return withUboqRlsContext({ userId, sessionVersion, projectId }, async () => {
+      await assertProjectGraphOwnership(prisma, { userId, userRole: role, projectId, poId: id });
+      const po = await prisma.purchaseOrder.findFirst({
+        where: { id, mr: { projectId }, OR: [{ canvassFormId: null }, { canvassForm: { projectId } }] },
+        include: {
+          preparer: { select: { id: true, name: true, role: true } },
+          approver: { select: { id: true, name: true, role: true } },
+          supplier: { select: { name: true, contactPerson: true, email: true, isVatable: true, paymentTerms: true } },
+          mr: { select: { mrNumber: true, projectId: true, project: { select: { name: true } } } },
+          canvassForm: {
+            select: {
+              id: true,
+              canvassNumber: true,
+              preparedById: true,
+              quotations: { select: { supplierId: true, deliveryPeriod: true, paymentTerms: true } },
+            },
+          },
+          items: { include: { consolidatedBoqItem: { select: { itemCode: true, description: true, unit: true } }, canonicalResource: { select: { resourceCode: true, resourceDescription: true, resourceUomNormalized: true } } } },
+        },
       });
+      if (!po) return null;
+
+      const auditIds = [po.id, po.canvassFormId].filter((x): x is string => Boolean(x));
+      const logs = await prisma.auditLog.findMany({
+        where: { transactionId: { in: auditIds } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+      const legacyWf = po.canvassFormId
+        ? await prisma.transactionWorkflow.findFirst({
+            where: { transactionId: po.canvassFormId, currentStatus: 'APPROVED', approvedBy: { not: null } },
+          })
+        : null;
+
+      return { po, logs, legacyWf };
     });
   };
-  const po = await load().catch(() => null);
+  const loaded = await load().catch(() => null);
+  const po = loaded?.po || null;
   if (!po) return <section role="alert"><h2>Unable to open purchase order</h2>
     <p>Check the order list and project access before generating another order.</p>
     <Link href="/procurement/purchase-orders">Open purchase orders</Link></section>;
 
+  const logs = loaded?.logs || [];
+  const legacyWf = loaded?.legacyWf || null;
+  const poComLog = logs.find((l) => l.transactionId === po.id && l.actionType === 'PO_COMMERCIAL_TERMS_UPDATED');
+  const poComPayload = safeJson(poComLog?.newValue);
+  const canvLogs = po.canvassFormId ? logs.filter((l) => l.transactionId === po.canvassFormId) : [];
+
+  const latestReset = canvLogs.find((l) => l.actionType === 'CANVASS_QUOTATION_UPDATED' || l.actionType === 'CANVASS_RETURNED');
+  const resetAtMs = latestReset ? new Date(latestReset.createdAt).getTime() : 0;
+  const recLog = canvLogs.find((l) => l.actionType === 'CANVASS_COMPARE_AND_RECOMMEND' && new Date(l.createdAt).getTime() >= resetAtMs);
+  const endLog = canvLogs.find((l) => l.actionType === 'CANVASS_ENDORSED' && new Date(l.createdAt).getTime() >= (recLog ? new Date(recLog.createdAt).getTime() : resetAtMs));
+  const appLog = canvLogs.find((l) => l.actionType === 'CANVASS_APPROVED' && new Date(l.createdAt).getTime() >= (endLog ? new Date(endLog.createdAt).getTime() : resetAtMs));
+  const ratifyLog = canvLogs.find((l) => l.actionType === 'CANVASS_LEGACY_APPROVAL_RATIFIED');
+  const latestSup = canvLogs.find((l) => l.actionType === 'CANVASS_COMMERCIAL_SUPPLEMENT');
+  const latestReviewCleared = canvLogs.find((l) => l.actionType === 'CANVASS_COMMERCIAL_REVIEW_CLEARED');
+  const supPayload = safeJson(latestSup?.newValue);
+  const commercialReviewPending = Boolean(
+    supPayload?.commercialReviewRequired &&
+      (!latestReviewCleared || new Date(latestReviewCleared.createdAt).getTime() < new Date(latestSup!.createdAt).getTime())
+  );
+
+  let approvalEvidenceClass = 'DIRECT_PURCHASE_EXEMPTION';
+  if (po.canvassFormId) {
+    if (recLog && endLog && appLog) approvalEvidenceClass = 'VERIFIED_AUDIT_CHAIN';
+    else if (legacyWf) approvalEvidenceClass = 'VERIFIED_LEGACY_WORKFLOW';
+    else if (ratifyLog) approvalEvidenceClass = 'PRESENT_DAY_RATIFIED';
+    else approvalEvidenceClass = 'LEGACY_APPROVAL_EVIDENCE_UNAVAILABLE';
+  }
+
+  const winningQuote = po.canvassForm?.quotations.find((q) => q.supplierId === po.supplierId);
+  const supWin = Array.isArray(supPayload?.quotations)
+    ? supPayload.quotations.find((q: any) => q.supplierId === po.supplierId)
+    : null;
+  const rawDeliv = poComPayload?.deliveryCommitment || supWin?.deliveryPeriod || winningQuote?.deliveryPeriod || (po.deliveryDate ? 'On-hand' : null);
+  const rawPay =
+    poComPayload?.paymentTerms ||
+    supWin?.paymentTerms ||
+    winningQuote?.paymentTerms ||
+    (typeof po.paymentTermsDays === 'number' ? (po.paymentTermsDays === 0 ? 'COD' : `${po.paymentTermsDays} Days after Delivery`) : null);
+  const parsedDeliv = parseDeliveryPeriod(rawDeliv);
+  const parsedPay = parsePaymentTerms(rawPay);
+
+  const canRatifyLegacyCanvass =
+    !permissions.IS_GUEST_USER &&
+    Boolean(permissions.IS_ADMIN || permissions.PROCUREMENT?.canApprove) &&
+    Boolean(po.canvassFormId) &&
+    po.canvassForm?.preparedById !== userId;
+
   return (
     <div style={{ padding: 'clamp(10px, 3vw, 20px)', maxWidth: '1000px', width: '100%', boxSizing: 'border-box', margin: '0 auto', overflowX: 'hidden' }}>
-      <Link href="/procurement/purchase-orders" style={{ color: 'var(--text-secondary)', textDecoration: 'none', marginBottom: '20px', display: 'inline-block' }}>
-        ← Back to Purchase Orders
-      </Link>
-      
       <div className="glass-card" style={{ padding: 'clamp(16px, 4vw, 40px)', overflowX: 'hidden' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', borderBottom: '2px solid var(--glass-border)', paddingBottom: '20px', marginBottom: '20px' }}>
           <div>
@@ -82,6 +157,7 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
             <h4 style={{ margin: '0 0 10px 0', color: 'var(--accent-color)' }}>Financial Details</h4>
             <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}><strong>Total Amount:</strong> ₱{po.totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
             <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}><strong>Net Amount:</strong> ₱{po.netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+            <p style={{ margin: '5px 0', color: 'var(--text-secondary)' }}><strong>VAT Amount:</strong> ₱{Number(po.vatAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
           </div>
         </div>
 
@@ -135,11 +211,27 @@ export default async function PurchaseOrderDetailsPage({ params }: { params: Pro
         <PurchaseOrderWorkflowActions
           poId={po.id}
           poNumber={po.poNumber}
+          poUpdatedAtIso={new Date(po.updatedAt).toISOString()}
+          canvassFormId={po.canvassFormId}
+          canvassNumber={po.canvassForm?.canvassNumber || null}
           status={po.status}
           canSubmit={!permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canSubmit || permissions.PURCHASE_ORDER?.canCreate)}
+          canEditDraft={!permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canEditDraft || permissions.PURCHASE_ORDER?.canCreate)}
           canApprove={!permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PURCHASE_ORDER?.canApprove)}
+          canRatifyLegacyCanvass={canRatifyLegacyCanvass}
           isSelfPreparer={Boolean(po.preparerId && po.preparerId === userId)}
           canReceiveDelivery={!permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.DELIVERY_RECEIVING?.canCreate)}
+          supplierIsVatable={Boolean(po.supplier?.isVatable)}
+          hasZeroVat={Number(po.vatAmount || 0) === 0}
+          commercialSummary={{
+            deliveryCommitment: parsedDeliv.valid ? (parsedDeliv.normalized || parsedDeliv.raw) : null,
+            paymentTerms: parsedPay.valid ? (parsedPay.normalized || parsedPay.raw) : null,
+            paymentTermsDays: parsedPay.valid ? parsedPay.paymentTermsDays : po.paymentTermsDays,
+            paymentTrigger: parsedPay.valid ? parsedPay.trigger : null,
+            termsComplete: parsedDeliv.valid && parsedPay.valid,
+            approvalEvidenceClass,
+            commercialReviewPending,
+          }}
         />
 
         <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '15px' }}>

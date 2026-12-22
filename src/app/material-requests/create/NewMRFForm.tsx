@@ -3,6 +3,7 @@
 import React, { useState, useTransition, useRef } from 'react';
 import { generateMRFFromConsolidated } from '@/app/actions/mutations';
 import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
+import { useUnsavedChangesGuard } from '@/components/navigation/NavigationHistoryProvider';
 import { useRouter } from 'next/navigation';
 
 interface ConsolidatedItem {
@@ -240,6 +241,8 @@ export default function NewMRFForm({
   const selectedPhysicalList = resourceAccounts.filter((acct) => selectedItems.has(acct.id));
   const selectedCount = isPhysicalResourceMode ? selectedPhysicalList.length : selectedItemsList.length;
   const isOnBehalfOf = Boolean(currentUserId && requesterId && requesterId !== currentUserId);
+  const isFormDirty = selectedItems.size > 0 || purpose.trim().length > 0;
+  useUnsavedChangesGuard('mrf-create-form', isFormDirty && !isPending);
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '30px' }}>

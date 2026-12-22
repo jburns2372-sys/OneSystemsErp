@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { getUserPermissions } from '@/lib/permissions';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { evaluateWeightedQuotations } from '@/lib/procurement/commercialTerms';
 
 export async function POST(req: Request) {
   try {
@@ -77,73 +78,62 @@ export async function POST(req: Request) {
         return NextResponse.json({success:false,error:'Check that every supplier quoted all required quantities with positive prices.'},{status:409});
       }
 
-      // Helper functions for scoring
-      const parseDeliveryScore = (d: string | null) => {
-        if (!d) return 50;
-        if (d.includes('On-hand')) return 100;
-        if (/\b7 Days\b/i.test(d)) return 90;
-        if (d.includes('14 Days')) return 80;
-        if (d.includes('30 Days')) return 60;
-        if (d.includes('45 Days')) return 40;
-        return 50;
-      };
+      const evaluation = evaluateWeightedQuotations(
+        canvass.quotations.map((q) => ({
+          quotationId: q.id,
+          supplierId: q.supplierId,
+          supplierName: q.supplier.name,
+          totalAmount: q.totalAmount,
+          deliveryPeriod: q.deliveryPeriod,
+          paymentTerms: q.paymentTerms,
+        }))
+      );
 
-      const parsePaymentScore = (p: string | null) => {
-        if (!p) return 50;
-        if (p.includes('60 Days')) return 100;
-        if (p.includes('30 Days')) return 90;
-        if (p.includes('15 Days')) return 80;
-        if (p.includes('50%')) return 70;
-        if (p.includes('COD')) return 50;
-        return 50;
-      };
+      if (!evaluation.valid) {
+        const detail = evaluation.incomplete
+          .map((inc) => `${inc.supplierName}: ${inc.issues.join(' ')}`)
+          .join(' | ');
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'COMMERCIAL_TERMS_INCOMPLETE',
+            error: `Cannot generate final AI supplier recommendation with missing or unrecognized commercial terms. Complete delivery period and payment terms first: ${detail}`,
+            incompleteQuotations: evaluation.incomplete,
+          },
+          { status: 409 }
+        );
+      }
 
-      const minPrice = Math.min(...canvass.quotations.map(q => q.totalAmount));
-
-      // Calculate score for each
-      const scoredQuotations = canvass.quotations.map(q => {
-        const priceScore = (minPrice / q.totalAmount) * 100;
-        const deliveryScore = parseDeliveryScore(q.deliveryPeriod);
-        const paymentScore = parsePaymentScore(q.paymentTerms);
-      
-        const totalScore = (priceScore * 0.6) + (deliveryScore * 0.2) + (paymentScore * 0.2);
-        return { ...q, score: totalScore, priceScore, deliveryScore, paymentScore };
-      });
-
-      // Sort by score descending
-      scoredQuotations.sort((a, b) => b.score - a.score);
-      const recommendedQuotation = scoredQuotations[0];
-
-      const money = (value:number) => value.toLocaleString('en-PH',{style:'currency',currency:'PHP'});
-      const tied = scoredQuotations.filter(q=>q.score===recommendedQuotation.score).length>1;
-      const ranked = scoredQuotations.map(q=>({
-        ...q,
-        rank:1+scoredQuotations.filter(other=>other.score>q.score).length,
-        rationale:'Price '+q.priceScore.toFixed(2)+'/100 · Delivery '+q.deliveryScore+'/100 · Payment '+q.paymentScore+'/100'
-      }));
+      const { tied, ranked, recommendedSupplierId } = evaluation;
+      const minPrice = Math.min(...canvass.quotations.map((q) => q.totalAmount));
+      const money = (value: number) => value.toLocaleString('en-PH', { style: 'currency', currency: 'PHP' });
+      const topQuoted = ranked[0];
       const summary = [
-        'Supplier comparison · '+canvass.canvassNumber,
-        'Weighted scores use price (60%), delivery (20%) and payment (20%).',
-        'Missing or unrecognized terms receive 50/100. Original documents have not been verified by this comparison.',
+        'Supplier comparison · ' + canvass.canvassNumber,
+        'Weighted scores use Price (60%), Delivery Period (20%), and Payment Terms (20%).',
+        'All supplier delivery commitments and payment terms passed validation. Original supplier documents should still be verified prior to independent endorsement.',
         '',
-        ...ranked.map(q=>[
-          '#'+q.rank+'  '+q.supplier.name+' · '+money(q.totalAmount)+' · '+q.score.toFixed(2)+'/100',
-          'Delivery: '+(q.deliveryPeriod || 'Not provided')+' · Payment: '+(q.paymentTerms || 'Not provided'),
-          q.rationale+' · Above lowest quote: '+money(q.totalAmount-minPrice),''
+        ...ranked.map((q) => [
+          '#' + q.rank + '  ' + q.supplierName + ' · ' + money(q.totalAmount) + ' · ' + q.totalScore.toFixed(2) + '/100',
+          'Delivery: ' + (q.delivery.normalized || q.delivery.raw) + ' · Payment: ' + (q.payment.normalized || q.payment.raw),
+          q.rationale + ' · Above lowest quote: ' + money(q.totalAmount - minPrice),
+          '',
         ].join('\n')),
-        tied ? 'Top scores are tied. Review quotations before selecting a supplier.' :
-          'Highest weighted score: '+recommendedQuotation.supplier.name+'. Confirm terms and specifications before endorsement.'
+        tied
+          ? 'Top scores are tied. Review quotations before selecting a supplier.'
+          : 'Highest weighted score: ' + topQuoted.supplierName + '. Confirm terms and specifications before independent endorsement.',
       ].join('\n');
 
+      const quoteUpdatedMap = new Map(canvass.quotations.map((q) => [q.id, q.updatedAt]));
       for (const q of ranked) {
         await tx.supplierQuotation.update({
-          where:{id:q.id,canvassFormId:canvassId,updatedAt:q.updatedAt},
-          data:{isRecommended:!tied && q.rank===1,aiRank:q.rank,aiRationale:q.rationale}
+          where: { id: q.quotationId, canvassFormId: canvassId, updatedAt: quoteUpdatedMap.get(q.quotationId) },
+          data: { isRecommended: q.isRecommended, aiRank: q.rank, aiRationale: q.rationale },
         });
       }
       await tx.canvassForm.update({
-        where:{id:canvassId,projectId,status:'DRAFT',updatedAt:canvass.updatedAt},
-        data:{aiSummary:summary,recommendedSupplierId:tied ? null : recommendedQuotation.supplierId}
+        where: { id: canvassId, projectId, status: 'DRAFT', updatedAt: canvass.updatedAt },
+        data: { aiSummary: summary, recommendedSupplierId },
       });
       await tx.auditLog.create({
         data: {
@@ -155,23 +145,46 @@ export async function POST(req: Request) {
           newValue: JSON.stringify({
             canvassNumber: canvass.canvassNumber,
             projectId,
-            recommendedSupplierId: tied ? null : recommendedQuotation.supplierId,
-            recommendedSupplierName: tied ? null : recommendedQuotation.supplier.name,
+            recommendedSupplierId,
+            recommendedSupplierName: tied ? null : topQuoted.supplierName,
             tied,
             quotationCount: ranked.length,
-            topScore: Number(recommendedQuotation.score.toFixed(2)),
+            topScore: Number(topQuoted.totalScore.toFixed(2)),
+            rankings: ranked.map((r) => ({
+              rank: r.rank,
+              supplierId: r.supplierId,
+              supplierName: r.supplierName,
+              totalAmount: r.totalAmount,
+              deliveryPeriod: r.delivery.normalized,
+              paymentTerms: r.payment.normalized,
+              paymentTermsDays: r.payment.paymentTermsDays,
+              paymentTrigger: r.payment.trigger,
+              priceScore: Number(r.priceScore.toFixed(2)),
+              deliveryScore: r.deliveryScore,
+              paymentScore: r.paymentScore,
+              totalScore: Number(r.totalScore.toFixed(2)),
+            })),
           }),
           remarks: tied
-            ? `AI comparison completed on ${canvass.canvassNumber} with tied top score (${recommendedQuotation.score.toFixed(2)}/100); no winner selected.`
-            : `AI comparison proposed ${recommendedQuotation.supplier.name} (${recommendedQuotation.score.toFixed(2)}/100) on ${canvass.canvassNumber}; awaiting independent endorsement.`,
+            ? `AI comparison completed on ${canvass.canvassNumber} with tied top score (${topQuoted.totalScore.toFixed(2)}/100); no winner selected.`
+            : `AI comparison proposed ${topQuoted.supplierName} (${topQuoted.totalScore.toFixed(2)}/100) on ${canvass.canvassNumber}; awaiting independent endorsement.`,
         },
       });
       return NextResponse.json({
         success: true,
         summary,
         tied,
-        recommendedSupplierId: tied ? null : recommendedQuotation.supplierId,
+        recommendedSupplierId,
         recommendedById: actor.userId,
+        rankings: ranked.map((r) => ({
+          rank: r.rank,
+          supplierId: r.supplierId,
+          supplierName: r.supplierName,
+          totalScore: Number(r.totalScore.toFixed(2)),
+          priceScore: Number(r.priceScore.toFixed(2)),
+          deliveryScore: r.deliveryScore,
+          paymentScore: r.paymentScore,
+        })),
       });
     }, { isolationLevel:'Serializable',timeout:15000 }));
   } catch (error: unknown) {

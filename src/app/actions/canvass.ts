@@ -114,6 +114,55 @@ export async function returnCanvassRecommendation(canvassId: string, reason: str
   return res;
 }
 
+export async function addCanvassCommercialSupplement(
+  canvassId: string,
+  payload: {
+    quotations: Array<{ supplierId: string; quotationId?: string; deliveryPeriod: string; paymentTerms: string }>;
+    sourceDocument?: string;
+    evidenceRef: string;
+    reason: string;
+    verificationStatus?: string;
+  }
+) {
+  const res = await fetchWithAuth(`/api/canvass/${canvassId}/commercial-supplement`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  if (res?.success) {
+    revalidatePath(`/procurement/canvassing/${canvassId}`);
+    revalidatePath('/procurement/purchase-orders');
+  }
+  return res;
+}
+
+export async function reviewCanvassCommercialSupplement(
+  canvassId: string,
+  decision: 'CLEAR_KEEP_SUPPLIER' | 'REOPEN_REQUIRED',
+  reason: string
+) {
+  const res = await fetchWithAuth(`/api/canvass/${canvassId}/commercial-review`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, reason }),
+  });
+  if (res?.success) {
+    revalidatePath(`/procurement/canvassing/${canvassId}`);
+    revalidatePath('/procurement/purchase-orders');
+  }
+  return res;
+}
+
+export async function ratifyLegacyCanvassApproval(canvassId: string, reason: string) {
+  const res = await fetchWithAuth(`/api/canvass/${canvassId}/ratify-legacy-approval`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+  if (res?.success) {
+    revalidatePath(`/procurement/canvassing/${canvassId}`);
+    revalidatePath('/procurement/purchase-orders');
+  }
+  return res;
+}
+
 export async function deleteCanvass(canvassId: string) {
   const result = await fetchWithAuth(`/api/canvass/${canvassId}`, {
     method: 'DELETE'

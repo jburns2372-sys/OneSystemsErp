@@ -54,16 +54,46 @@ function sanitizePoError(raw: string, status: number): string {
 async function fetchWithAuthSafe<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const response = await fetchAuthenticatedBackend(endpoint, { ...options, signal: AbortSignal.timeout(25000) });
   if (!response.ok) {
-    let rawMsg = '';
+    let parsed: any = null;
     try {
-      const parsed = await response.json();
-      rawMsg = parsed?.error || parsed?.message || '';
+      parsed = await response.json();
     } catch {
-      rawMsg = '';
+      parsed = null;
     }
-    return { success: false, status: response.status, error: sanitizePoError(rawMsg, response.status) } as T;
+    const rawMsg = parsed?.error || parsed?.message || '';
+    return {
+      success: false,
+      status: response.status,
+      code: parsed?.code || null,
+      error: sanitizePoError(rawMsg, response.status),
+      validationFailures: Array.isArray(parsed?.validationFailures) ? parsed.validationFailures : [],
+      approvalEvidenceClass: parsed?.approvalEvidenceClass || null,
+    } as T;
   }
   return response.json();
+}
+
+export async function updatePoCommercialTerms(
+  poId: string,
+  payload: {
+    deliveryCommitment: string;
+    paymentTerms: string;
+    deliveryDate?: string | null;
+    applyVatBreakdown?: boolean;
+    evidenceRef: string;
+    reason: string;
+    expectedUpdatedAt?: string;
+  }
+) {
+  const result = await fetchWithAuthSafe(`/api/procurement/po/${poId}/commercial-terms`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  if (result.success) {
+    revalidatePath(`/procurement/purchase-orders/${poId}`);
+    revalidatePath('/procurement/purchase-orders');
+  }
+  return result;
 }
 
 export async function approvePurchaseOrder(poId: string) {

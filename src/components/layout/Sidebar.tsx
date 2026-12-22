@@ -5,7 +5,17 @@ import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { logout } from '@/app/actions/auth';
 
-export default function Sidebar({ permissions = {}, user }: { permissions?: Record<string, any>, user?: { name?: string | null, email?: string | null } | null }) {
+const EXECUTIVE_ALLOWED_ROLES = new Set([
+  'SYSTEM_ADMIN',
+  'SUPER_ADMIN',
+  'PROJECT_DIRECTOR',
+  'DIRECTORS',
+  'PROJECT_MANAGER',
+  'ADMINISTRATOR',
+  'ADMIN',
+]);
+
+export default function Sidebar({ permissions = {}, user }: { permissions?: Record<string, any>, user?: { name?: string | null, email?: string | null, role?: string | null } | null }) {
   const pathname = usePathname();
   const isCollectionsRoute = pathname === '/collections' || pathname?.startsWith('/collections/');
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -34,12 +44,13 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     icon: string;
     moduleKey?: string;
     adminOnly?: boolean;
+    executiveOnly?: boolean;
     subItems?: { name: string; href: string }[];
   }
 
   const links: SidebarLink[] = [
     { name: 'Dashboard', href: '/', icon: '⌂', moduleKey: 'DASHBOARD' },
-    { name: 'Executive', href: '/executive/home', icon: '👑', moduleKey: 'PROJECT_MANAGEMENT' },
+    { name: 'Executive', href: '/executive/home', icon: '👑', moduleKey: 'PROJECT_MANAGEMENT', executiveOnly: true },
     { name: 'Projects', href: '/projects', icon: '🏗️', moduleKey: 'PROJECT_MANAGEMENT' },
     { name: 'Procurement', href: '/procurement', icon: '🛒', moduleKey: 'PROCUREMENT' },
     { name: 'Inventory', href: '/inventory', icon: '📦', moduleKey: 'INVENTORY' },
@@ -61,6 +72,12 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
 
   const visibleLinks = links.filter(link => {
     if (link.adminOnly) return Boolean(permissions?.IS_ADMIN);
+    if (link.executiveOnly) {
+      if (permissions?.IS_GUEST_USER) return false;
+      if (permissions?.IS_ADMIN) return true;
+      const roleCode = String(user?.role || '').toUpperCase();
+      return EXECUTIVE_ALLOWED_ROLES.has(roleCode) && Boolean(permissions?.PROJECT_MANAGEMENT?.canView);
+    }
     if (link.moduleKey === 'DASHBOARD') return true;
     if (permissions?.IS_ADMIN) return true;
     if (!link.moduleKey) return true;

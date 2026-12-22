@@ -5,6 +5,7 @@ import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/proj
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import GeneratePOForm from './GeneratePOForm';
+import AccessRestrictedScreen from '@/components/navigation/AccessRestrictedScreen';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,7 @@ export default async function NewPurchaseOrderPage({ searchParams }: { searchPar
   if (!actor) redirect('/login');
   const permissions = await getUserPermissions(actor.userId);
   if (permissions.IS_GUEST_USER || (!permissions.IS_ADMIN && !permissions.PURCHASE_ORDER?.canCreate)) {
-    return <p role="alert" style={{ padding: '40px', color: '#ef4444' }}>Access restricted. Purchase Order creation permission is required.</p>;
+    return <AccessRestrictedScreen title="ACCESS RESTRICTED" message="Your current role does not have permission to generate Purchase Orders." />;
   }
 
   const params = await searchParams;

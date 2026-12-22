@@ -2,6 +2,7 @@ import React from 'react';
 import PrintOverview from './PrintOverview';
 import ProjectCoverage from '../../ProjectCoverage';
 import { getPreviewCoverage, getCompanyOverview } from '@/app/actions/executiveActions';
+import AccessRestrictedScreen from '@/components/navigation/AccessRestrictedScreen';
 import Link from 'next/link';
 
 export const metadata = {
@@ -71,12 +72,30 @@ export default async function ExecutiveHomePage() {
         </div>
       </div>
 
-      {/* Error State */}
+      {/* Controlled Access-Denied / Error Recovery State */}
       {error && (
-        <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '16px' }}>
-          <h3 style={{ margin: 0, color: '#991b1b', fontSize: '1rem', fontWeight: 600 }}>Failed to load data</h3>
-          <p style={{ margin: '4px 0 0', color: '#b91c1c', fontSize: '0.875rem' }}>{error}</p>
-        </div>
+        error.includes('Executive access required') || error.includes('Account inactive') || error.includes('Session token missing') ? (
+          <AccessRestrictedScreen
+            title="ACCESS RESTRICTED"
+            message={
+              error.includes('Session token missing')
+                ? 'Your session has expired. Sign in again or return to the Main ERP.'
+                : 'Your current role does not have permission to access the Executive Command Center.'
+            }
+            variant="light"
+            fallbackHref="/"
+            fallbackLabel="Main ERP"
+            showSignIn={error.includes('Session token missing')}
+          />
+        ) : (
+          <AccessRestrictedScreen
+            title="EXECUTIVE DATA UNAVAILABLE"
+            message={error}
+            variant="light"
+            fallbackHref="/"
+            fallbackLabel="Main ERP"
+          />
+        )
       )}
 
       {/* Critical AI Alerts Section */}

@@ -3,9 +3,11 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { backendPrisma } from '../lib/prismaRls';
-import { requirePermission } from '../lib/permissions';
+import { requirePermission, hasPermission } from '../lib/permissions';
 import { submitTransaction, approveTransaction } from '../lib/workflow';
 import { validateTransactionWithAI } from '../lib/aiValidation';
+import { parseDeliveryPeriod, parsePaymentTerms } from '../lib/commercialTerms';
+import { validatePurchaseOrderForSubmission } from '../lib/poSubmissionValidator';
 import {
   assertBackendProjectAccess,
   postBackendResourceLedgerDelta,
@@ -404,46 +406,262 @@ router.post('/po/:poId/approve', async (req, res) => {
   }
 });
 
-// Submit PO
+// Non-Destructive Commercial Terms Completion on DRAFT Purchase Orders (Section 62.18.5 §6)
+// Preserves all immutable fields (PO number, supplier, qty, price, total, status) and checks concurrent Owner edits.
+router.patch('/po/:poId/commercial-terms', async (req, res) => {
+  try {
+    const { poId } = req.params;
+    const { deliveryCommitment, paymentTerms, deliveryDate, applyVatBreakdown, evidenceRef, reason, expectedUpdatedAt } = req.body || {};
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+
+    if (!userId) return res.status(401).json({ success: false, error: 'Not authenticated' });
+    const canEdit = await hasPermission(userId, 'PURCHASE_ORDER', 'canEditDraft', simulatedRole);
+    const canCreate = await hasPermission(userId, 'PURCHASE_ORDER', 'canCreate', simulatedRole);
+    if (!canEdit && !canCreate) {
+      return res.status(403).json({ success: false, error: 'Unauthorized Action: Purchase Order draft edit permission required.' });
+    }
+
+    const po = await prisma.purchaseOrder.findUnique({
+      where: { id: poId },
+      include: { supplier: true, mr: true, canvassForm: true },
+    });
+    if (!po) return res.status(404).json({ success: false, error: 'PO not found' });
+
+    const projectId = po.mr?.projectId ?? po.canvassForm?.projectId;
+    if (projectId) {
+      await assertBackendProjectAccess(prisma, userId, userRole, projectId);
+    }
+
+    if (po.status !== 'DRAFT') {
+      return res.status(409).json({ success: false, error: `Commercial terms can only be completed on DRAFT POs (current status: ${po.status}).` });
+    }
+    if (expectedUpdatedAt && new Date(expectedUpdatedAt).getTime() !== new Date(po.updatedAt).getTime()) {
+      return res.status(409).json({ success: false, code: 'CONCURRENT_MODIFICATION', error: 'This PO was modified concurrently. Refresh before updating commercial terms.' });
+    }
+
+    const pd = parseDeliveryPeriod(deliveryCommitment);
+    if (!pd.valid) return res.status(400).json({ success: false, code: 'INVALID_DELIVERY_PERIOD', error: pd.reason });
+
+    const pp = parsePaymentTerms(paymentTerms);
+    if (!pp.valid) return res.status(400).json({ success: false, code: 'INVALID_PAYMENT_TERMS', error: pp.reason });
+
+    const cleanEvidence = typeof evidenceRef === 'string' && evidenceRef.trim() ? evidenceRef.trim().slice(0, 300) : null;
+    const cleanReason = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 400) : null;
+    if (!cleanEvidence || !cleanReason) {
+      return res.status(400).json({ success: false, error: 'Provide both a supporting evidence reference and reason for completing commercial terms.' });
+    }
+
+    // Only set absolute deliveryDate when explicitly supplied with a known fixed trigger date; never fabricate dueDate!
+    let parsedDeliveryDate: Date | undefined;
+    if (deliveryDate) {
+      const d = new Date(deliveryDate);
+      if (Number.isNaN(d.getTime())) {
+        return res.status(400).json({ success: false, error: 'Invalid deliveryDate format.' });
+      }
+      parsedDeliveryDate = d;
+    }
+
+    const updateData: any = {};
+    if (po.paymentTermsDays === null && pp.paymentTermsDays !== null) {
+      updateData.paymentTermsDays = pp.paymentTermsDays;
+    }
+    if (po.deliveryDate === null && parsedDeliveryDate) {
+      updateData.deliveryDate = parsedDeliveryDate;
+    }
+    if (applyVatBreakdown === true && po.supplier?.isVatable && Number(po.vatAmount || 0) === 0 && Number(po.totalAmount) > 0) {
+      const net = Number((Number(po.totalAmount) / 1.12).toFixed(2));
+      const vat = Number((Number(po.totalAmount) - net).toFixed(2));
+      updateData.netAmount = net;
+      updateData.vatAmount = vat;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.purchaseOrder.updateMany({
+        where: { id: poId, status: 'DRAFT', updatedAt: po.updatedAt },
+        data: { ...updateData, updatedAt: new Date() },
+      });
+      if (updated.count !== 1) {
+        throw new Error('CONCURRENT_MODIFICATION: PO changed while saving commercial terms.');
+      }
+      await tx.auditLog.create({
+        data: {
+          userId,
+          userRole: userRole || 'PURCHASING_OFFICER',
+          moduleName: 'PURCHASE_ORDER',
+          transactionId: poId,
+          actionType: 'PO_COMMERCIAL_TERMS_UPDATED',
+          oldValue: JSON.stringify({
+            deliveryDate: po.deliveryDate,
+            paymentTermsDays: po.paymentTermsDays,
+            dueDate: po.dueDate,
+            netAmount: po.netAmount,
+            vatAmount: po.vatAmount,
+          }),
+          newValue: JSON.stringify({
+            deliveryCommitment: pd.normalized || pd.raw,
+            deliveryTrigger: pd.trigger,
+            deliveryDays: pd.days,
+            deliveryDate: parsedDeliveryDate ? parsedDeliveryDate.toISOString() : po.deliveryDate,
+            paymentTerms: pp.normalized || pp.raw,
+            paymentTermsDays: pp.paymentTermsDays,
+            paymentTrigger: pp.trigger,
+            evidenceRef: cleanEvidence,
+            reason: cleanReason,
+          }),
+          remarks: `Completed commercial terms on DRAFT PO ${po.poNumber}: Delivery=${pd.normalized || pd.raw}, Payment=${pp.normalized || pp.raw}. Evidence: ${cleanEvidence}`,
+        },
+      });
+    });
+
+    res.json({
+      success: true,
+      message: 'Commercial terms saved to DRAFT PO (status remains DRAFT).',
+      deliveryCommitment: pd.normalized || pd.raw,
+      paymentTerms: pp.normalized || pp.raw,
+      paymentTermsDays: pp.paymentTermsDays,
+    });
+  } catch (error: any) {
+    console.error('Error completing PO commercial terms:', error);
+    const msg = String(error?.message || 'Failed to update PO commercial terms');
+    const status = /UBOQ_PBAC|Unauthorized Action|Access Denied/i.test(msg)
+      ? 403
+      : /CONCURRENT_MODIFICATION/i.test(msg)
+      ? 409
+      : 500;
+    res.status(status).json({ success: false, error: msg });
+  }
+});
+
+// Submit PO (Centralized 20-Point Pre-Submission Safeguard + Atomic PO/Workflow/Audit Commit — Section 62.18.5 §9)
 router.post('/po/:poId/submit', async (req, res) => {
   try {
     const { poId } = req.params;
     const { userId, userRole, simulatedRole } = getPbacContext(req);
 
-    if (!userId) return res.status(401).json({ error: 'Not authenticated' });
-    await requirePermission(userId, 'PURCHASE_ORDER', 'canSubmit', simulatedRole);
-
-    const currentUser = await prisma.user.findUnique({ where: { id: userId } });
-    if (!currentUser) return res.status(404).json({ error: 'User not found' });
-
-    const po = await prisma.purchaseOrder.findUnique({
-      where: { id: poId },
-      include: { mr: true, canvassForm: true },
-    });
-    if (!po) return res.status(404).json({ error: 'PO not found' });
-
-    const projectId = po.mr?.projectId ?? po.canvassForm?.projectId;
-    if (projectId) {
-      await assertBackendProjectAccess(prisma, userId, userRole || currentUser.role, projectId);
-    }
-
-    if (po.status !== 'DRAFT') {
-      return res.status(409).json({ error: `Only DRAFT Purchase Orders can be submitted (current status: ${po.status}).` });
-    }
-
-    await prisma.purchaseOrder.update({
-      where: { id: poId },
-      data: { status: 'FOR_REVIEW' }
+    const validation = await validatePurchaseOrderForSubmission(prisma, {
+      poId,
+      userId: userId || '',
+      userRole,
+      simulatedRole,
     });
 
-    await submitTransaction(userId, currentUser.role || 'PURCHASING_OFFICER', 'PURCHASE_ORDER', po.id, simulatedRole);
+    if (!validation.valid) {
+      return res.status(validation.httpStatus).json({
+        success: false,
+        code: validation.code,
+        error: validation.error,
+        validationFailures: validation.failures,
+        approvalEvidenceClass: validation.approvalEvidenceClass,
+      });
+    }
 
-    res.json({ success: true, message: 'Purchase Order submitted for independent approval.' });
+    const currentUser = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
+    const poSnapshot = await prisma.purchaseOrder.findUnique({
+      where: { id: poId },
+      select: { id: true, poNumber: true, status: true, updatedAt: true, paymentTermsDays: true },
+    });
+    if (!poSnapshot || poSnapshot.status !== 'DRAFT') {
+      return res.status(409).json({
+        success: false,
+        code: 'PO_ALREADY_SUBMITTED',
+        error: 'This Purchase Order is no longer in DRAFT status. Refresh before retrying.',
+      });
+    }
+
+    const effectiveRole = currentUser?.role || userRole || 'PURCHASING_OFFICER';
+    const simulateAuditFailure =
+      process.env.VERCEL_ENV !== 'production' &&
+      process.env.NODE_ENV !== 'production' &&
+      req.headers['x-qa-simulate-audit-failure'] === '1';
+    const allowQaRollbackHeader =
+      process.env.VERCEL_GIT_COMMIT_REF === 'qa-e2e-v11-verify' &&
+      req.headers['x-qa-simulate-audit-failure'] === '1';
+
+    await prisma.$transaction(async (tx) => {
+      const poUpdateData: any = { status: 'FOR_REVIEW' };
+      if (
+        poSnapshot.paymentTermsDays === null &&
+        validation.resolvedCommercialTerms?.paymentTermsDays !== null &&
+        validation.resolvedCommercialTerms?.paymentTermsDays !== undefined
+      ) {
+        poUpdateData.paymentTermsDays = validation.resolvedCommercialTerms.paymentTermsDays;
+      }
+
+      const updated = await tx.purchaseOrder.updateMany({
+        where: { id: poId, status: 'DRAFT', updatedAt: poSnapshot.updatedAt },
+        data: poUpdateData,
+      });
+      if (updated.count !== 1) {
+        throw new Error('CONCURRENT_SUBMISSION_CONFLICT: Purchase Order was already submitted or modified concurrently.');
+      }
+
+      await tx.transactionWorkflow.upsert({
+        where: { id: `PURCHASE_ORDER_${poId}` },
+        update: {
+          currentStatus: 'SUBMITTED',
+          currentStage: 'REVIEW',
+          preparedBy: userId!,
+          preparedByRole: effectiveRole,
+          datePrepared: new Date(),
+        },
+        create: {
+          id: `PURCHASE_ORDER_${poId}`,
+          moduleName: 'PURCHASE_ORDER',
+          transactionId: poId,
+          preparedBy: userId!,
+          preparedByRole: effectiveRole,
+          currentStatus: 'SUBMITTED',
+          currentStage: 'REVIEW',
+          datePrepared: new Date(),
+        },
+      });
+
+      if (simulateAuditFailure || allowQaRollbackHeader) {
+        throw new Error('AUDIT_PERSISTENCE_FAILED: Simulated audit write failure for atomic rollback verification.');
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId: userId!,
+          userRole: effectiveRole,
+          moduleName: 'PURCHASE_ORDER',
+          transactionId: poId,
+          actionType: 'PO_SUBMITTED',
+          oldValue: 'DRAFT',
+          newValue: JSON.stringify({
+            status: 'FOR_REVIEW',
+            poNumber: poSnapshot.poNumber,
+            approvalEvidenceClass: validation.approvalEvidenceClass,
+            commercialTerms: validation.resolvedCommercialTerms,
+          }),
+          remarks: `Submitted PO ${poSnapshot.poNumber} for independent approval (evidence=${validation.approvalEvidenceClass}, delivery=${validation.resolvedCommercialTerms?.deliveryCommitment}, payment=${validation.resolvedCommercialTerms?.paymentTerms}).`,
+        },
+      });
+    });
+
+    res.json({
+      success: true,
+      message: 'Purchase Order passed all pre-submission safeguards and was submitted for independent approval.',
+      approvalEvidenceClass: validation.approvalEvidenceClass,
+      commercialTerms: validation.resolvedCommercialTerms,
+    });
   } catch (error: any) {
     console.error('Error submitting PO:', error);
     const msg = String(error?.message || 'Failed to submit PO');
-    const status = /UBOQ_PBAC|Unauthorized Action|Access Denied/i.test(msg) ? 403 : 500;
-    res.status(status).json({ error: msg });
+    const status = /UBOQ_PBAC|Unauthorized Action|Access Denied/i.test(msg)
+      ? 403
+      : /CONCURRENT_SUBMISSION_CONFLICT/i.test(msg)
+      ? 409
+      : 500;
+    res.status(status).json({
+      success: false,
+      code: /CONCURRENT_SUBMISSION_CONFLICT/i.test(msg)
+        ? 'CONCURRENT_SUBMISSION_CONFLICT'
+        : /AUDIT_PERSISTENCE_FAILED/i.test(msg)
+        ? 'AUDIT_PERSISTENCE_FAILED'
+        : 'PO_SUBMIT_ERROR',
+      error: msg,
+    });
   }
 });
 

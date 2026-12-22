@@ -4,6 +4,7 @@ import { getUserPermissions } from '@/lib/permissions';
 import styles from '../../projects/page.module.css';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import AccessRestrictedScreen from '@/components/navigation/AccessRestrictedScreen';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export default async function SuppliersPage() {
   if (!actor) redirect('/login');
   const permissions = await getUserPermissions(actor.userId);
   if (!permissions.IS_ADMIN && !permissions.PROCUREMENT?.canView) {
-    return <p role="alert" style={{ padding: '24px' }}>Access restricted. Procurement access is required to view suppliers.</p>;
+    return <AccessRestrictedScreen title="ACCESS RESTRICTED" message="Your current role does not have permission to view Vendors & Suppliers." />;
   }
   const canManageSuppliers = !permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PROCUREMENT?.canCreate);
   const canEditSuppliers = !permissions.IS_GUEST_USER && Boolean(permissions.IS_ADMIN || permissions.PROCUREMENT?.canEditDraft || permissions.PROCUREMENT?.canCreate);

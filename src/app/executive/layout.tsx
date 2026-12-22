@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import ExecutiveChatbot from './ExecutiveChatbot';
 import GlobalProjectSelector from './GlobalProjectSelector';
 import TrainingEnvironmentBanner from '@/components/layout/TrainingEnvironmentBanner';
+import UniversalBackButton from '@/components/navigation/UniversalBackButton';
 import { logout } from '@/app/actions/auth';
 import { getGlobalProjectsAndContext } from '@/app/actions/executiveContextActions';
 
@@ -129,22 +130,25 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
       >
         {/* Top Navbar */}
         <header
+          className="no-print-nav"
           style={{
-            height: '64px',
+            minHeight: '64px',
             backgroundColor: '#ffffff',
             borderBottom: '1px solid #e5e7eb',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '0 24px',
+            flexWrap: 'wrap',
+            gap: '12px',
+            padding: '8px 24px',
             position: 'sticky',
             top: 0,
             zIndex: 40,
             boxShadow: '0 1px 2px 0 rgba(0, 0, 0, 0.05)'
           }}
         >
-          {/* Left side: Context Selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+          {/* Left side: Permanent ← Back to Main ERP control before Project Scope Selector */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             {isMobile && (
               <button
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
@@ -152,8 +156,10 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
                   background: '#2563eb',
                   border: 'none',
                   color: 'white',
-                  padding: '6px 10px',
-                  borderRadius: '6px',
+                  minHeight: '44px',
+                  minWidth: '44px',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
                   cursor: 'pointer',
                   fontWeight: 'bold',
                   display: 'flex',
@@ -165,6 +171,13 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
                 ☰ Menu
               </button>
             )}
+            <UniversalBackButton
+              forceFallback
+              fallbackHref="/"
+              fallbackLabel="Main ERP"
+              variant="light"
+              testId="executive-back-to-main-erp"
+            />
             <GlobalProjectSelector projects={projects} currentProjectId={currentProjectId} isGlobalAdmin={isGlobalAdmin} />
           </div>
 
@@ -197,6 +210,16 @@ export default function ExecutiveLayout({ children }: { children: React.ReactNod
 
         {/* Page Content */}
         <div style={{ padding: '24px', flex: 1, overflowY: 'auto' }}>
+          {pathname && pathname !== '/executive/home' && (
+            <div className="no-print-nav" style={{ marginBottom: '16px', display: 'flex', alignItems: 'center' }}>
+              <UniversalBackButton
+                fallbackHref="/executive/home"
+                fallbackLabel="Executive Command Center"
+                variant="light"
+                testId="executive-secondary-back-btn"
+              />
+            </div>
+          )}
           {children}
         </div>
 

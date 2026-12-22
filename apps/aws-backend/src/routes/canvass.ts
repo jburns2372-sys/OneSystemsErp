@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import { backendPrisma } from '../lib/prismaRls';
 import { hasPermission, requirePermission } from '../lib/permissions';
 import { assertBackendProjectAccess } from '../lib/uboq/backendResourceGuard';
+import { parseDeliveryPeriod, parsePaymentTerms, evaluateWeightedQuotations } from '../lib/commercialTerms';
 
 const router = Router();
 const prisma = backendPrisma;
@@ -193,6 +194,14 @@ router.post('/:id/quotations', async (req, res) => {
     }
     const cleanDelivery = sanitizeOptionalText(deliveryPeriod, 80);
     const cleanPayment = sanitizeOptionalText(paymentTerms, 80);
+    if (cleanDelivery) {
+      const pd = parseDeliveryPeriod(cleanDelivery);
+      if (!pd.valid) return res.status(400).json({ success: false, code: 'INVALID_DELIVERY_PERIOD', error: pd.reason });
+    }
+    if (cleanPayment) {
+      const pp = parsePaymentTerms(cleanPayment);
+      if (!pp.valid) return res.status(400).json({ success: false, code: 'INVALID_PAYMENT_TERMS', error: pp.reason });
+    }
 
     const quotation = await prisma.$transaction(async tx => {
       await tx.canvassForm.update({ where: { id, status: 'DRAFT', updatedAt: canvass.updatedAt }, data: { aiSummary: null, recommendedSupplierId: null } });
@@ -276,6 +285,14 @@ router.put('/:id/quotations/:quotationId', async (req, res) => {
     }
     const cleanDelivery = deliveryPeriod !== undefined ? sanitizeOptionalText(deliveryPeriod, 80) : undefined;
     const cleanPayment = paymentTerms !== undefined ? sanitizeOptionalText(paymentTerms, 80) : undefined;
+    if (cleanDelivery) {
+      const pd = parseDeliveryPeriod(cleanDelivery);
+      if (!pd.valid) return res.status(400).json({ success: false, code: 'INVALID_DELIVERY_PERIOD', error: pd.reason });
+    }
+    if (cleanPayment) {
+      const pp = parsePaymentTerms(cleanPayment);
+      if (!pp.valid) return res.status(400).json({ success: false, code: 'INVALID_PAYMENT_TERMS', error: pp.reason });
+    }
 
     await prisma.$transaction(async tx => {
       await tx.canvassForm.update({ where: { id, status: 'DRAFT', updatedAt: canvass.updatedAt }, data: { aiSummary: null, recommendedSupplierId: null } });
@@ -423,6 +440,13 @@ router.post('/:id/generate-po', async (req, res) => {
     }
     const poNumber = `${prefix}${String(nextNumber).padStart(4, '0')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
+    const supplierRecord = await prisma.supplier.findUnique({ where: { id: supplierId }, select: { isVatable: true } });
+    const parsedPay = parsePaymentTerms(quotation.paymentTerms);
+    const totalAmount = Number(quotation.totalAmount);
+    const isVatable = Boolean(supplierRecord?.isVatable);
+    const netAmount = isVatable ? Number((totalAmount / 1.12).toFixed(2)) : totalAmount;
+    const vatAmount = isVatable ? Number((totalAmount - netAmount).toFixed(2)) : 0;
+
     const po = await prisma.$transaction(async (tx) => {
       const createdPo = await tx.purchaseOrder.create({
         data: {
@@ -432,8 +456,10 @@ router.post('/:id/generate-po', async (req, res) => {
           canvassFormId: canvass.id,
           preparerId: userId,
           status: 'DRAFT',
-          totalAmount: quotation.totalAmount,
-          netAmount: quotation.totalAmount,
+          totalAmount,
+          netAmount,
+          vatAmount,
+          paymentTermsDays: parsedPay.valid ? parsedPay.paymentTermsDays : null,
           items: {
             create: quotation.items.map(qi => {
               const ci = qi.canvassItem;
@@ -715,6 +741,268 @@ router.post('/:id/return', async (req, res) => {
     console.error('Error returning canvass:', error);
     const msg = String(error?.message || 'Failed to return canvass');
     const status = isAuthErrorMessage(msg) ? 403 : error?.code === 'P2025' ? 409 : 500;
+    res.status(status).json({ success: false, error: msg });
+  }
+});
+
+// Non-Destructive Versioned Commercial Terms Supplement for Completed/Approved Canvasses (Section 62.18.5 §6 & §7)
+// Preserves original SupplierQuotation rows, historical AI summary, and completed status untouched.
+router.post('/:id/commercial-supplement', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { quotations: supQuotes, sourceDocument, evidenceRef, reason, verificationStatus } = req.body || {};
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+
+    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const canEdit = await hasPermission(userId, 'PROCUREMENT', 'canEditDraft', simulatedRole);
+    const canCreate = await hasPermission(userId, 'PROCUREMENT', 'canCreate', simulatedRole);
+    if (!canEdit && !canCreate) {
+      return res.status(403).json({ success: false, error: 'Unauthorized Action: Procurement edit permission required to record a commercial supplement.' });
+    }
+
+    const cleanReason = sanitizeOptionalText(reason, 400);
+    const cleanEvidence = sanitizeOptionalText(evidenceRef || sourceDocument, 300);
+    if (!cleanReason || !cleanEvidence) {
+      return res.status(400).json({ success: false, error: 'Both a correction reason and supporting source/evidence reference are required.' });
+    }
+
+    const canvass = await prisma.canvassForm.findUnique({
+      where: { id },
+      include: {
+        quotations: { include: { supplier: { select: { id: true, name: true } } }, orderBy: { aiRank: 'asc' } },
+      },
+    });
+    if (!canvass) return res.status(404).json({ success: false, error: 'Canvass not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
+
+    if (!Array.isArray(supQuotes) || supQuotes.length === 0) {
+      return res.status(400).json({ success: false, error: 'Provide commercial term entries for the canvass quotations.' });
+    }
+
+    const quoteMap = new Map(canvass.quotations.map((q: any) => [q.supplierId, q]));
+    const normalizedEntries: any[] = [];
+    for (const q of canvass.quotations) {
+      const match = supQuotes.find((s: any) => s.supplierId === q.supplierId || s.quotationId === q.id);
+      const delivVal = match?.deliveryPeriod ?? q.deliveryPeriod;
+      const payVal = match?.paymentTerms ?? q.paymentTerms;
+      const pd = parseDeliveryPeriod(delivVal);
+      const pp = parsePaymentTerms(payVal);
+      if (!pd.valid || !pp.valid) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_COMMERCIAL_TERMS',
+          error: `Invalid commercial terms for ${q.supplier.name}: ${[pd.reason, pp.reason].filter(Boolean).join(' ')}`,
+        });
+      }
+      normalizedEntries.push({
+        quotationId: q.id,
+        supplierId: q.supplierId,
+        supplierName: q.supplier.name,
+        totalAmount: q.totalAmount,
+        originalDeliveryPeriod: q.deliveryPeriod,
+        originalPaymentTerms: q.paymentTerms,
+        deliveryPeriod: pd.normalized || pd.raw,
+        paymentTerms: pp.normalized || pp.raw,
+        paymentTermsDays: pp.paymentTermsDays,
+        paymentTrigger: pp.trigger,
+      });
+    }
+
+    // Isolated non-mutating sensitivity comparison (NEVER mutates CanvassForm or SupplierQuotation!)
+    const sensitivity = evaluateWeightedQuotations(normalizedEntries);
+    const originalRanking = canvass.quotations
+      .slice()
+      .sort((a: any, b: any) => (a.aiRank ?? 99) - (b.aiRank ?? 99))
+      .map((q: any) => q.supplierId);
+    const newRanking = sensitivity.ranked.map((r: any) => r.supplierId);
+    const rankingChanged = JSON.stringify(originalRanking) !== JSON.stringify(newRanking);
+    const winnerChanged = sensitivity.recommendedSupplierId !== canvass.recommendedSupplierId;
+    const commercialReviewRequired = Boolean(rankingChanged || winnerChanged || sensitivity.tied);
+
+    const prevCount = await prisma.auditLog.count({
+      where: { moduleName: 'PROCUREMENT', transactionId: id, actionType: 'CANVASS_COMMERCIAL_SUPPLEMENT' },
+    });
+    const revisionNumber = prevCount + 1;
+
+    const payload = {
+      originalTransactionId: id,
+      canvassNumber: canvass.canvassNumber,
+      revisionNumber,
+      sourceDocument: sanitizeOptionalText(sourceDocument, 200) || null,
+      evidenceRef: cleanEvidence,
+      verificationStatus: sanitizeOptionalText(verificationStatus, 60) || 'SUPPLIER_CONFIRMED',
+      reason: cleanReason,
+      originalRecommendedSupplierId: canvass.recommendedSupplierId,
+      originalRanking,
+      supplementedRecommendedSupplierId: sensitivity.recommendedSupplierId,
+      supplementedRanking: newRanking,
+      rankingChanged,
+      winnerChanged,
+      tied: sensitivity.tied,
+      commercialReviewRequired,
+      statusFlag: commercialReviewRequired ? 'COMMERCIAL_REVIEW_REQUIRED' : 'RANKING_PRESERVED',
+      quotations: normalizedEntries,
+      scoredComparison: sensitivity.ranked.map((r: any) => ({
+        rank: r.rank,
+        supplierId: r.supplierId,
+        supplierName: r.supplierName,
+        totalAmount: r.totalAmount,
+        totalScore: Number(r.totalScore.toFixed(2)),
+        priceScore: Number(r.priceScore.toFixed(2)),
+        deliveryScore: r.deliveryScore,
+        paymentScore: r.paymentScore,
+      })),
+    };
+
+    const audit = await prisma.auditLog.create({
+      data: {
+        userId,
+        userRole: userRole || 'PURCHASING_OFFICER',
+        moduleName: 'PROCUREMENT',
+        transactionId: id,
+        actionType: 'CANVASS_COMMERCIAL_SUPPLEMENT',
+        oldValue: JSON.stringify({ originalRecommendedSupplierId: canvass.recommendedSupplierId, originalRanking }),
+        newValue: JSON.stringify(payload),
+        remarks: `Non-destructive commercial terms supplement rev ${revisionNumber} on ${canvass.canvassNumber} (${payload.statusFlag}). Evidence: ${cleanEvidence}. Reason: ${cleanReason}`,
+      },
+    });
+
+    res.json({
+      success: true,
+      auditId: audit.id,
+      revisionNumber,
+      rankingChanged,
+      winnerChanged,
+      commercialReviewRequired,
+      statusFlag: payload.statusFlag,
+      scoredComparison: payload.scoredComparison,
+    });
+  } catch (error: any) {
+    console.error('Error recording commercial supplement:', error);
+    const msg = String(error?.message || 'Failed to record commercial supplement');
+    const status = isAuthErrorMessage(msg) ? 403 : 500;
+    res.status(status).json({ success: false, error: msg });
+  }
+});
+
+// Independent Review Clearance for COMMERCIAL_REVIEW_REQUIRED Supplements
+router.post('/:id/commercial-review', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { decision, reason } = req.body || {};
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+
+    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    await requirePermission(userId, 'PROCUREMENT', 'canApprove', simulatedRole);
+
+    const cleanReason = sanitizeOptionalText(reason, 400);
+    if (!cleanReason) {
+      return res.status(400).json({ success: false, error: 'Provide documented rationale for independent commercial review.' });
+    }
+
+    const canvass = await prisma.canvassForm.findUnique({ where: { id } });
+    if (!canvass) return res.status(404).json({ success: false, error: 'Canvass not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
+
+    const latestSup = await prisma.auditLog.findFirst({
+      where: { moduleName: 'PROCUREMENT', transactionId: id, actionType: 'CANVASS_COMMERCIAL_SUPPLEMENT' },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!latestSup) {
+      return res.status(409).json({ success: false, error: 'No commercial supplement exists on this canvass to review.' });
+    }
+    if (latestSup.userId === userId || canvass.preparedById === userId) {
+      return res.status(403).json({
+        success: false,
+        error: 'UBOQ_SOD_VIOLATION: Independent reviewer required (cannot clear own commercial supplement or prepared canvass).',
+      });
+    }
+
+    const cleanDecision = String(decision || 'CLEAR_KEEP_SUPPLIER').toUpperCase();
+    const actionType =
+      cleanDecision === 'REOPEN_REQUIRED' ? 'CANVASS_COMMERCIAL_REOPEN_REQUESTED' : 'CANVASS_COMMERCIAL_REVIEW_CLEARED';
+
+    const audit = await prisma.auditLog.create({
+      data: {
+        userId,
+        userRole: userRole || 'PROJECT_DIRECTOR',
+        moduleName: 'PROCUREMENT',
+        transactionId: id,
+        actionType,
+        newValue: JSON.stringify({ supplementAuditId: latestSup.id, decision: cleanDecision, reason: cleanReason }),
+        remarks: `Independent commercial review (${cleanDecision}) on ${canvass.canvassNumber}: ${cleanReason}`,
+      },
+    });
+
+    res.json({ success: true, auditId: audit.id, decision: cleanDecision });
+  } catch (error: any) {
+    console.error('Error recording commercial review:', error);
+    const msg = String(error?.message || 'Failed to record commercial review');
+    const status = isAuthErrorMessage(msg) ? 403 : 500;
+    res.status(status).json({ success: false, error: msg });
+  }
+});
+
+// Controlled Present-Day Independent Ratification for Legacy Canvasses with Unavailable Historical Approval Audit (Section 62.18.5 §8)
+// NEVER fabricates historical timestamps or alters historical records.
+router.post('/:id/ratify-legacy-approval', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { reason } = req.body || {};
+    const { userId, userRole, simulatedRole } = getPbacContext(req);
+
+    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    await requirePermission(userId, 'PROCUREMENT', 'canApprove', simulatedRole);
+
+    const cleanReason = sanitizeOptionalText(reason, 500);
+    if (!cleanReason) {
+      return res.status(400).json({ success: false, error: 'Provide a clear verification rationale for present-day independent ratification.' });
+    }
+
+    const canvass = await prisma.canvassForm.findUnique({ where: { id } });
+    if (!canvass) return res.status(404).json({ success: false, error: 'Canvass not found' });
+    await assertBackendProjectAccess(prisma, userId, userRole, canvass.projectId);
+
+    if (!['APPROVED', 'COMPLETED'].includes(canvass.status) || !canvass.recommendedSupplierId) {
+      return res.status(409).json({ success: false, error: 'Only historical APPROVED or COMPLETED canvasses with a recommended supplier are eligible for legacy approval ratification.' });
+    }
+
+    if (canvass.preparedById === userId) {
+      return res.status(403).json({
+        success: false,
+        error: 'UBOQ_SOD_VIOLATION: Segregation of Duties — preparer cannot ratify their own historical canvass.',
+      });
+    }
+
+    const audit = await prisma.auditLog.create({
+      data: {
+        userId,
+        userRole: userRole || 'PROJECT_DIRECTOR',
+        moduleName: 'PROCUREMENT',
+        transactionId: id,
+        actionType: 'CANVASS_LEGACY_APPROVAL_RATIFIED',
+        oldValue: 'LEGACY_APPROVAL_EVIDENCE_UNAVAILABLE',
+        newValue: JSON.stringify({
+          canvassNumber: canvass.canvassNumber,
+          ratifiedAt: new Date().toISOString(),
+          ratifiedById: userId,
+          distinctFromOriginalHistoricalEvent: true,
+          recommendedSupplierId: canvass.recommendedSupplierId,
+          reason: cleanReason,
+        }),
+        remarks: `Present-day independent ratification (distinct from unavailable original historical approval event) for ${canvass.canvassNumber}: ${cleanReason}`,
+      },
+    });
+
+    res.json({
+      success: true,
+      auditId: audit.id,
+      message: 'Present-day independent ratification recorded (distinct from unavailable historical approval record).',
+    });
+  } catch (error: any) {
+    console.error('Error ratifying legacy canvass approval:', error);
+    const msg = String(error?.message || 'Failed to ratify legacy canvass approval');
+    const status = isAuthErrorMessage(msg) ? 403 : 500;
     res.status(status).json({ success: false, error: msg });
   }
 });
