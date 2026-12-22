@@ -1,0 +1,124 @@
+{
+  "executedAt": "2026-12-22T01:11:42.401Z",
+  "directive": "Section 62.18 V1.2 — Live Hosted Training Preview Post-Correction Verification",
+  "classification": "FAILED_HOSTED_VERIFICATION",
+  "hostedFrontendUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+  "hostedBackendUrl": "https://one-systems-erp-backend-preview-re4vah6z1.vercel.app",
+  "commitSha": "26d20e7db165c83824479e34ee86cb78d366d832",
+  "neonProjectId": "bitter-wave-87411914",
+  "vaultNamespace": "training-v11-hosted",
+  "totalChecks": 9,
+  "passed": 6,
+  "failed": 3,
+  "verdict": "FAIL",
+  "screenshots": [
+    "37_hosted_vercel_subcontracting_dashboard.png",
+    "38_hosted_vercel_subcontract_payables_and_docs.png"
+  ],
+  "hostedCompletenessSummary": {
+    "verdict": "PASS",
+    "mandatoryPassed": 37,
+    "mandatoryTotal": 37,
+    "businessScenarioCompletenessPct": 100,
+    "countsByClassification": {
+      "PASS_COMPLETE": 29,
+      "PASS_VALID_OPEN_STATE": 8,
+      "PASS_DOCUMENTED_NOT_APPLICABLE": 1
+    },
+    "defectCount": 0
+  },
+  "hostedFinancialReconcilerSummary": {
+    "verdict": "PASS",
+    "passedChecks": 9,
+    "totalChecks": 9
+  },
+  "liveDatabaseCounts": {
+    "projects": 2,
+    "activeProjects": 2,
+    "totalDocs": 99,
+    "subcontractPackages": 2,
+    "subcontractBoqItems": 2,
+    "subcontractAccomplishments": 2,
+    "subcontractBillings": 2,
+    "paymentRecords": 2,
+    "equipMaintCompleted": 2,
+    "equipMaintInProgress": 0
+  },
+  "liveSubcontracts": [
+    {
+      "id": "8d464a34-e83e-4710-85ea-ff8ea2f49b4b",
+      "packageNumber": "SUB-TRN-A-01",
+      "projectId": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+      "status": "APPROVED",
+      "contractAmount": 200000,
+      "retentionPct": 5,
+      "billingId": "e138578f-b256-4ca6-b1ba-7fffca173575",
+      "billingNumber": "SUB-BILL-TRN-A-01",
+      "currentGross": 80000,
+      "retentionDeduction": 4000,
+      "netPayable": 76000,
+      "remainingBalance": 26000
+    },
+    {
+      "id": "1c02559d-1535-4a44-a1c8-063cc0e15f05",
+      "packageNumber": "SUB-TRN-B-01",
+      "projectId": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+      "status": "APPROVED",
+      "contractAmount": 750000,
+      "retentionPct": 10,
+      "billingId": "7704a813-d353-4a5e-96f1-d7faa89e3bcd",
+      "billingNumber": "SUB-BILL-TRN-B-01",
+      "currentGross": 150000,
+      "retentionDeduction": 15000,
+      "netPayable": 135000,
+      "remainingBalance": 35000
+    }
+  ],
+  "checks": [
+    {
+      "id": "HOSTED_DB_COMPLETENESS_37_OF_37",
+      "status": "PASS",
+      "detail": "37/37 (100%) defects=0"
+    },
+    {
+      "id": "HOSTED_DB_FINANCIAL_RECONCILER_9_OF_9",
+      "status": "FAIL",
+      "detail": "9/9 variance=PHP undefined"
+    },
+    {
+      "id": "HOSTED_WALKTHROUGH_PRESERVED",
+      "status": "PASS",
+      "detail": "{\"projects\":2,\"activeProjects\":2,\"totalDocs\":99,\"subcontractPackages\":2,\"subcontractBoqItems\":2,\"subcontractAccomplishments\":2,\"subcontractBillings\":2,\"paymentRecords\":2,\"equipMaintCompleted\":2,\"equipMaintInProgress\":0}"
+    },
+    {
+      "id": "HOSTED_UI_SUBCONTRACTING_DASHBOARD",
+      "status": "FAIL",
+      "detail": "banner=true subA=false subB=false"
+    },
+    {
+      "id": "HOSTED_UI_TRNA_SUBCONTRACT_PAGES_AND_TX_DOCS",
+      "status": "FAIL",
+      "detail": "pkgADocs=2 hubADocs=0 payADocs=2 remaining26k=true"
+    },
+    {
+      "id": "HOSTED_UI_TRNB_SUBCONTRACT_PAGES_AND_TX_DOCS",
+      "status": "PASS",
+      "detail": "pkgBDocs=3 payBDocs=3 remaining35k=true"
+    },
+    {
+      "id": "HOSTED_SUBCONTRACT_VAULT_DOWNLOAD_SHA256",
+      "status": "PASS",
+      "detail": "docA=200(shaMatch=true) docB=200(shaMatch=true)"
+    },
+    {
+      "id": "HOSTED_CROSS_PROJECT_ISOLATION",
+      "status": "PASS",
+      "detail": "engA->TRN-B doc=404 sched=403"
+    },
+    {
+      "id": "HOSTED_ZERO_ERRORS_AND_5XX",
+      "status": "PASS",
+      "detail": "pageErrors=0 http5xx=0"
+    }
+  ]
+}

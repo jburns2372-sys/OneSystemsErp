@@ -274,6 +274,18 @@ export async function resolveBackendRequestProjectContext(
     ordinaryKind = m[1].toLowerCase() === 'packages' ? 'PACKAGE' : 'JOB_ORDER'; ordinaryId = decodeURIComponent(m[2]);
   }
   if (['subcontractingActions/getSubcontractPackageById','subcontractingActions/updateSubcontractPackage','subcontractingActions/updateFullSubcontractPackage','subcontractingActions/updateSubcontractPackageStatus'].includes(relPath)) { ordinaryKind = 'PACKAGE'; ordinaryId = req.body?.id; }
+  if (relPath === 'progressActions/getPackageProgressHubData') { ordinaryKind = 'PACKAGE'; ordinaryId = req.body?.packageId; }
+  if (relPath === 'progressActions/getJobOrderProgressHubData') { ordinaryKind = 'JOB_ORDER'; ordinaryId = req.body?.jobOrderId; }
+  if (['progressActions/createAccomplishment','progressActions/createBilling'].includes(relPath)) {
+    if (typeof req.body?.packageId === 'string' && req.body.packageId) { ordinaryKind = 'PACKAGE'; ordinaryId = req.body.packageId; }
+    else if (typeof req.body?.jobOrderId === 'string' && req.body.jobOrderId) { ordinaryKind = 'JOB_ORDER'; ordinaryId = req.body.jobOrderId; }
+  }
+  if (['progressActions/approveAccomplishment','progressActions/submitBillingToPM','progressActions/endorseBillingToPD','progressActions/approvePaymentRequest'].includes(relPath)) {
+    if (typeof req.body?.targetId === 'string' && req.body.targetId) {
+      ordinaryKind = req.body?.isJobOrder ? 'JOB_ORDER' : 'PACKAGE';
+      ordinaryId = req.body.targetId;
+    }
+  }
   if (['jobOrderActions/getJobOrderById','jobOrderActions/updateJobOrder'].includes(relPath)) { ordinaryKind = 'JOB_ORDER'; ordinaryId = req.body?.id; }
   if (ordinaryKind && typeof ordinaryId === 'string' && ordinaryId) addCandidate(await querySingleProjectResolver(Prisma.sql`SELECT public.uboq_h02_record_project(${ordinaryKind}::text,${ordinaryId}::text) AS proj`));
   const resolvedPayrollPeriodId =

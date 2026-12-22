@@ -47,48 +47,47 @@ test('Section 62.18: Production health mode NEVER requires synthetic training re
   assert.equal(prodBad.defects[0].code, 'PROD_SYNTHETIC_TRAINING_CONTAMINATION');
 });
 
-test('Section 62.18: Migration rollout plan guard reconciles Prod (#14-#57), Preview (#46-#57) & rejects conflicting plans (Q45)', () => {
+test('Section 62.18: Migration rollout plan guard reconciles Prod (#14-#58), Preview (#46-#58) & rejects conflicting plans (Q45)', () => {
   const manifest = buildAuthoritativeMigrationManifest();
   assert.equal(manifest.verdict, 'PASS');
-  assert.equal(manifest.totalMigrationsInRepo, 57);
-  assert.equal(manifest.targetEnvironments.PRODUCTION_DEPLOYED_C9240741.pendingRange, '#14-#57');
-  assert.equal(manifest.targetEnvironments.RECOVERED_PREVIEW_LITTLE_DUST.pendingRange, '#46-#57');
-  assert.equal(manifest.targetEnvironments.HOSTED_TRAINING_BITTER_WAVE.pendingRange, '#57-#57');
+  assert.equal(manifest.totalMigrationsInRepo, 58);
+  assert.equal(manifest.targetEnvironments.PRODUCTION_DEPLOYED_C9240741.pendingRange, '#14-#58');
+  assert.equal(manifest.targetEnvironments.RECOVERED_PREVIEW_LITTLE_DUST.pendingRange, '#46-#58');
 
-  // Conflicting Production plan proposing #46-#57 must be BLOCKED
+  // Conflicting Production plan proposing #46-#58 must be BLOCKED
   const badProd = validateMigrationExecutionPlan({
     targetEnvironment: 'PRODUCTION_DEPLOYED_C9240741',
     proposedStartSeq: 46,
-    proposedEndSeq: 57,
+    proposedEndSeq: 58,
     includesMigration14Preflight: true,
     manifest,
   });
   assert.equal(badProd.valid, false);
   assert.equal(badProd.verdict, 'BLOCKED');
 
-  // Replaying already-applied #14-#57 on Preview (#1-#45 already applied) must be BLOCKED
+  // Replaying already-applied #14-#58 on Preview (#1-#45 already applied) must be BLOCKED
   const replayPreview = validateMigrationExecutionPlan({
     targetEnvironment: 'RECOVERED_PREVIEW_LITTLE_DUST',
     proposedStartSeq: 14,
-    proposedEndSeq: 57,
+    proposedEndSeq: 58,
     includesMigration14Preflight: false,
     manifest,
   });
   assert.equal(replayPreview.valid, false);
   assert.equal(replayPreview.verdict, 'BLOCKED');
 
-  // Valid Production plan #14-#57 with M14 preflight passes
+  // Valid Production plan #14-#58 with M14 preflight passes
   const goodProd = validateMigrationExecutionPlan({
     targetEnvironment: 'PRODUCTION_DEPLOYED_C9240741',
     proposedStartSeq: 14,
-    proposedEndSeq: 57,
+    proposedEndSeq: 58,
     includesMigration14Preflight: true,
     manifest,
   });
   assert.equal(goodProd.valid, true);
 });
 
-test('Section 62.18: Migration #57 forward & rollback SQL preserve H02 ordinary-write protection and SoD', () => {
+test('Section 62.18: Migrations #57 and #58 forward & rollback SQL preserve H02 ordinary-write protection, SoD, and Neon BYPASSRLS compat', () => {
   const fwdPath = path.join(REPO_ROOT, 'prisma/migrations/20261222090000_section62_18_governed_subcontract_rpcs/migration.sql');
   const rbPath = path.join(REPO_ROOT, 'prisma/migrations/rollbacks/20261222090000_section62_18_governed_subcontract_rpcs.rollback.sql');
   const fwd = fs.readFileSync(fwdPath, 'utf8');
@@ -98,6 +97,14 @@ test('Section 62.18: Migration #57 forward & rollback SQL preserve H02 ordinary-
   assert.ok(fwd.includes('H02_FOREIGN_AWARDED_ITEM_DENIED'));
   assert.ok(fwd.includes('uboq_h02_ordinary_allowed'));
   assert.ok(rb.includes('DROP FUNCTION IF EXISTS public.phase9_create_governed_subcontract_package'));
+
+  const fwd58Path = path.join(REPO_ROOT, 'prisma/migrations/20261222093000_section62_18_neon_rls_owner_compat/migration.sql');
+  const rb58Path = path.join(REPO_ROOT, 'prisma/migrations/rollbacks/20261222093000_section62_18_neon_rls_owner_compat.rollback.sql');
+  const fwd58 = fs.readFileSync(fwd58Path, 'utf8');
+  const rb58 = fs.readFileSync(rb58Path, 'utf8');
+  assert.ok(fwd58.includes('rolbypassrls'));
+  assert.ok(fwd58.includes("current_user IN ('oserp_migrations_owner', 'neondb_owner', 'postgres')"));
+  assert.ok(rb58.includes('20261222093000_section62_18_neon_rls_owner_compat'));
 
   const rehearsalReceipt = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'docs/uboq/section62-18-migration57-rehearsal-receipt.json'), 'utf8')

@@ -32,43 +32,56 @@ const joModules = [
 
 import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
+import { isConsolidatedScopeValue } from '@/lib/project-scope-constants';
 
 export default async function SubcontractingDashboard() {
   const cookieStore = await cookies();
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || undefined;
+  const rawCookieProject = cookieStore.get('activeProjectId')?.value || undefined;
+  const activeProjectId = rawCookieProject && !isConsolidatedScopeValue(rawCookieProject) ? rawCookieProject : undefined;
   const __session = await verifySession();
   const sessionId = __session?.id || '';
   const permissions = await getUserPermissions(sessionId);
 
-  if (!activeProjectId && !permissions.IS_ADMIN) {
+  const scopedPkgResult = await runAcrossAuthorizedProjectScope(async (pid) => {
+    try {
+      const list = await getSubcontractPackages(pid);
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }, activeProjectId);
+
+  if (scopedPkgResult.projectIds.length === 0 && !permissions.IS_ADMIN) {
     return (
       <div className={styles.dashboardContainer} style={{ maxWidth: '1400px', textAlign: 'center', padding: '100px 20px' }}>
-        <h2>No Active Project Selected</h2>
-        <p>Please select an Active Project from the top navigation bar to view the Subcontracting Hub.</p>
+        <h2>No Authorized Projects Available</h2>
+        <p>You currently have no active project assignments for the Subcontracting Hub.</p>
       </div>
     );
   }
 
-  let packages: any[] = [];
-  try {
-    packages = (await getSubcontractPackages(activeProjectId)) || [];
-  } catch (error) {
-    console.error('Failed to fetch packages:', error);
-  }
+  const packages: any[] = scopedPkgResult.items;
 
   let jobOrders: any[] = [];
-  try {
-    const joRes = await getJobOrders(activeProjectId);
-    jobOrders = Array.isArray(joRes) ? joRes : (joRes?.data || []);
-  } catch (error) {
-    console.error('Failed to fetch job orders:', error);
+  for (const pid of scopedPkgResult.projectIds) {
+    try {
+      const joRes = await getJobOrders(pid);
+      const list = Array.isArray(joRes) ? joRes : (joRes?.data || []);
+      jobOrders.push(...list);
+    } catch (error) {
+      console.error('Failed to fetch job orders:', error);
+    }
   }
 
   let variationOrders: VariationOrder[] = [];
-  try {
-    variationOrders = (await getAllSubcontractorVariationOrders(activeProjectId)) || [];
-  } catch (error) {
-    console.error('Failed to fetch variation orders:', error);
+  for (const pid of scopedPkgResult.projectIds) {
+    try {
+      const list = (await getAllSubcontractorVariationOrders(pid)) || [];
+      variationOrders.push(...list);
+    } catch (error) {
+      console.error('Failed to fetch variation orders:', error);
+    }
   }
 
   return (
@@ -92,11 +105,11 @@ export default async function SubcontractingDashboard() {
         </div>
         <div className={styles.statCard}>
           <h3>Total Billed Amount</h3>
-          <div className={styles.statValue}>₱{(packages?.reduce((sum: number, p: any) => sum + (p.totalBilledAmount || 0), 0) ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+          <div className={styles.statValue}>₱{(packages?.reduce((sum: number, p: any) => sum + (Array.isArray(p.billings) ? p.billings.reduce((bs: number, b: any) => bs + Number(b.currentGross || 0), 0) : Number(p.totalBilledAmount || 0)), 0) ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
         </div>
         <div className={styles.statCard}>
           <h3>Total Payable</h3>
-          <div className={styles.statValue}>₱{(packages?.reduce((sum: number, p: any) => sum + (p.totalPayable || p.contractAmount || 0), 0) ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+          <div className={styles.statValue}>₱{(packages?.reduce((sum: number, p: any) => sum + (Array.isArray(p.billings) && p.billings.length > 0 ? p.billings.reduce((bs: number, b: any) => bs + Number(b.remainingBalance ?? b.netPayable ?? 0), 0) : Number(p.totalPayable || 0)), 0) ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
         </div>
         <div className={styles.statCard}>
           <h3>AI Flags</h3>

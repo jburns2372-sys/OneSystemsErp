@@ -57,9 +57,11 @@ export async function getSubcontractorById(id: string) {
 
 export async function getSubcontractPackages(projectId?: string) {
   try {
+    const cleanPid = projectId && !['ALL', 'ALL_COMPANY', 'ALL_ASSIGNED'].includes(projectId.toUpperCase()) ? projectId : undefined;
     const result = await fetchWithAuth(`${API_ROUTE_PREFIX}/getSubcontractPackages`, {
       method: 'POST',
-      body: JSON.stringify({ projectId }),
+      headers: cleanPid ? { 'x-active-project-id': cleanPid } : undefined,
+      body: JSON.stringify({ projectId: cleanPid }),
     });
     return result.data;
   } catch (error: any) {

@@ -1,0 +1,66 @@
+{
+  "executedAt": "2026-12-22T00:55:02.007Z",
+  "neonProjectId": "bitter-wave-87411914",
+  "neonBranchId": "br-hidden-snow-bmzwam9u",
+  "neonEndpointId": "ep-aged-flower-bmjb61en",
+  "preCorrectionBackup": {
+    "path": "C:\\Users\\user\\Documents\\JD SOFTWARE PROJECTS\\OneSystemsERP-UBOQ-001\\training-package-v1.1\\archive_sec62_17\\hosted_bitter_wave_pre_sec62_18.dump",
+    "bytes": 1833315,
+    "magic": "PGDMP",
+    "sha256": "c333d77cd445373f9e1d2a38b0d67a54549106b613d13d5b8802678cd3a2b946"
+  },
+  "migration57": {
+    "name": "20261222090000_section62_18_governed_subcontract_rpcs",
+    "sha256": "7abfeecc0afa7f05e871b6b5f4304eed03342ae21955611a71268de8c22a17d6",
+    "appliedNow": true
+  },
+  "preState": {
+    "appliedMigrations": 56,
+    "forceRlsTables": 182,
+    "projects": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "status": "ACTIVE",
+        "contractAmount": 11200000
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "status": "ACTIVE",
+        "contractAmount": 16800000
+      }
+    ],
+    "usersCount": 20,
+    "docsCount": 99,
+    "subcontractPackages": 0,
+    "equipMaintInProgress": 2,
+    "auditLogCount": 372,
+    "latestAuditAt": "2026-12-21T23:09:15.314"
+  },
+  "postState": {
+    "appliedMigrations": 57,
+    "failedMigrations": 0,
+    "forceRlsTables": 182,
+    "rpcCreateExists": 1,
+    "rpcTransitionExists": 1,
+    "projects": [
+      {
+        "id": "080a0f20-8f96-59e1-82c1-be0c65a91933",
+        "name": "Northpoint Training Commercial Building",
+        "status": "ACTIVE",
+        "contractAmount": 11200000
+      },
+      {
+        "id": "c25e07ac-2f5f-5073-937e-428fb95ef72e",
+        "name": "Rivergate Training Drainage & Road Works",
+        "status": "ACTIVE",
+        "contractAmount": 16800000
+      }
+    ],
+    "usersCount": 20,
+    "docsCount": 99,
+    "auditLogCount": 372
+  },
+  "verdict": "PASS"
+}

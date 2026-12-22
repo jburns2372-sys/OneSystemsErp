@@ -1,0 +1,36 @@
+{
+  "executedAt": "2026-12-22T01:06:06.841Z",
+  "directive": "Section 62.18 V1.2 — Controlled Automatic Live Training Preview Promotion",
+  "branch": "training-v11",
+  "commitSha": "26d20e7db165c83824479e34ee86cb78d366d832",
+  "neonProjectId": "bitter-wave-87411914",
+  "neonEndpointId": "ep-aged-flower-bmjb61en",
+  "vaultNamespace": "training-v11-hosted",
+  "vaultKeyFingerprint": "695ef9f72b89",
+  "authSecretPreserved": true,
+  "ownerWalkthroughProtected": true,
+  "backend": {
+    "id": "dpl_9AANcMa92WquYpF3PQXVo45XdUqD",
+    "state": "READY",
+    "url": "https://one-systems-erp-backend-preview-re4vah6z1.vercel.app",
+    "branchAlias": "https://one-systems-erp-backend-prev-git-6a21b6-jburns2372-sys-projects.vercel.app",
+    "sha": "26d20e7db165c83824479e34ee86cb78d366d832"
+  },
+  "frontend": {
+    "id": "dpl_3KMwheGEPaTpiw8FNHHZHMC4L5FK",
+    "state": "READY",
+    "url": "https://one-systems-gjgllc2fp-jburns2372-sys-projects.vercel.app",
+    "branchAlias": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+    "aliases": [
+      "one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app"
+    ],
+    "sha": "26d20e7db165c83824479e34ee86cb78d366d832"
+  },
+  "stableTrainingUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
+  "healthChecks": {
+    "backendHealthStatus": 200,
+    "frontendStableHealthStatus": 200,
+    "frontendDirectHealthStatus": 200
+  },
+  "verdict": "READY"
+}

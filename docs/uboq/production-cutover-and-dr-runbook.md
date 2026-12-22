@@ -21,7 +21,7 @@
 | **G10** | Release Readiness, Assurance Qualification & Off-Host DR Custody | **CODE & TECHNICAL PREP COMPLETE** (`30/30` qualification, `13/13` frozen baseline, `offhost-key-escrow-utility.mjs` self-test `PASS`, `verify-migrations-46-to-56-package.mjs` `PASS`) | **Owner Action:** Relocate off-host encrypted DR vault key escrow outside Windows user profile (Section 2 below). |
 | **G11** | Practical UAT Sign-Off, GitHub Branch Protection & PR Merge | **PAYLOAD & RUNBOOK PREPARED** (`docs/uboq/github-branch-protection-g11-payload.json`, `.github/workflows/continuous-functional-assurance.yml`) | **Owner Action:** Complete live Hosted Training Preview walkthrough (`TRN-A` / `TRN-B`), sign off UAT, apply GitHub `main` required-check branch protection, and authorize PR merge into `main`. |
 | **G12** | Production Pre-Cutover Config & Always-On Scheduler Authorization | **RUNNER & WORKFLOW TEMPLATE READY** (`scripts/scheduling/always-on-schedule-sync-runner.mjs`, `.github/workflows/scheduled-sync-template.yml`, `payment-polling` hardened with fail-closed `CRON_SECRET`) | **Owner Action:** Authorize Production Vercel env vars (`CRON_SECRET`, least-privilege `SCHEDULE_SYNC_ACTOR_ID`, `PRODUCTION_SCHEDULE_SYNC_ENABLED='true'`), verify fresh Production DB PITR + `pg_dump -Fc` backup, and enable `.github/workflows/scheduled-sync-template.yml` cron schedule. |
-| **G13** | Authorized DBA Production Migration Rollout (`#14`–`#57`) | **MANIFEST & PROVENANCE GATE VERIFIED** (`docs/uboq/migration-rollout-plan-manifest.json`, `57/57` PG18 parity, `182` FORCE RLS, `551` policies, `431` FKs) | **DBA + Owner Action:** Run read-only Migration `#14` provenance preflight against live Production (confirming exact applied prefix: `13` on `c9240741` -> apply `#14`–`#57`, or `8` on `origin/main` -> apply `#9`–`#57`), capture pre-cutover PITR + `pg_dump`, execute approved forward migrations inside maintenance window (never replay already-applied migrations), and verify post-migration checksums & RLS counts. |
+| **G13** | Authorized DBA Production Migration Rollout (`#14`–`#58`) | **MANIFEST & PROVENANCE GATE VERIFIED** (`docs/uboq/migration-rollout-plan-manifest.json`, `58/58` PG18 parity, `182` FORCE RLS, `551` policies, `431` FKs) | **DBA + Owner Action:** Run read-only Migration `#14` provenance preflight against live Production (confirming exact applied prefix: `13` on `c9240741` -> apply `#14`–`#58`, or `8` on `origin/main` -> apply `#9`–`#58`), capture pre-cutover PITR + `pg_dump`, execute approved forward migrations inside maintenance window (never replay already-applied migrations), and verify post-migration checksums & RLS counts. |
 | **G14** | Controlled Production Deployment & Non-Destructive Smoke | **CHECKLIST & MONITOR READY** (`scripts/assurance/run-continuous-monitor.mjs --probe-hosted`) | **Owner Action:** Trigger Production Vercel Frontend + Backend deploy from merged `main`, execute read-only health/auth/RLS/document-retrieval smoke checks, verify zero 5xx and zero data loss. |
 | **G15** | Final Immutable Baseline Freeze | **FROZEN LEDGER ACTIVE** (`docs/uboq/phase9-accepted-baseline-ledger.json`, `13/13` verified) | **Owner Action:** Tag final Production SHA, archive final freeze manifest, and lock approved baseline ledger. |
 
@@ -98,27 +98,27 @@ gh api repos/jburns2372-sys/OneSystemsErp/branches/main/protection/required_stat
 
 ---
 
-## 5. G13 — Authoritative Multi-Environment Migration Sequence (`#1`–`#57`) & Rollback
+## 5. G13 — Authoritative Multi-Environment Migration Sequence (`#1`–`#58`) & Rollback
 
 ### 5.0 Exact Per-Environment Baseline vs Pending Forward Range (Never Conflate!)
 Verify with `node scripts/uboq/verify-migration-rollout-plan.mjs` (`docs/uboq/migration-rollout-plan-manifest.json`):
 
 | Target Environment | Applied Baseline | Pending Forward Range | Pending Count | Migration `#14` Read-Only Preflight |
 |---|---:|---:|---:|---|
-| **`origin/main` Git Branch** | `#1`–`#8` (`8`) | `#9`–`#57` | `49` | Required |
-| **Production (`c9240741` / `dpl_2PXpnX99...`)** | `#1`–`#13` (`13` pre-UBOQ) | **`#14`–`#57`** | **`44`** | **MANDATORY (Read-Only)** |
-| **Recovered Preview (`little-dust-61510840`)** | `#1`–`#45` (`45` Sec 49) | **`#46`–`#57`** | **`12`** | Already Verified (`#14` canonical) |
-| **Hosted Training (`bitter-wave-87411914`)** | `#1`–`#56` (`56` Sec 62) | **`#57` only** | **`1`** | Already Verified (`#14` canonical) |
+| **`origin/main` Git Branch** | `#1`–`#8` (`8`) | `#9`–`#58` | `50` | Required |
+| **Production (`c9240741` / `dpl_2PXpnX99...`)** | `#1`–`#13` (`13` pre-UBOQ) | **`#14`–`#58`** | **`45`** | **MANDATORY (Read-Only)** |
+| **Recovered Preview (`little-dust-61510840`)** | `#1`–`#45` (`45` Sec 49) | **`#46`–`#58`** | **`13`** | Already Verified (`#14` canonical) |
+| **Hosted Training (`bitter-wave-87411914`)** | `#1`–`#58` (`58` Sec 62.18 LIVE) | **`0` (In Sync)** | **`0`** | Already Verified (`#14` canonical) |
 
 > [!CAUTION]
-> **NEVER** replay already-applied migrations and **NEVER** apply a Preview-scoped range (`#46`–`#57`) to Production (`#1`–`#13`). Always run `verify-migration-rollout-plan.mjs` and `verify-migration14-provenance-gate.cjs --target-read-only` first.
+> **NEVER** replay already-applied migrations and **NEVER** apply a Preview-scoped range (`#46`–`#58`) to Production (`#1`–`#13`). Always run `verify-migration-rollout-plan.mjs` and `verify-migration14-provenance-gate.cjs --target-read-only` first.
 
 ### 5.1 Pre-Cutover Safety Checklist
 1. **Verify Authoritative Rollout Manifest & Plan Consistency Locally:**
    ```powershell
    node scripts/uboq/verify-migration-rollout-plan.mjs
    ```
-   Confirm `manifestVerdict: "PASS"`, `totalMigrationsInRepo: 57`, `prodCheck.valid: true` (`#14`–`#57`), `previewCheck.valid: true` (`#46`–`#57`), and canonical Migration `#14` SHA-256 `a4accf399ceeccd246e98f659dd1057805583e61af247a1a88f6e060a8b2016e`.
+   Confirm `manifestVerdict: "PASS"`, `totalMigrationsInRepo: 58`, `prodCheck.valid: true` (`#14`–`#58`), `previewCheck.valid: true` (`#46`–`#58`), and canonical Migration `#14` SHA-256 `a4accf399ceeccd246e98f659dd1057805583e61af247a1a88f6e060a8b2016e`.
 2. **Capture Mandatory Pre-Cutover Backups (BOTH Required):**
    - Create an immutable Neon Point-in-Time Recovery (PITR) snapshot/branch on Production.
    - Capture an external `pg_dump -Fc --no-owner --no-acl` custom-format archive and record its SHA-256 checksum off-host.
@@ -129,8 +129,8 @@ Verify with `node scripts/uboq/verify-migration-rollout-plan.mjs` (`docs/uboq/mi
    ```
    Proceed **ONLY** if the gate returns `eligible: true` (`ELIGIBLE_PRE_UBOQ_BASELINE` or `ELIGIBLE_CANONICAL_REVIEWED_LINEAGE`). **STOP IMMEDIATELY** on `BLOCKED_DIVERGENT_MIGRATION14_PROVENANCE`.
 
-### 5.2 Forward Execution Window (`#14`–`#57` on Production; Latest 12 Migrations `#46`–`#57` Highlighted)
-Full SHA-256 checksums for all 57 migrations (and latest `#46`–`#57`) are locked in `docs/uboq/migration-rollout-plan-manifest.json` and `docs/uboq/migrations-46-to-56-dba-manifest.json`:
+### 5.2 Forward Execution Window (`#14`–`#58` on Production; Latest 13 Migrations `#46`–`#58` Highlighted)
+Full SHA-256 checksums for all 58 migrations (and latest `#46`–`#58`) are locked in `docs/uboq/migration-rollout-plan-manifest.json` and `docs/uboq/migrations-46-to-56-dba-manifest.json`:
 - `#14`–`#45`: Previously verified & applied in Section 49 Preview (`little-dust-61510840`) — pending on Production (`c9240741` has `#1`–`#13`)
 - `#46` `20261221043000_phase9_project_payroll_verifier_signed_scope` (`07c8b9fc...`)
 - `#47` `20261221044000_phase9_project_payroll_verifier_ordinary_scope` (`fda24141...`)
@@ -144,6 +144,7 @@ Full SHA-256 checksums for all 57 migrations (and latest `#46`–`#57`) are lock
 - `#55` `20261221180000_phase9_governance_security_hardening` (`538d01b8...`)
 - `#56` `20261222010000_section62_approved_permission_policy` (`583c081b...` — dedicated rollback SQL `prisma/migrations/rollbacks/20261222010000_section62_approved_permission_policy.rollback.sql`)
 - `#57` `20261222090000_section62_18_governed_subcontract_rpcs` (governed UBOQ SubcontractPackage creation & SoD approval RPCs preserving H02 ordinary-write protection — dedicated rollback SQL `prisma/migrations/rollbacks/20261222090000_section62_18_governed_subcontract_rpcs.rollback.sql`)
+- `#58` `20261222093000_section62_18_neon_rls_owner_compat` (Neon Cloud BYPASSRLS owner compatibility for governed subcontracting RPCs preserving zero runtime grants on `_uboq_h02_workflow_gate` — dedicated rollback SQL `prisma/migrations/rollbacks/20261222093000_section62_18_neon_rls_owner_compat.rollback.sql`)
 
 Execute strictly via authorized DBA custody (`prisma migrate deploy` using restricted migration owner; **NEVER** runtime app credentials).
 
@@ -156,12 +157,13 @@ SELECT
   (SELECT count(*)::int FROM pg_policies WHERE schemaname='public') AS rls_policies,
   (SELECT count(*)::int FROM pg_constraint WHERE contype='f' AND connamespace='public'::regnamespace) AS validated_fks;
 ```
-Expected parity: `applied_migs = 57`, `failed_migs = 0`, `force_rls_tables >= 182`, `rls_policies >= 551`, `validated_fks >= 431`, and all 8 internal trust/auth tables retain `SELECT = false` for the runtime application role.
+Expected parity: `applied_migs = 58`, `failed_migs = 0`, `force_rls_tables >= 182`, `rls_policies >= 551`, `validated_fks >= 431`, and all 8 internal trust/auth tables retain `SELECT = false` for the runtime application role.
 
 ### 5.4 Rollback Procedure
+- **Targeted Rollback of Migration `#58` Only:** Apply `prisma/migrations/rollbacks/20261222093000_section62_18_neon_rls_owner_compat.rollback.sql` inside a single transaction.
 - **Targeted Rollback of Migration `#57` Only:** Apply `prisma/migrations/rollbacks/20261222090000_section62_18_governed_subcontract_rpcs.rollback.sql` inside a single transaction.
 - **Targeted Rollback of Migration `#56` Only:** Apply `prisma/migrations/rollbacks/20261222010000_section62_approved_permission_policy.rollback.sql` inside a single transaction (rehearsed clean `182 -> 181` with byte-for-byte `RolePermission` restoration).
-- **Full Production Cutover Rollback (`#14`–`#57`):** Because Migrations `#37`/`#38` enforce a forward-only ledger guard, execute Neon PITR restore to the pre-cutover snapshot branch (or `pg_restore` from the verified pre-cutover `pg_dump -Fc` archive) and re-point Vercel Production to the prior verified commit `c9240741d0dcd1dc836647fd58f68c22807bb5ab` (`dpl_2PXpnX99qcw4guR9GYJ32LRc2LDB`).
+- **Full Production Cutover Rollback (`#14`–`#58`):** Because Migrations `#37`/`#38` enforce a forward-only ledger guard, execute Neon PITR restore to the pre-cutover snapshot branch (or `pg_restore` from the verified pre-cutover `pg_dump -Fc` archive) and re-point Vercel Production to the prior verified commit `c9240741d0dcd1dc836647fd58f68c22807bb5ab` (`dpl_2PXpnX99qcw4guR9GYJ32LRc2LDB`).
 
 ---
 
@@ -180,7 +182,7 @@ Expected parity: `applied_migs = 57`, `failed_migs = 0`, `force_rls_tables >= 18
 
 ## 7. G15 — Final Immutable Baseline Freeze
 
-1. Verify `node scripts/assurance/release-gate-enforcer.mjs --rehearse` (`7/7` controls `PASS`) and `13/13` frozen R2 files intact.
+1. Verify `node scripts/assurance/release-gate-enforcer.mjs --rehearse` (`9/9` controls `PASS`) and `13/13` frozen R2 files intact.
 2. Create signed Git release tag (e.g., `v2.2.0-prod-freeze`) on the verified `main` Production SHA.
 3. Archive final `G10`–`G15` sign-off receipt in the Master Ledger (`phase9_uboq_masterplan_ledger_and_acceptance.md`).
 

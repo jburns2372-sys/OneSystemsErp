@@ -1,10 +1,19 @@
 import React from 'react';
 import Link from 'next/link';
 import { getSubcontractPackages } from '@/app/actions/subcontractingActions';
+import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 import styles from '../../page.module.css';
 
 export default async function ProgressHubMasterListPage() {
-  const packages = await getSubcontractPackages();
+  const scoped = await runAcrossAuthorizedProjectScope(async (pid) => {
+    try {
+      const list = await getSubcontractPackages(pid);
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  });
+  const packages = scoped.items;
 
   return (
     <div className={styles.dashboardContainer} style={{ maxWidth: '1200px' }}>
