@@ -253,9 +253,14 @@ router.post('/processPettyCashReplenishment', async (req, res) => {
   try {
     const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canApprove' });
     const { id, action, reviewerRemarks } = req.body;
+    if (!id || typeof id !== 'string') {
+      return res.status(400).json({ success: false, error: 'Replenishment request id is required.' });
+    }
     const result = await prisma.$transaction(async (tx) => {
       const reqRow = await tx.pettyCashReplenishment.findUnique({ where: { id }, include: { account: { select: { projectId: true } } } });
-      if (!reqRow) throw new Error('Request not found');
+      if (!reqRow) {
+        return { notFound: true as const };
+      }
       assertAuthorizedProjectAccess(actor, reqRow.account?.projectId);
 
       const status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
@@ -279,9 +284,16 @@ router.post('/processPettyCashReplenishment', async (req, res) => {
         });
       }
 
-      return { success: true, req: updated };
+      return { notFound: false as const, success: true, req: updated };
     });
-    return res.json(result);
+    if (result.notFound) {
+      return res.status(404).json({
+        success: false,
+        code: 'PETTY_CASH_REQUEST_NOT_FOUND_OR_UNAUTHORIZED',
+        error: 'Petty cash replenishment request not found or outside your Petty Cash RLS scope.',
+      });
+    }
+    return res.json({ success: result.success, req: result.req });
   } catch (error: any) {
     return handleModuleRouteError(res, error);
   }
@@ -291,12 +303,20 @@ router.post('/releasePettyCashReplenishment', async (req, res) => {
   try {
     const actor = await resolveVerifiedBackendActor(req, { moduleName: 'FINANCE', permissionAction: 'canApprove' });
     const { id, releaseMode, releaseRefNo, receiverId } = req.body;
+    if (!id || typeof id !== 'string') {
+      return res.status(400).json({ success: false, error: 'Replenishment request id is required.' });
+    }
     const result = await prisma.$transaction(async (tx) => {
       const reqRow = await tx.pettyCashReplenishment.findUnique({ 
         where: { id },
         include: { account: true, expenses: true }
       });
-      if (!reqRow || reqRow.status !== 'APPROVED') throw new Error('Request not found or not approved');
+      if (!reqRow) {
+        return { errStatus: 404 as const, code: 'PETTY_CASH_REQUEST_NOT_FOUND_OR_UNAUTHORIZED', error: 'Petty cash replenishment request not found or outside your Petty Cash RLS scope.' };
+      }
+      if (reqRow.status !== 'APPROVED') {
+        return { errStatus: 409 as const, code: 'PETTY_CASH_REQUEST_NOT_APPROVED', error: `Replenishment request must be APPROVED before release (current status: ${reqRow.status}).` };
+      }
       assertAuthorizedProjectAccess(actor, reqRow.account?.projectId);
 
       // Update request to RELEASED and CLOSED
@@ -323,9 +343,12 @@ router.post('/releasePettyCashReplenishment', async (req, res) => {
         data: { currentBalance: { increment: reqRow.amountRequested } }
       });
 
-      return { success: true, req: updated };
+      return { errStatus: null, success: true, req: updated };
     });
-    return res.json(result);
+    if (result.errStatus) {
+      return res.status(result.errStatus).json({ success: false, code: result.code, error: result.error });
+    }
+    return res.json({ success: result.success, req: result.req });
   } catch (error: any) {
     return handleModuleRouteError(res, error);
   }

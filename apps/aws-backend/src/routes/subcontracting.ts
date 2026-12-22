@@ -374,8 +374,18 @@ router.put('/packages/:id/status', async (req, res) => {
     res.json({ success: true, data: result });
   } catch (error: any) {
     const msg = String(error?.message || 'Failed to update package status');
-    const code = /Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied/i.test(msg) ? 403 : 500;
-    res.status(code).json({ success: false, error: msg });
+    const isSelfApproval = /H02_SUBCONTRACT_SELF_APPROVAL_DENIED/i.test(msg);
+    const isAuthOrSod =
+      isSelfApproval ||
+      /Unauthorized Action|UBOQ_PBAC|FORBIDDEN|Access Denied|H02_SUBCONTRACT_.*DENIED|SOD_VIOLATION/i.test(msg);
+    if (isSelfApproval) {
+      return res.status(403).json({
+        success: false,
+        code: 'H02_SUBCONTRACT_SELF_APPROVAL_DENIED',
+        error: 'Maker-Checker Separation of Duties: the creator of a governed subcontract package cannot self-approve it. An independent authorized approver is required.',
+      });
+    }
+    res.status(isAuthOrSod ? 403 : 500).json({ success: false, error: msg });
   }
 });
 

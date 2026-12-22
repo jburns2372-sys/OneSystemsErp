@@ -201,15 +201,41 @@ function pickVoHeaderUpdateInput(raw: Record<string, unknown>) {
 
 function pickVoItemCreateInput(raw: Record<string, unknown>) {
   const num = (k: string, fallback = 0) => asOptionalNumber(raw[k]) ?? fallback;
+  const rawClass =
+    typeof raw.itemClassification === 'string' && raw.itemClassification.trim()
+      ? raw.itemClassification.trim()
+      : typeof raw.itemType === 'string' && raw.itemType.trim()
+        ? raw.itemType.trim().toUpperCase() === 'DEDUCTIVE'
+          ? 'DEDUCTIVE_WORK'
+          : 'ADDITIONAL_WORKS'
+        : 'ADDITIONAL_WORKS';
+  const origQty = num('originalQuantity', 0);
+  const propQty = num('currentProposedQuantity', num('proposedQuantity', 0));
+  const revQty = num('revisedQuantity', origQty + propQty);
+  const propRate = num('proposedUnitCost', 0);
+  const appRate = num('approvedUnitCost', propRate);
+  let addAmt = Math.max(0, num('additionalAmount', 0));
+  let dedAmt = Math.max(0, num('deductiveAmount', 0));
+  let netAmt = num('netAmount', 0);
+  if (addAmt === 0 && dedAmt === 0 && propQty !== 0 && propRate > 0) {
+    const isDeductive = /DEDUCT/i.test(rawClass) || propQty < 0;
+    const computedAbs = Number((Math.abs(propQty) * propRate).toFixed(2));
+    if (isDeductive) {
+      dedAmt = computedAbs;
+      netAmt = -computedAbs;
+    } else {
+      addAmt = computedAbs;
+      netAmt = computedAbs;
+    }
+  } else if (netAmt === 0 && (addAmt !== 0 || dedAmt !== 0)) {
+    netAmt = Number((addAmt - dedAmt).toFixed(2));
+  }
   return {
     voItemNumber:
       typeof raw.voItemNumber === 'string' && raw.voItemNumber.trim()
         ? raw.voItemNumber.trim()
         : 'VO-ITEM',
-    itemClassification:
-      typeof raw.itemClassification === 'string' && raw.itemClassification.trim()
-        ? raw.itemClassification.trim()
-        : 'ADDITIONAL_WORKS',
+    itemClassification: rawClass,
     workCategory: asOptionalString(raw.workCategory) ?? null,
     location: asOptionalString(raw.location) ?? null,
     description:
@@ -217,17 +243,17 @@ function pickVoItemCreateInput(raw: Record<string, unknown>) {
         ? raw.description.trim()
         : 'New Work Item',
     unit: typeof raw.unit === 'string' && raw.unit.trim() ? raw.unit.trim() : 'lot',
-    originalQuantity: num('originalQuantity', 0),
+    originalQuantity: origQty,
     previouslyApprovedQuantity: num('previouslyApprovedQuantity', 0),
-    currentProposedQuantity: num('currentProposedQuantity', 0),
-    revisedQuantity: num('revisedQuantity', 0),
+    currentProposedQuantity: propQty,
+    revisedQuantity: revQty,
     originalUnitCost: num('originalUnitCost', 0),
-    proposedUnitCost: num('proposedUnitCost', 0),
-    approvedUnitCost: num('approvedUnitCost', num('proposedUnitCost', 0)),
+    proposedUnitCost: propRate,
+    approvedUnitCost: appRate,
     originalAmount: num('originalAmount', 0),
-    additionalAmount: Math.max(0, num('additionalAmount', 0)),
-    deductiveAmount: Math.max(0, num('deductiveAmount', 0)),
-    netAmount: num('netAmount', 0),
+    additionalAmount: addAmt,
+    deductiveAmount: dedAmt,
+    netAmount: netAmt,
     costSource: asOptionalString(raw.costSource) ?? null,
     pricingBasis: asOptionalString(raw.pricingBasis) ?? null,
     originalBoqItemId:
