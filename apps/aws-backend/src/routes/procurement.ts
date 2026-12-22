@@ -165,7 +165,7 @@ router.post('/po/from-mrf', async (req, res) => {
       const po = await prisma.purchaseOrder.create({
         data: {
           poNumber,
-          status: 'FOR_REVIEW',
+          status: 'DRAFT',
           supplierId,
           mrId,
           preparerId: userId,
@@ -189,7 +189,18 @@ router.post('/po/from-mrf', async (req, res) => {
         }
       });
 
-      await submitTransaction(userId, currentUser.role || 'PURCHASING_OFFICER', 'PURCHASE_ORDER', po.id, simulatedRole);
+      await prisma.auditLog.create({
+        data: {
+          userId,
+          userRole: currentUser.role || userRole || 'PURCHASING_OFFICER',
+          moduleName: 'PURCHASE_ORDER',
+          transactionId: po.id,
+          actionType: 'PO_CREATED_DIRECT_FROM_MRF',
+          oldValue: null,
+          newValue: JSON.stringify({ poId: po.id, poNumber: po.poNumber, mrId, supplierId, totalAmount, status: 'DRAFT' }),
+          remarks: `Created DRAFT direct-purchase PO ${po.poNumber} from approved MRF ${mr.mrNumber} (must complete commercial terms & pass pre-submission safeguard before approval).`,
+        },
+      });
       createdPOIds.push(po.id);
     }
 

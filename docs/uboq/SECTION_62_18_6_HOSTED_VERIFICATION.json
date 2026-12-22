@@ -1,0 +1,138 @@
+{
+  "directive": "ONESYSTEMSERP — SECTION 62.18.6 V1.0 (Universal Back Button & Access-Denied Recovery)",
+  "startedAtManila": "2026-12-23T01:50:55+08:00",
+  "completedAtManila": "2026-12-23T01:52:56+08:00",
+  "environment": {
+    "classification": "HOSTED_ISOLATED_QA_PREVIEW",
+    "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+    "qaBackendUrl": "https://one-systems-erp-backend-preview-m4wx6777e.vercel.app",
+    "qaNeonBranchId": "br-withered-cherry-bmbjovlf"
+  },
+  "summary": {
+    "total": 17,
+    "passed": 17,
+    "failed": 0,
+    "allPass": true
+  },
+  "tests": [
+    {
+      "id": "NAV-01",
+      "title": "Authorized Project Director sees Executive sidebar link",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "execLinkCount=1"
+    },
+    {
+      "id": "NAV-02",
+      "title": "Executive header displays permanent upper-left Back to Main ERP button",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "box={\"x\":284,\"y\":77.5,\"width\":167.703125,\"height\":44}"
+    },
+    {
+      "id": "NAV-03",
+      "title": "Executive Back to Main ERP returns cleanly to Main ERP",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "returnedPath=/"
+    },
+    {
+      "id": "NAV-04",
+      "title": "UniversalBackButton renders on project detail with >=44x44px touch target",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "box={\"x\":310,\"y\":138,\"width\":158.34375,\"height\":44}"
+    },
+    {
+      "id": "NAV-05",
+      "title": "Project Detail Universal Back returns to /projects",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/projects"
+    },
+    {
+      "id": "NAV-06",
+      "title": "Universal Back preserves prior query/filter state (?status=DRAFT)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/procurement/purchase-orders?status=DRAFT"
+    },
+    {
+      "id": "NAV-07",
+      "title": "Project B (QA-E2E-B) Reports -> Back returns cleanly to Project B detail",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/projects/61af4cc5-711b-4cf9-819b-ce18e492007c"
+    },
+    {
+      "id": "NAV-08",
+      "title": "Fresh tab + page reload Universal Back falls back safely to parent module (never /login)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "fallbackPath=/procurement"
+    },
+    {
+      "id": "NAV-09",
+      "title": "Not Found (404) screen displays safe recovery actions and returns to Main ERP",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "url=https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/"
+    },
+    {
+      "id": "NAV-10",
+      "title": "Universal back bar excluded in @media print (display: none)",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "printDisplay=none"
+    },
+    {
+      "id": "NAV-11",
+      "title": "Unauthorized Purchasing Officer does NOT see Executive sidebar link",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "execLinkCount=0"
+    },
+    {
+      "id": "NAV-12",
+      "title": "Unauthorized Executive direct URL shows Access Restricted + returns cleanly to prior module without trapping user",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "headerBack=true prevBack=true mainBack=true returned=/procurement/canvassing"
+    },
+    {
+      "id": "NAV-13",
+      "title": "Mobile viewport (390x844) Executive return & Universal Back buttons visible and >=44px touch height",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "mobExec={\"x\":350,\"y\":160,\"width\":167.703125,\"height\":44} mobUni={\"x\":263.359375,\"y\":287.78125,\"width\":111.640625,\"height\":44}"
+    },
+    {
+      "id": "NAV-14",
+      "title": "Unsaved transaction guard intercepts Back, preserves form on Continue Editing, and navigates on Discard Changes",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "stayedOnForm=true finalPath=/material-requests"
+    },
+    {
+      "id": "NAV-15",
+      "title": "Guest user blocked from Executive link and recovers cleanly from direct /executive/home",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "guestSeesExec=false finalPath=/"
+    },
+    {
+      "id": "NAV-16",
+      "title": "SOC /admin/security renders Universal Back and returns safely",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "finalPath=/"
+    },
+    {
+      "id": "NAV-17",
+      "title": "Authorized PM accesses Executive and returns cleanly via ← Back to Main ERP",
+      "status": "PASS",
+      "classification": "HOSTED_ISOLATED_TRANSACTION_PASS",
+      "detail": "pmSeesExec=true finalPath=/"
+    }
+  ]
+}
