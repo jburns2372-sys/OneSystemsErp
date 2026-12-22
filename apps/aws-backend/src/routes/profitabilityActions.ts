@@ -598,7 +598,8 @@ router.post('/getProjectProfitability', async (req: Request, res: Response) => {
           targetProfitMargin: 0,
           veSavings: 0,
           policyMetrics: {
-            ...result.policyMetrics,
+            maxAllowableTotalCost: null,
+            minRequiredTargetProfit: null,
             forecastMarginPct: null,
             forecastMarkupPct: null,
             targetMarginPct: null,
