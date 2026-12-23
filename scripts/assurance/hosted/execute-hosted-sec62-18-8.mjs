@@ -47,7 +47,7 @@ const sha = (v) => crypto.createHash('sha256').update(JSON.stringify(v)).digest(
 const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 function parsePhpNumber(text) {
-  const m = String(text || '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+  const m = String(text || '').replace(/[₱,\s]/g, '').replace(/PHP/gi, '').match(/-?\d+(?:\.\d+)?/);
   return m ? Number(m[0]) : NaN;
 }
 

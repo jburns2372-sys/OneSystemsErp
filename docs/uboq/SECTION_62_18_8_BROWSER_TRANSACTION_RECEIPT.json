@@ -1,0 +1,1432 @@
+{
+  "directive": "ONESYSTEMSERP — SECTION 62.18.8 V1.0",
+  "startedAtManila": "2026-12-23T14:00:03+08:00",
+  "completedAtManila": "2026-12-23T14:04:26+08:00",
+  "qaFrontendAlias": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app",
+  "qaFrontendDeployId": "dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS",
+  "qaBackendDeployId": "dpl_EqkwQ1FZmBXDyUYHkMDM5R3EDJ1X",
+  "qaNeonBranchId": "br-sweet-rice-bm3hsr08",
+  "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+  "milestones": {
+    "ACTUAL_ACCOMPLISHMENT_APPROVAL_UI_VERIFIED": [
+      "B-APP-01",
+      "B-APP-02",
+      "B-APP-03",
+      "B-APP-04",
+      "B-APP-05",
+      "B-APP-06",
+      "B-APP-07",
+      "B-APP-08",
+      "B-APP-09",
+      "B-APP-10"
+    ],
+    "ACTUAL_FINANCE_COLLECTION_UI_VERIFIED": [
+      "B-COL-01",
+      "B-COL-02",
+      "B-COL-03",
+      "B-COL-04",
+      "B-COL-05",
+      "B-COL-06"
+    ],
+    "SCHEDULE_AND_EVM_NUMERICALLY_VERIFIED": [
+      "B-EVM-01",
+      "B-EVM-02",
+      "B-EVM-03",
+      "B-EVM-04"
+    ],
+    "CROSS_MODULE_FINANCIAL_INTEGRITY_VERIFIED": [
+      "B-XMOD-01",
+      "B-XMOD-02",
+      "B-XMOD-03",
+      "B-XMOD-04",
+      "B-XMOD-05",
+      "B-XMOD-06"
+    ]
+  },
+  "ownerPreservation": {
+    "accomplishments": true,
+    "billings": true,
+    "payments": true,
+    "subcontracts": true,
+    "protectedPo": true,
+    "ablk": true,
+    "protectedMrfs": true,
+    "variationOrders": true
+  },
+  "suiteId": "ONESYSTEMSERP_SECTION_62_18_8_V1",
+  "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+  "total": 27,
+  "countsByClassification": {
+    "HOSTED_BROWSER_TRANSACTION_PASS": 13,
+    "HOSTED_API_TRANSACTION_PASS": 2,
+    "HOSTED_READ_ONLY_PASS": 6,
+    "DATABASE_RECONCILIATION_PASS": 6,
+    "STATIC_INTERFACE_PASS": 0,
+    "ACCEPTED_REUSED_EVIDENCE": 0,
+    "BLOCKED": 0,
+    "FAIL": 0,
+    "NOT_RUN": 0
+  },
+  "allPass": true,
+  "records": [
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-XMOD-01",
+      "title": "Material issuance (500 pcs released) does not automatically create installed accomplishment",
+      "actorRole": "PROJECT_ENGINEER",
+      "transactionRef": "MIS-RZQ43RW",
+      "expectedResult": "MaterialIssuance count=1 & releasedQty=500 while AwardedBOQItem.amountAccomplished remains 0.00",
+      "actualResult": "MaterialIssuance count=1, releasedQty=500, boqAmountAccomplished=0",
+      "verificationMethod": "DATABASE_BEFORE_AFTER_RECONCILIATION",
+      "beforeState": {
+        "materialIssuances": 0,
+        "boqAmountAccomplished": 0
+      },
+      "afterState": {
+        "materialIssuances": 1,
+        "releasedQty": 500,
+        "boqAmountAccomplished": 0
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "issuanceId": "qa8_mis_RZQ43RW",
+        "releasedQty": 500
+      },
+      "numericChecks": [
+        {
+          "label": "releasedQty",
+          "expected": 500,
+          "actual": 500
+        },
+        {
+          "label": "boqAmountAccomplishedUnaffected",
+          "expected": 0,
+          "actual": 0
+        }
+      ],
+      "classification": "DATABASE_RECONCILIATION_PASS",
+      "guardValidatedAt": "2026-12-23T06:01:40.678Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-APP-01",
+      "title": "Project Engineer records Mixed/Lump-Sum draft via browser UI and confirms reload persistence",
+      "actorRole": "PROJECT_ENGINEER",
+      "transactionRef": "S62188-LS-CLAIM-1-RZQ43RW (cmxzq66vq0001s2020xpbj6d7)",
+      "expectedResult": "DRAFT persisted in DB (LS-01=0.25, UR-01=10) and survives full browser reload",
+      "actualResult": "status=DRAFT preparedBy=qa_enga_RZQ43RW reloadedLS=0.25 reloadedUR=10",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "accomplishmentCount": 0
+      },
+      "afterState": {
+        "id": "cmxzq66vq0001s2020xpbj6d7",
+        "status": "DRAFT",
+        "lsQty": 0.25,
+        "urQty": 10
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "preparedById": "qa_enga_RZQ43RW",
+        "recordId": "cmxzq66vq0001s2020xpbj6d7"
+      },
+      "browserEvidence": {
+        "uiActions": [
+          "goto /accomplishments/[projA]/new",
+          "fill LS-01=25%",
+          "fill UR-01=10",
+          "click btn-save-acc-draft",
+          "reload browser"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments/231b48ac-51c1-4abf-8350-e3c35777bce2/new?draftId=cmxzq66vq0001s2020xpbj6d7"
+      },
+      "numericChecks": [
+        {
+          "label": "reloadedLsQty",
+          "expected": 0.25,
+          "actual": 0.25
+        },
+        {
+          "label": "reloadedUrQty",
+          "expected": 10,
+          "actual": 10
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:01:47.213Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-APP-02",
+      "title": "Project Engineer submits draft for independent inspection via visible browser UI",
+      "actorRole": "PROJECT_ENGINEER",
+      "transactionRef": "S62188-LS-CLAIM-1-RZQ43RW (cmxzq66vq0001s2020xpbj6d7)",
+      "expectedResult": "Status transitions DRAFT -> SUBMITTED in DOM & DB with ACCOMPLISHMENT_SUBMITTED AuditLog",
+      "actualResult": "dbStatus=SUBMITTED dom=\"SUBMITTEDSubmitted for Inspection\" audits=1",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "status": "DRAFT"
+      },
+      "afterState": {
+        "status": "SUBMITTED",
+        "domText": "SUBMITTEDSubmitted for Inspection"
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq6b9c0004mq027gvy22rz",
+          "actionType": "ACCOMPLISHMENT_SUBMITTED",
+          "userId": "qa_enga_RZQ43RW",
+          "createdAt": "2026-12-22T22:01:47.904Z"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "click btn-submit-acc-inspection",
+          "waitForURL tab=inspection",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=inspection"
+      },
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:01:52.827Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-APP-03",
+      "title": "Project Manager returns submitted accomplishment for correction via visible browser modal",
+      "actorRole": "PROJECT_MANAGER",
+      "transactionRef": "S62188-LS-CLAIM-1-RZQ43RW (cmxzq66vq0001s2020xpbj6d7)",
+      "expectedResult": "Status transitions SUBMITTED -> REJECTED with persisted reason and PM AuditLog",
+      "actualResult": "dbStatus=REJECTED pmActor=qa_pm_RZQ43RW dom=\"REJECTEDReturned / Rejected\"",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "status": "SUBMITTED"
+      },
+      "afterState": {
+        "status": "REJECTED",
+        "remarks": "[Zone: Zone A Structural] | Returned/Rejected: Verify masonry curing logs and attach measurement sheet before re-inspection"
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq6pje0001rv02l5y5culk",
+          "actionType": "ACCOMPLISHMENT_RETURNED_REJECTED",
+          "userId": "qa_pm_RZQ43RW",
+          "remarks": "Verify masonry curing logs and attach measurement sheet before re-inspection",
+          "createdAt": "2026-12-22T22:02:06.410Z"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "goto /accomplishments?tab=inspection as PM",
+          "click btn-reject-cmxzq66vq0001s2020xpbj6d7",
+          "fill input-reject-reason",
+          "click btn-confirm-reject",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=inspection"
+      },
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:10.527Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-APP-04",
+      "title": "Project Engineer revises & resubmits returned accomplishment via browser UI preserving audit trail",
+      "actorRole": "PROJECT_ENGINEER",
+      "transactionRef": "S62188-LS-CLAIM-1-RZQ43RW (cmxzq66vq0001s2020xpbj6d7)",
+      "expectedResult": "Status returns to SUBMITTED with >=2 ACCOMPLISHMENT_SUBMITTED audits and preserved return history",
+      "actualResult": "status=SUBMITTED submitAudits=2 priorReturnPreserved=true",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "status": "REJECTED",
+        "submitAudits": 1
+      },
+      "afterState": {
+        "status": "SUBMITTED",
+        "submitAudits": 2,
+        "priorReturnPreserved": true
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq66w30006s202uvu3kd27",
+          "actionType": "ACCOMPLISHMENT_DRAFT_SAVED",
+          "userId": "qa_enga_RZQ43RW",
+          "createdAt": "2026-12-22T22:01:42.244Z"
+        },
+        {
+          "id": "cmxzq6b9c0004mq027gvy22rz",
+          "actionType": "ACCOMPLISHMENT_SUBMITTED",
+          "userId": "qa_enga_RZQ43RW",
+          "createdAt": "2026-12-22T22:01:47.904Z"
+        },
+        {
+          "id": "cmxzq6pje0001rv02l5y5culk",
+          "actionType": "ACCOMPLISHMENT_RETURNED_REJECTED",
+          "userId": "qa_pm_RZQ43RW",
+          "createdAt": "2026-12-22T22:02:06.410Z"
+        },
+        {
+          "id": "cmxzq6uza0006rv027hlzbq48",
+          "actionType": "ACCOMPLISHMENT_SUBMITTED",
+          "userId": "qa_enga_RZQ43RW",
+          "createdAt": "2026-12-22T22:02:13.462Z"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "click btn-resume-draft-cmxzq66vq0001s2020xpbj6d7",
+          "click btn-submit-acc-inspection",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=inspection"
+      },
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:18.518Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-APP-05",
+      "title": "Project Manager executes partial field verification (UR-01: 8/10 m2) via visible inspection modal",
+      "actorRole": "PROJECT_MANAGER",
+      "transactionRef": "S62188-LS-CLAIM-1-RZQ43RW (cmxzq66vq0001s2020xpbj6d7)",
+      "expectedResult": "VERIFIED (2/2) persisted with LS-01=0.25, UR-01=8 (2 deferred), inspector name, date & AuditLog",
+      "actualResult": "badge=\"VERIFIED (2/2)\" lsVerified=0.25 urVerified=8 inspector=\"PM Independent Field Inspector\"",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "inspectedItems": 0,
+        "urVerifiedQty": null
+      },
+      "afterState": {
+        "badge": "VERIFIED (2/2)",
+        "lsVerified": 0.25,
+        "urVerified": 8,
+        "inspectorName": "PM Independent Field Inspector"
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq713s000crv02vap5of0c",
+          "actionType": "ACCOMPLISHMENT_INSPECTED",
+          "userId": "qa_pm_RZQ43RW",
+          "createdAt": "2026-12-22T22:02:21.400Z"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "click btn-inspect-cmxzq66vq0001s2020xpbj6d7",
+          "fill inspectorName & findings",
+          "fill input-verify-qty-UR-01=8",
+          "click btn-confirm-inspect",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=inspection"
+      },
+      "numericChecks": [
+        {
+          "label": "lsVerifiedQty",
+          "expected": 0.25,
+          "actual": 0.25
+        },
+        {
+          "label": "urVerifiedQty",
+          "expected": 8,
+          "actual": 8
+        },
+        {
+          "label": "urDeferredQty",
+          "expected": 2,
+          "actual": 2
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:25.349Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-APP-06",
+      "title": "Project Manager endorses verified accomplishment via visible browser UI modal",
+      "actorRole": "PROJECT_MANAGER",
+      "transactionRef": "S62188-LS-CLAIM-1-RZQ43RW (cmxzq66vq0001s2020xpbj6d7)",
+      "expectedResult": "ACCOMPLISHMENT_ENDORSED AuditLog persisted with PM userId and Endorsed stage shown after reload",
+      "actualResult": "audits=1 endorser=qa_pm_RZQ43RW dom=\"FOR REVIEWEndorsed — Awaiting Final Approval\"",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "endorsed": false
+      },
+      "afterState": {
+        "endorsed": true,
+        "endorserUserId": "qa_pm_RZQ43RW",
+        "domStage": "FOR REVIEWEndorsed — Awaiting Final Approval"
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq74l4000erv02u830ww6k",
+          "actionType": "ACCOMPLISHMENT_ENDORSED",
+          "userId": "qa_pm_RZQ43RW",
+          "remarks": "Endorsed after physical site inspection (partial verification applied on UR-01).",
+          "createdAt": "2026-12-22T22:02:25.912Z"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "click btn-endorse-cmxzq66vq0001s2020xpbj6d7",
+          "fill input-endorse-remarks",
+          "click btn-confirm-endorse",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=inspection"
+      },
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:29.549Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-APP-07",
+      "title": "Project Director inspects itemized verified quantities and approves PHP 540,000 via visible UI",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "S62188-LS-CLAIM-1-RZQ43RW (cmxzq66vq0001s2020xpbj6d7)",
+      "expectedResult": "Status APPROVED, approvedAmount=540,000 (not 550k), BOQ updated once (LS=0.25, UR=8), Director AuditLog persisted",
+      "actualResult": "status=APPROVED amt=540000 domAmt=₱540,000.00 directorAudit=qa_dir_RZQ43RW",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "status": "FOR_REVIEW",
+        "boqLsQty": 0,
+        "boqUrQty": 0,
+        "approvedAmount": null
+      },
+      "afterState": {
+        "status": "APPROVED",
+        "boqLsQty": 0.25,
+        "boqUrQty": 8,
+        "approvedAmount": 540000
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq79qa0008s202ns23yld0",
+          "actionType": "ACCOMPLISHMENT_APPROVED",
+          "userId": "qa_dir_RZQ43RW",
+          "newValue": "{\"status\":\"APPROVED\",\"billingPeriod\":\"S62188-LS-CLAIM-1-RZQ43RW\",\"approvedAmount\":540000,\"itemCount\":2}",
+          "createdAt": "2026-12-22T22:02:32.578Z"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "goto /accomplishments?tab=inspection as Director",
+          "click btn-toggle-acc-items-cmxzq66vq0001s2020xpbj6d7",
+          "click btn-approve-cmxzq66vq0001s2020xpbj6d7",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=inspection"
+      },
+      "numericChecks": [
+        {
+          "label": "approvedAmount",
+          "expected": 540000,
+          "actual": 540000
+        },
+        {
+          "label": "boqLsQty",
+          "expected": 0.25,
+          "actual": 0.25
+        },
+        {
+          "label": "boqLsAmt",
+          "expected": 500000,
+          "actual": 500000
+        },
+        {
+          "label": "boqUrQty",
+          "expected": 8,
+          "actual": 8
+        },
+        {
+          "label": "boqUrAmt",
+          "expected": 40000,
+          "actual": 40000
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:37.808Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-EVM-01",
+      "title": "Approved accomplishment synchronizes linked ScheduleActivity progress (0% -> 21.60%) while preserving baseline immutably",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "qa8_act_main_RZQ43RW <- cmxzq66vq0001s2020xpbj6d7",
+      "expectedResult": "ScheduleActivity.actualProgressPercent=21.6%, status=IN_PROGRESS, baselineStart/Finish/Revision unchanged",
+      "actualResult": "actualProgressPercent=21.6%, status=IN_PROGRESS, baselineUnchanged=true",
+      "verificationMethod": "DATABASE_BEFORE_AFTER_RECONCILIATION",
+      "beforeState": {
+        "actualProgressPercent": 0,
+        "status": "NOT_STARTED",
+        "baselineStartDate": "2026-09-30T16:00:00.000Z",
+        "baselineFinishDate": "2027-03-30T16:00:00.000Z",
+        "baselineRevision": 1
+      },
+      "afterState": {
+        "actualProgressPercent": 21.6,
+        "status": "IN_PROGRESS",
+        "baselineStartDate": "2026-09-30T16:00:00.000Z",
+        "baselineFinishDate": "2027-03-30T16:00:00.000Z",
+        "baselineRevision": 1
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq79qa0008s202ns23yld0",
+          "actionType": "ACCOMPLISHMENT_APPROVED",
+          "userId": "qa_dir_RZQ43RW",
+          "newValue": "{\"status\":\"APPROVED\",\"billingPeriod\":\"S62188-LS-CLAIM-1-RZQ43RW\",\"approvedAmount\":540000,\"itemCount\":2}",
+          "createdAt": "2026-12-22T22:02:32.578Z"
+        }
+      ],
+      "numericChecks": [
+        {
+          "label": "scheduleActivityProgressPct",
+          "expected": 21.6,
+          "actual": 21.6
+        }
+      ],
+      "classification": "DATABASE_RECONCILIATION_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:37.809Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-EVM-02",
+      "title": "Physical progress (3.87%) and billed financial progress (0.00% pre-billing) independently computed and displayed",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "QA-E2E-A-RZQ43RW",
+      "expectedResult": "Physical=3.87%, Approved Financial=3.87%, Billed Financial=0.00% before billing",
+      "actualResult": "kpiCard=\"Verified Physical / Financial Progress3.87%Approved Financial: 3.87% · Billed Financial: 0.00% · Planned: 46.00%\"",
+      "verificationMethod": "HOSTED_UI_AND_INDEPENDENT_CALCULATION",
+      "beforeState": {
+        "physicalPct": 0,
+        "billedFinancialPct": 0
+      },
+      "afterState": {
+        "physicalPct": 3.87,
+        "billedFinancialPct": 0,
+        "cardText": "Verified Physical / Financial Progress3.87%Approved Financial: 3.87% · Billed Financial: 0.00% · Planned: 46.00%"
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "boqRevisedContract": 13970000,
+        "approvedAccomplishment": 540000,
+        "billedGross": 0
+      },
+      "numericChecks": [
+        {
+          "label": "physicalProgressPct",
+          "expected": 3.87,
+          "actual": 3.87
+        }
+      ],
+      "classification": "HOSTED_READ_ONLY_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:38.802Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-APP-08",
+      "title": "Receiving Finance role sees Director-approved PHP 540,000 accomplishment ready for billing after reload",
+      "actorRole": "FINANCE_OFFICER",
+      "transactionRef": "cmxzq66vq0001s2020xpbj6d7",
+      "expectedResult": "Billing generator preview shows PHP 540,000.00 gross and PHP 475,200.00 net due",
+      "actualResult": "preview=\"3. Reviewable Progress Billing Statement PreviewOriginal Contract Amount₱2,800,000.00Approved Variations (Net)-₱30,000.00Revised Approved Co\"",
+      "verificationMethod": "HOSTED_UI_RECONCILIATION",
+      "beforeState": {
+        "approvedUnbilled": 0
+      },
+      "afterState": {
+        "approvedUnbilled": 540000,
+        "netDue": 475200
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "approvedAccomplishmentId": "cmxzq66vq0001s2020xpbj6d7"
+      },
+      "classification": "HOSTED_READ_ONLY_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:39.902Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-APP-09",
+      "title": "Unit-Rate Project B completes full multi-actor browser approval chain (Engineer B -> PM -> Director)",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "S62188-UR-CLAIM-1-RZQ43RW (cmxzq7gov000grv022gue5tc2)",
+      "expectedResult": "Status APPROVED, approvedAmount=200,000 (50 lm * 4,000), Director AuditLog persisted after reload",
+      "actualResult": "status=APPROVED amt=200000 audits=1",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "status": "NEW",
+        "approvedAmount": 0
+      },
+      "afterState": {
+        "status": "APPROVED",
+        "approvedAmount": 200000
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq7qkx0003l3029g7z241p",
+          "actionType": "ACCOMPLISHMENT_APPROVED",
+          "userId": "qa_dir_RZQ43RW"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "EngB submit 50 lm",
+          "PM modal inspect",
+          "PM modal endorse",
+          "Director click Approve",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=b20d60bc-6ff5-4cc6-8dbf-4c4eaf57f859&tab=inspection"
+      },
+      "numericChecks": [
+        {
+          "label": "unitRateApprovedAmount",
+          "expected": 200000,
+          "actual": 200000
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:02:58.806Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "API_NEGATIVE_CONTROL",
+      "testId": "B-APP-10",
+      "title": "Supplementary API controls block Director self-approval (403), Guest write (403), and duplicate approval (409)",
+      "actorRole": "PROJECT_DIRECTOR / GUEST",
+      "transactionRef": "cmxzq7vfd0001ns02nwk3h96t & cmxzq66vq0001s2020xpbj6d7",
+      "expectedResult": "dirSelfApp=403, guestDeny=403, dupApprove=409, PM cleanup return=200",
+      "actualResult": "dirSelfApp=403, guestDeny=403, dupApprove=409, pmReturn=200",
+      "verificationMethod": "HOSTED_API_NEGATIVE_CONTROL",
+      "beforeState": {
+        "accAStatus": "APPROVED",
+        "sodClaimStatus": "SUBMITTED"
+      },
+      "afterState": {
+        "accAStatus": "APPROVED",
+        "sodClaimStatus": "REJECTED"
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "sodBlocked": true,
+        "guestBlocked": true,
+        "duplicateBlocked": true
+      },
+      "classification": "HOSTED_API_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:03:04.567Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-COL-01",
+      "title": "Finance generates Lump-Sum/Mixed Progress Billing and Director approves it via visible browser UI",
+      "actorRole": "FINANCE_OFFICER / PROJECT_DIRECTOR",
+      "transactionRef": "PB-2026-001-6296 (cmxzq7zqz0005l302szi7bk1w)",
+      "expectedResult": "Gross=540,000, Ret=54,000, WHT=10,800, Net=475,200, Status transitions to APPROVED after reload",
+      "actualResult": "gross=540000 ret=54000 wht=10800 net=475200 status=APPROVED http=200",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "billingStatus": "SUBMITTED",
+        "netDue": 475200
+      },
+      "afterState": {
+        "billingStatus": "APPROVED",
+        "approvedById": "qa_dir_RZQ43RW",
+        "netDue": 475200
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "billingId": "cmxzq7zqz0005l302szi7bk1w",
+        "billingNumber": "PB-2026-001-6296",
+        "approvedById": "qa_dir_RZQ43RW"
+      },
+      "browserEvidence": {
+        "uiActions": [
+          "Finance generate billing via UI",
+          "Director click Approve in Collections > Billings",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/collections?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=billings"
+      },
+      "numericChecks": [
+        {
+          "label": "grossBillingA",
+          "expected": 540000,
+          "actual": 540000
+        },
+        {
+          "label": "retentionA",
+          "expected": 54000,
+          "actual": 54000
+        },
+        {
+          "label": "whtA",
+          "expected": 10800,
+          "actual": 10800
+        },
+        {
+          "label": "netDueA",
+          "expected": 475200,
+          "actual": 475200
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:03:15.780Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-COL-02",
+      "title": "Finance records partial collection (PHP 200,000) via Finance > Collections wizard with automatic PARTIALLY_PAID propagation",
+      "actorRole": "FINANCE_OFFICER",
+      "transactionRef": "COL-UI-A-P1-RZQ43RW (cmxzq88pf000dns02sptl7szc)",
+      "expectedResult": "Payment persisted (200k, PAID), Billing auto-transitions APPROVED -> PARTIALLY_PAID, balance=275,200, AuditLog written",
+      "actualResult": "payStatus=PAID billingStatus=PARTIALLY_PAID accRowHas275200=true",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "billingStatus": "APPROVED",
+        "collected": 0,
+        "outstanding": 475200
+      },
+      "afterState": {
+        "billingStatus": "PARTIALLY_PAID",
+        "collected": 200000,
+        "outstanding": 275200
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq88pf000dns02sptl7szc",
+          "actionType": "COLLECTION_POSTED",
+          "userId": "qa_fina_RZQ43RW"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "click collections-subtab-new",
+          "select billingId=cmxzq7zqz0005l302szi7bk1w",
+          "click btn-wizard-next-2",
+          "fill amount=200000 ref=COL-UI-A-P1-RZQ43RW or=OR-UI-A-01-RZQ43RW",
+          "click btn-wizard-next-3",
+          "click btn-confirm-post-collection (HTTP 200)",
+          "reload /collections page",
+          "verify propagation on /accomplishments?tab=billings"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=billings"
+      },
+      "numericChecks": [
+        {
+          "label": "partialPaidA",
+          "expected": 200000,
+          "actual": 200000
+        },
+        {
+          "label": "outstandingAfterPartialA",
+          "expected": 275200,
+          "actual": 275200
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:03:22.937Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-COL-03",
+      "title": "Finance executes authorized collection reversal via visible inline modal restoring APPROVED status & full PHP 475,200 balance",
+      "actorRole": "FINANCE_OFFICER",
+      "transactionRef": "COL-UI-A-P1-RZQ43RW (cmxzq88pf000dns02sptl7szc)",
+      "expectedResult": "Payment.paymentStatus=REVERSED, Billing auto-reverts PARTIALLY_PAID -> APPROVED, outstanding restored to 475,200",
+      "actualResult": "http=200 payStatus=REVERSED billingStatus=APPROVED rowRestored=true",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "paymentStatus": "PAID",
+        "billingStatus": "PARTIALLY_PAID",
+        "outstanding": 275200
+      },
+      "afterState": {
+        "paymentStatus": "REVERSED",
+        "billingStatus": "APPROVED",
+        "outstanding": 475200
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq88pf000dns02sptl7szc",
+          "actionType": "COLLECTION_REVERSED",
+          "userId": "qa_fina_RZQ43RW"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "click btn-reverse-payment-cmxzq88pf000dns02sptl7szc",
+          "fill input-reverse-reason",
+          "click btn-confirm-reverse-payment",
+          "reload page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=billings"
+      },
+      "numericChecks": [
+        {
+          "label": "restoredOutstandingA",
+          "expected": 475200,
+          "actual": 475200
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:03:33.010Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-COL-04",
+      "title": "Finance records partial (250k) + final (225.2k) collection on Lump-Sum/Mixed project achieving automatic PAID & PHP 0.00 balance",
+      "actorRole": "FINANCE_OFFICER",
+      "transactionRef": "COL-UI-A-250K-RZQ43RW + COL-UI-A-FINAL-RZQ43RW",
+      "expectedResult": "Active PAID sum=475,200 (reversed 200k excluded), balance=0.00, Billing auto-transitions to PAID",
+      "actualResult": "billingStatus=PAID activePaid=475200 balance=0 reversedIgnored=true",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "billingStatus": "APPROVED",
+        "activeCollected": 0,
+        "outstanding": 475200
+      },
+      "afterState": {
+        "billingStatus": "PAID",
+        "activeCollected": 475200,
+        "outstanding": 0,
+        "totalPaymentsRows": 3
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq88pf000dns02sptl7szc",
+          "actionType": "PAYMENT_REVERSED",
+          "ref": "COL-UI-A-P1-RZQ43RW"
+        },
+        {
+          "id": "cmxzq8m2s000jns028ku6mg1b",
+          "actionType": "PAYMENT_PAID",
+          "ref": "COL-UI-A-250K-RZQ43RW"
+        },
+        {
+          "id": "cmxzq8oif000nns02qzjiq8mf",
+          "actionType": "PAYMENT_PAID",
+          "ref": "COL-UI-A-FINAL-RZQ43RW"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "click collections-subtab-new",
+          "select billingId=cmxzq7zqz0005l302szi7bk1w",
+          "click btn-wizard-next-2",
+          "fill amount=250000 ref=COL-UI-A-250K-RZQ43RW or=OR-UI-A-02-RZQ43RW",
+          "click btn-wizard-next-3",
+          "click btn-confirm-post-collection (HTTP 200)",
+          "reload /collections page",
+          "click collections-subtab-new",
+          "select billingId=cmxzq7zqz0005l302szi7bk1w",
+          "click btn-wizard-next-2",
+          "fill amount=225200 ref=COL-UI-A-FINAL-RZQ43RW or=OR-UI-A-03-RZQ43RW",
+          "click btn-wizard-next-3",
+          "click btn-confirm-post-collection (HTTP 200)",
+          "reload /collections page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/accomplishments?projectId=231b48ac-51c1-4abf-8350-e3c35777bce2&tab=billings"
+      },
+      "numericChecks": [
+        {
+          "label": "activePaidTotalA",
+          "expected": 475200,
+          "actual": 475200
+        },
+        {
+          "label": "zeroBalanceA",
+          "expected": 0,
+          "actual": 0
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:03:43.679Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "BROWSER_UI",
+      "testId": "B-COL-05",
+      "title": "Unit-Rate Project B completes full browser billing (with 25k advance recovery) & partial->final collection cycle to automatic PAID",
+      "actorRole": "FINANCE_OFFICER",
+      "transactionRef": "PB-2026-001-5981 (cmxzq8uda000dl302llfdnvfu)",
+      "expectedResult": "Gross=200k, Ret=20k, WHT=4k, Adv=25k, Net=151k; Partial 100k -> PARTIALLY_PAID; Final 51k -> PAID & 0.00 balance",
+      "actualResult": "net=151000 midStatus=PARTIALLY_PAID finalStatus=PAID paidTotal=151000",
+      "verificationMethod": "PLAYWRIGHT_BROWSER_UI_AND_DB_RECONCILIATION",
+      "beforeState": {
+        "billingStatus": "APPROVED",
+        "collected": 0,
+        "outstanding": 151000
+      },
+      "afterState": {
+        "midStatus": "PARTIALLY_PAID",
+        "finalStatus": "PAID",
+        "collected": 151000,
+        "outstanding": 0
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": [
+        {
+          "id": "cmxzq90ji000rns02erjhchnj",
+          "actionType": "PAYMENT_PAID"
+        },
+        {
+          "id": "cmxzq94r8000vns027qi0reqr",
+          "actionType": "PAYMENT_PAID"
+        }
+      ],
+      "requireAuditEvidence": true,
+      "browserEvidence": {
+        "uiActions": [
+          "Generate Billing B with 25k advance recovery",
+          "Director approve Billing B",
+          "click collections-subtab-new",
+          "select billingId=cmxzq8uda000dl302llfdnvfu",
+          "click btn-wizard-next-2",
+          "fill amount=100000 ref=COL-UI-B-P1-RZQ43RW or=OR-UI-B-01-RZQ43RW",
+          "click btn-wizard-next-3",
+          "click btn-confirm-post-collection (HTTP 200)",
+          "reload /collections page",
+          "click collections-subtab-new",
+          "select billingId=cmxzq8uda000dl302llfdnvfu",
+          "click btn-wizard-next-2",
+          "fill amount=51000 ref=COL-UI-B-FINAL-RZQ43RW or=OR-UI-B-02-RZQ43RW",
+          "click btn-wizard-next-3",
+          "click btn-confirm-post-collection (HTTP 200)",
+          "reload /collections page"
+        ],
+        "reloadedAfterMutation": true,
+        "finalUrl": "https://one-systems-erp-git-qa-e2e-v11-verify-jburns2372-sys-projects.vercel.app/collections?projectId=b20d60bc-6ff5-4cc6-8dbf-4c4eaf57f859&tab=collections"
+      },
+      "numericChecks": [
+        {
+          "label": "netDueB",
+          "expected": 151000,
+          "actual": 151000
+        },
+        {
+          "label": "advanceRecoveryB",
+          "expected": 25000,
+          "actual": 25000
+        },
+        {
+          "label": "totalPaidB",
+          "expected": 151000,
+          "actual": 151000
+        },
+        {
+          "label": "zeroBalanceB",
+          "expected": 0,
+          "actual": 0
+        }
+      ],
+      "classification": "HOSTED_BROWSER_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:02.950Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "API_NEGATIVE_CONTROL",
+      "testId": "B-COL-06",
+      "title": "Duplicate payment reference / over-collection on PAID billing deterministically rejected with zero extra payment row",
+      "actorRole": "FINANCE_OFFICER",
+      "transactionRef": "COL-UI-A-250K-RZQ43RW",
+      "expectedResult": "HTTP 409 or 400 rejection and DB Payment row count unchanged",
+      "actualResult": "http=409 err=\"DUPLICATE_COLLECTION_POSTING: Payment reference \"COL-UI-A-250K-RZQ43RW\" has already been r\" payRows=3->3",
+      "verificationMethod": "HOSTED_API_NEGATIVE_CONTROL",
+      "beforeState": {
+        "paymentRowsOnBillA": 3
+      },
+      "afterState": {
+        "paymentRowsOnBillA": 3,
+        "httpStatus": 409
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "rejectedHttp": 409,
+        "error": "DUPLICATE_COLLECTION_POSTING: Payment reference \"COL-UI-A-250K-RZQ43RW\" has already been recorded for this project."
+      },
+      "numericChecks": [
+        {
+          "label": "paymentRowCountUnchanged",
+          "expected": 3,
+          "actual": 3
+        }
+      ],
+      "classification": "HOSTED_API_TRANSACTION_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:06.075Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-EVM-03",
+      "title": "Independent numerical reconciliation of cost-based BAC (9,700,000), PV, EV, AC, CV, SV, CPI, SPI & EAC (never uses selling price 13,970,000)",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "QA-E2E-A-RZQ43RW (TargetBudget Rev 1)",
+      "expectedResult": "BAC=9700000 (not 13970000), EV=375390, AC=231575, CV=143815, CPI=1.62, EAC=5987654.32, PV~4462000, SV~-4086610",
+      "actualResult": "BAC=9700000, EV=375390, AC=231575, CV=143815, CPI=1.62, EAC=5987654.32, PV=4462000, SV=-4086610, SPI=0.08",
+      "verificationMethod": "HOSTED_UI_AND_INDEPENDENT_EVM_MATH",
+      "beforeState": {
+        "targetCostBac": 9700000,
+        "clientSellingRevised": 13970000
+      },
+      "afterState": {
+        "domBac": 9700000,
+        "domPv": 4462000,
+        "domEv": 375390,
+        "domAc": 231575,
+        "domSv": -4086610,
+        "domCv": 143815,
+        "domSpi": 0.08,
+        "domCpi": 1.62,
+        "domEac": 5987654.32
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "targetBudgetId": "qa8_ctb_RZQ43RW",
+        "scheduleId": "qa8_sched_RZQ43RW"
+      },
+      "numericChecks": [
+        {
+          "label": "BAC",
+          "expected": 9700000,
+          "actual": 9700000,
+          "tolerance": 0.01
+        },
+        {
+          "label": "EV",
+          "expected": 375390,
+          "actual": 375390,
+          "tolerance": 0.01
+        },
+        {
+          "label": "AC",
+          "expected": 231575,
+          "actual": 231575,
+          "tolerance": 0.01
+        },
+        {
+          "label": "CV",
+          "expected": 143815,
+          "actual": 143815,
+          "tolerance": 0.01
+        },
+        {
+          "label": "CPI",
+          "expected": 1.62,
+          "actual": 1.62,
+          "tolerance": 0.01
+        },
+        {
+          "label": "EAC",
+          "expected": 5987654.32,
+          "actual": 5987654.32,
+          "tolerance": 0.05
+        },
+        {
+          "label": "PV",
+          "expected": 4462000,
+          "actual": 4462000,
+          "tolerance": 1500
+        },
+        {
+          "label": "SV",
+          "expected": -4086610,
+          "actual": -4086610,
+          "tolerance": 1500
+        },
+        {
+          "label": "SPI",
+          "expected": 0.08,
+          "actual": 0.08,
+          "tolerance": 0.02
+        }
+      ],
+      "classification": "HOSTED_READ_ONLY_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:07.246Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-EVM-04",
+      "title": "Project without Contractor Target Budget displays Insufficient baseline data & PHP 0.00 (never substitutes PHP 1.2M selling price)",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "QA-E2E-B-RZQ43RW",
+      "expectedResult": "Insufficient baseline data & Target Direct Cost Budget: ₱0.00 (zero selling-price substitution)",
+      "actualResult": "panel=\"Insufficient baseline data. Target Direct Cost Budget: ₱0.00 · Committed: ₱0.00 · Actual Incurred Cost: ₱0.00.\"",
+      "verificationMethod": "HOSTED_UI_AND_DB_BASELINE_CHECK",
+      "beforeState": {
+        "targetBudgetsOnB": 0,
+        "clientContractB": 1200000
+      },
+      "afterState": {
+        "panelText": "Insufficient baseline data. Target Direct Cost Budget: ₱0.00 · Committed: ₱0.00 · Actual Incurred Cost: ₱0.00."
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "projectBId": "b20d60bc-6ff5-4cc6-8dbf-4c4eaf57f859",
+        "targetBudgetsCount": 0
+      },
+      "classification": "HOSTED_READ_ONLY_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:08.304Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-XMOD-02",
+      "title": "Subcontract package (400k) & billing (100k) remain measurable in AC without duplicating client progress billing (540k)",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "76a56192-317e-4be2-9e76-0b4450aef7c8 / 22b00c7a-b35e-4935-ba5a-e013909613d1 vs PB-2026-001-6296",
+      "expectedResult": "Subcontract contract=400k, Subcontract billing=100k, Client billing=540k (never 640k)",
+      "actualResult": "subPkg=400000 subBillGross=100000 clientBillGross=540000",
+      "verificationMethod": "DATABASE_CROSS_MODULE_RECONCILIATION",
+      "beforeState": {
+        "subcontractBilling": 100000,
+        "clientBillingBefore": 0
+      },
+      "afterState": {
+        "subcontractBilling": 100000,
+        "clientBillingAfter": 540000
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "subcontractPackageId": "76a56192-317e-4be2-9e76-0b4450aef7c8",
+        "subcontractBillingId": "22b00c7a-b35e-4935-ba5a-e013909613d1",
+        "clientBillingId": "cmxzq7zqz0005l302szi7bk1w"
+      },
+      "numericChecks": [
+        {
+          "label": "subcontractContract",
+          "expected": 400000,
+          "actual": 400000
+        },
+        {
+          "label": "subcontractBillingGross",
+          "expected": 100000,
+          "actual": 100000
+        },
+        {
+          "label": "clientBillingDistinct",
+          "expected": 540000,
+          "actual": 540000
+        }
+      ],
+      "classification": "DATABASE_RECONCILIATION_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:12.946Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-XMOD-03",
+      "title": "Authorized Payroll (1575), Equipment (40k), Expense (90k) & Subcontract (100k) reconcile exactly to EVM Actual Cost (231575)",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "QA-E2E-A-RZQ43RW / PayrollPeriod cmxzq576t0001p60277zsy2zg",
+      "expectedResult": "Sum(Payroll+Equip+Expense+Subcontract) = 231575 === DOM EVM AC = 231575",
+      "actualResult": "payroll=1575 equip=40000 expense=90000 sub=100000 sum=231575 domAC=231575",
+      "verificationMethod": "DATABASE_AND_HOSTED_UI_RECONCILIATION",
+      "beforeState": {
+        "payroll": 0,
+        "equip": 0,
+        "expense": 0,
+        "sub": 0
+      },
+      "afterState": {
+        "payroll": 1575,
+        "equip": 40000,
+        "expense": 90000,
+        "sub": 100000,
+        "domAc": 231575
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "payrollPeriodId": "cmxzq576t0001p60277zsy2zg",
+        "equipMaintId": "qa8_eqm_RZQ43RW",
+        "expenseId": "qa8_exp_RZQ43RW",
+        "subBillId": "22b00c7a-b35e-4935-ba5a-e013909613d1"
+      },
+      "numericChecks": [
+        {
+          "label": "payrollCostPositiveAndMatched",
+          "expected": 1575,
+          "actual": 1575
+        },
+        {
+          "label": "equipmentCost",
+          "expected": 40000,
+          "actual": 40000
+        },
+        {
+          "label": "directExpense",
+          "expected": 90000,
+          "actual": 90000
+        },
+        {
+          "label": "subcontractBillingGross",
+          "expected": 100000,
+          "actual": 100000
+        },
+        {
+          "label": "reconciledAcEqualsDomAc",
+          "expected": 231575,
+          "actual": 231575
+        }
+      ],
+      "classification": "DATABASE_RECONCILIATION_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:12.947Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-XMOD-04",
+      "title": "Approved additive (+50k) and deductive (-80k) VOs adjust Revised Contract (14,000,000 -> 13,970,000.00) while pending VO (+300k) is excluded",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "VO-APP-RZQ43RW vs VO-PEND-RZQ43RW",
+      "expectedResult": "Original=14000000, Net Approved VO=-30,000, Revised Contract=13970000 (not 14270000)",
+      "actualResult": "dbBoqRev=13970000 domCard=\"Revised Approved Contract₱13,970,000.00Approved VOs: 1 (-₱30,000.00)\"",
+      "verificationMethod": "DATABASE_AND_HOSTED_UI_RECONCILIATION",
+      "beforeState": {
+        "originalContract": 14000000
+      },
+      "afterState": {
+        "revisedContractDb": 13970000,
+        "domCard": "Revised Approved Contract₱13,970,000.00Approved VOs: 1 (-₱30,000.00)"
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "approvedVoId": "qa8_vo_app_RZQ43RW",
+        "pendingVoId": "qa8_vo_pend_RZQ43RW"
+      },
+      "numericChecks": [
+        {
+          "label": "revisedContractWithVo",
+          "expected": 13970000,
+          "actual": 13970000
+        },
+        {
+          "label": "netApprovedVoDelta",
+          "expected": -30000,
+          "actual": -30000
+        }
+      ],
+      "classification": "DATABASE_RECONCILIATION_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:13.951Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-XMOD-05",
+      "title": "Project Engineer is denied Payroll/Equipment totals, cost-based EVM figures, and EVM PDF export (HTTP 403)",
+      "actorRole": "PROJECT_ENGINEER",
+      "transactionRef": "QA-E2E-A-RZQ43RW",
+      "expectedResult": "Payroll/Equip hidden, EVM restricted notice shown, zero BAC/AC/EAC leak, /export?report=EVM returns HTTP 403",
+      "actualResult": "noCostLeak=true evmExportHttp=403",
+      "verificationMethod": "HOSTED_UI_AND_API_RBAC_CHECK",
+      "beforeState": {
+        "directorSeesAc": 350000,
+        "directorSeesBac": 2000000
+      },
+      "afterState": {
+        "engineerCostRedacted": true,
+        "engineerEvmExportHttp": 403
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "engineerId": "qa_enga_RZQ43RW",
+        "deniedExportStatus": 403
+      },
+      "classification": "HOSTED_READ_ONLY_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:15.908Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-XMOD-06",
+      "title": "Closed cross-module financial equations reconcile with PHP 0.00 variance across BOQ, Accomplishment, Billing, Collections & EVM",
+      "actorRole": "PROJECT_DIRECTOR",
+      "transactionRef": "QA-E2E-A-RZQ43RW & QA-E2E-B-RZQ43RW",
+      "expectedResult": "All 8 cross-module accounting identities match within PHP 0.01",
+      "actualResult": "8/8 cross-module financial identities reconciled with variance=0.00",
+      "verificationMethod": "CLOSED_ACCOUNTING_EQUATION_RECONCILIATION",
+      "beforeState": {
+        "projectsChecked": 2,
+        "equationsCount": 8
+      },
+      "afterState": {
+        "reconciledEquations": 8,
+        "maxVariance": 0
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "projectA": "231b48ac-51c1-4abf-8350-e3c35777bce2",
+        "projectB": "b20d60bc-6ff5-4cc6-8dbf-4c4eaf57f859",
+        "billA": "cmxzq7zqz0005l302szi7bk1w",
+        "billB": "cmxzq8uda000dl302llfdnvfu"
+      },
+      "numericChecks": [
+        {
+          "label": "boqAccEqualsAccAppA",
+          "expected": 540000,
+          "actual": 540000
+        },
+        {
+          "label": "accAppEqualsClientBillA",
+          "expected": 540000,
+          "actual": 540000
+        },
+        {
+          "label": "grossMinusDedEqualsNetA",
+          "expected": 475200,
+          "actual": 475200
+        },
+        {
+          "label": "paidPlusBalEqualsNetA",
+          "expected": 475200,
+          "actual": 475200
+        },
+        {
+          "label": "grossMinusDedEqualsNetB",
+          "expected": 151000,
+          "actual": 151000
+        },
+        {
+          "label": "paidEqualsNetB",
+          "expected": 151000,
+          "actual": 151000
+        },
+        {
+          "label": "acEqualsComponentSumA",
+          "expected": 231575,
+          "actual": 231575
+        },
+        {
+          "label": "evEqualsBacTimesPhysPctA",
+          "expected": 375390,
+          "actual": 375390
+        }
+      ],
+      "classification": "DATABASE_RECONCILIATION_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:15.908Z"
+    },
+    {
+      "environmentId": "qa-e2e-v11-verify (dpl_Dt6ZPxw1t9SAwqdE8kCTuhrjSMWS) / Neon br-sweet-rice-bm3hsr08",
+      "buildSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+      "mutationOrigin": "READ_ONLY",
+      "testId": "B-OWN-01",
+      "title": "Live Owner Training Neon branch br-hidden-snow-bmzwam9u 100% preserved across all 8 protected domains",
+      "actorRole": "READ_ONLY_AUDITOR",
+      "transactionRef": "br-hidden-snow-bmzwam9u",
+      "expectedResult": "All 8 SHA-256 fingerprints identical to pre-62.18.8 read-only baseline",
+      "actualResult": "{\"accomplishments\":true,\"billings\":true,\"payments\":true,\"subcontracts\":true,\"protectedPo\":true,\"ablk\":true,\"protectedMrfs\":true,\"variationOrders\":true}",
+      "verificationMethod": "READ_ONLY_SHA256_FINGERPRINT_COMPARISON",
+      "beforeState": {
+        "projects": "7fa22662083b55898781946786e82f043f75e6458b2b9f585573f566f6c00313",
+        "boqSummary": "9070c506b53d4bab1882cd4247d7f46106ed97815ad016b5c9251a321b96c2a0",
+        "variationOrders": "de6a6d1e773a33c2bb8bfc25868d97cbb34f59f692d33dcbcca07e39eae135d1",
+        "accomplishments": "8f4cbf86a318b0df87509e1bbbc099cf6d52f5e6002d95f7b2ba66c7a132c01d",
+        "accomplishmentItems": "8cc20dadfab0c2dbb89e0b34d96f359de2510871784929d5794ff088572dddd0",
+        "inspections": "8a267fbc533e5fee7099d170c92ca0e65ab112c769365f6c99356cc1b93e0c50",
+        "billings": "5116476733e81d55469f73ae1bb9dd1b9e406bccb447d3158f704d1a612efe4f",
+        "billingDeductions": "7c4f07ac53cbdd39900d9a5ff9582a566ff836c07d9a11d8b10cc366e7913590",
+        "payments": "ebad45c97bc9da4bcd38971ad6bb9eb392fb4f22ef22a11f9e826bafc1ad0aee",
+        "subcontracts": "6247be2778d1971c56176ce5487c47c41c2962f0993ff61cb7d50a7d722ae0bd",
+        "subcontractBillings": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "protectedMrfs": "a53131e92dcfcfd65bd2339e3da3dabbd38eb66d67b809331ce20c5928f3f134",
+        "protectedCanvass": "a6daf4301b6e6a0374364e38c1236d0f71d0753141d4300e95babffd09185b18",
+        "protectedPo": "0c734739c227cda0f02ae972de4686c8a443166bfa88274216611f8eb21b9781",
+        "ablk": "778856bc9b498e18767138f277d0efea7fc4144314625975460ce9345b9a29d7"
+      },
+      "afterState": {
+        "accomplishments": true,
+        "billings": true,
+        "payments": true,
+        "subcontracts": true,
+        "protectedPo": true,
+        "ablk": true,
+        "protectedMrfs": true,
+        "variationOrders": true
+      },
+      "persistenceConfirmed": true,
+      "auditEvidence": {
+        "branchId": "br-hidden-snow-bmzwam9u",
+        "allMatched": true
+      },
+      "classification": "HOSTED_READ_ONLY_PASS",
+      "guardValidatedAt": "2026-12-23T06:04:26.657Z"
+    }
+  ]
+}

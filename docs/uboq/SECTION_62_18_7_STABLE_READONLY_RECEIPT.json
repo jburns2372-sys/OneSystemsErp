@@ -1,12 +1,12 @@
 {
   "directive": "ONESYSTEMSERP — SECTION 62.18.7 V1.0 (FINAL STABLE READ-ONLY VERIFICATION)",
-  "startedAtManila": "2026-12-23T03:55:44+08:00",
-  "verifiedAtManila": "2026-12-23T03:56:41+08:00",
+  "startedAtManila": "2026-12-23T14:12:02+08:00",
+  "verifiedAtManila": "2026-12-23T14:13:05+08:00",
   "environmentClassification": "HOSTED_STABLE_READ_ONLY_VERIFICATION",
   "stableTrainingUrl": "https://one-systems-erp-git-training-v11-jburns2372-sys-projects.vercel.app",
-  "deployedSha": "197af9eb2ba45cf7f0212ec04f2d94e2b38c1f59",
-  "frontendDeployId": "dpl_8LzjABS63XtkufQotWKWpnXg55U9",
-  "backendDeployId": "dpl_7HHTW3EDREfYDg2nuCLmJyC5QT57",
+  "deployedSha": "42c1b891e9bc3fc225387134add78386353b10a2",
+  "frontendDeployId": "dpl_6KZu1ASwNXqRFzSZuLK2jmjhX6Zn",
+  "backendDeployId": "dpl_8msvrtFXFMrSiMNWbfNtniMaXC53",
   "neonProjectId": "bitter-wave-87411914",
   "neonBranchId": "br-hidden-snow-bmzwam9u",
   "preservation": {
