@@ -6,7 +6,7 @@ import { validatePasswordPolicy } from '@/lib/passwordPolicy';
 import { verifySession } from '@/lib/dal/auth';
 import { signOut } from '@/auth';
 
-const ADMIN_USER_ROLES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PROJECT_DIRECTOR']);
+const ADMIN_USER_ROLES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN']);
 
 async function requireVerifiedAdmin() {
   const actor = await verifySession();
@@ -394,8 +394,8 @@ export async function resetUserPassword(targetUserId: string, newPasswordRaw: st
     const actorUserId = actorSession.id;
     const actorRole = actorSession.role;
     
-    if (actorRole !== 'SUPER_ADMIN' && actorRole !== 'SYSTEM_ADMIN' && actorRole !== 'PROJECT_DIRECTOR') {
-       return { success: false, error: 'Unauthorized: You do not have permission to reset passwords.' };
+    if (actorRole !== 'SUPER_ADMIN' && actorRole !== 'SYSTEM_ADMIN') {
+       return { success: false, error: 'Unauthorized: Only a System Administrator may reset user passwords.' };
     }
 
     if (!targetUserId || !newPasswordRaw) {

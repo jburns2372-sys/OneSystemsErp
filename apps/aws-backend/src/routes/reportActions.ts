@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { Router } from 'express';
 import { backendPrisma, backendPrismaRaw, backendRlsStorage, mintBackendSignedRlsProof } from '../lib/prismaRls';
+import { computeReceivablesSummary } from '../../../../src/lib/financial/receivables';
 const prisma = backendPrisma;
 
 const router = Router();
@@ -134,10 +135,23 @@ router.post('/getFinancialReport', async (req, res) => {
                 select: { additionalAmount: true, deductiveAmount: true },
               },
               billings: {
-                where: { status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] } },
+                where: { status: { in: ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'] } },
                 select: {
+                  billingType: true,
                   currentBillingAmount: true,
-                  payments: { select: { amountPaid: true } },
+                  deductions: {
+                    select: {
+                      netAmountDue: true,
+                      retention: true,
+                      withholdingTax: true,
+                      vat: true,
+                      mobilizationAdvanceRecoupment: true,
+                      liquidatedDamages: true,
+                      backCharges: true,
+                      otherDeductions: true,
+                    },
+                  },
+                  payments: { select: { amountPaid: true, paymentStatus: true } },
                 },
               },
             },
@@ -308,14 +322,10 @@ router.post('/getFinancialReport', async (req, res) => {
             materialsConsumed + totalPayroll + totalSubcontractGross + ledgerEquipment + totalExpenses
           );
 
-          const totalBilled = round2((p.billings || []).reduce((s: number, b: any) => s + Number(b.currentBillingAmount || 0), 0));
-          const totalCollected = round2(
-            (p.billings || []).reduce(
-              (s: number, b: any) => s + (b.payments || []).reduce((ps: number, pay: any) => ps + Number(pay.amountPaid || 0), 0),
-              0
-            )
-          );
-          const receivables = round2(Math.max(0, totalBilled - totalCollected));
+          const ar = computeReceivablesSummary(p.billings || []);
+          const totalBilled = ar.grossBilled;
+          const totalCollected = ar.collected;
+          const receivables = ar.netCollectibleReceivables;
           const totalOutstandingLiabilities = round2(supplierPayables + subcontractPayables);
 
           return {
@@ -323,7 +333,7 @@ router.post('/getFinancialReport', async (req, res) => {
             projectName: p.name,
             contractNumber: p.contractNumber || null,
             status: p.status,
-            // Explicitly separated authoritative financial figures (§15)
+            // Explicitly separated authoritative financial figures (§15 & V5.0 Decision 3)
             originalContract,
             approvedVariations,
             revisedContract,
@@ -332,8 +342,14 @@ router.post('/getFinancialReport', async (req, res) => {
             deliveredLedgerTotal,
             costBasisVariance: round2(deliveredLedgerTotal - actualCostConsumedAccrual),
             totalBilled,
+            totalRetentionHeld: ar.retentionHeld,
+            totalWithholdingTax: ar.withholdingTax,
+            totalOtherBillingDeductions: round2(ar.advanceRecoupment + ar.liquidatedDamages + ar.backCharges + ar.otherDeductions),
+            totalBillingDeductions: ar.totalDeductions,
+            totalNetBilled: ar.netBilled,
             totalCollected,
             receivables,
+            grossReceivablesBalance: ar.grossOutstandingBalance,
             supplierPayables,
             subcontractPayables,
             unpaidApprovedPayroll,
@@ -444,6 +460,7 @@ router.post('/getInventoryReport', async (req, res) => {
           await prisma.consolidatedBOQItem.findMany({
             where: { projectId: pid },
             include: {
+              project: { select: { name: true, contractNumber: true } },
               uboqCanonicalAccounts: true,
             },
           })
@@ -464,6 +481,8 @@ router.post('/getInventoryReport', async (req, res) => {
               consolidatedBoqItemId: item.id,
               isUboqResourceGoverned: true,
               projectId: item.projectId,
+              projectName: item.project?.name || '—',
+              contractNumber: item.project?.contractNumber || null,
               itemCode: acct.resourceCode,
               description: acct.resourceDescription,
               unit: acct.resourceUomNormalized,
@@ -485,6 +504,8 @@ router.post('/getInventoryReport', async (req, res) => {
             consolidatedBoqItemId: item.id,
             isUboqResourceGoverned: false,
             projectId: item.projectId,
+            projectName: item.project?.name || '—',
+            contractNumber: item.project?.contractNumber || null,
             itemCode: item.itemCode,
             description: item.description,
             unit: item.unit,

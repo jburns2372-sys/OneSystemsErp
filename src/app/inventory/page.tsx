@@ -25,6 +25,8 @@ export default async function InventoryHub() {
     { title: 'Inventory Reports', desc: 'Export valuation summaries in Excel (.xlsx), CSV, or Print to PDF.', href: '/reports?group=operational', cta: 'Open Reports', accent: '#fbbf24' },
   ];
 
+  const showProjectColumn = !resolvedScope.activeProjectId;
+
   return (
     <ErpModuleShell
       title="Inventory Command Center"
@@ -66,6 +68,7 @@ export default async function InventoryHub() {
           <table className="erp-table" data-testid="inventory-summary-table">
             <thead>
               <tr>
+                {showProjectColumn && <th>Project</th>}
                 <th>Code</th>
                 <th>Material Description</th>
                 <th>UOM</th>
@@ -78,9 +81,16 @@ export default async function InventoryHub() {
             </thead>
             <tbody>
               {rows.length === 0 ? (
-                <tr><td colSpan={8} className="erp-table-empty">No stock balances available in the active scope.</td></tr>
+                <tr><td colSpan={showProjectColumn ? 9 : 8} className="erp-table-empty">No stock balances available in the active scope.</td></tr>
               ) : rows.map((it: any) => (
-                <tr key={it.stockId || it.itemCode}>
+                <tr key={it.stockId || `${it.projectId}-${it.itemCode}`}>
+                  {showProjectColumn && (
+                    <td>
+                      <Link href={`/projects/${it.projectId}`} style={{ color: '#67e8f9', fontWeight: 600, textDecoration: 'none' }}>
+                        {it.projectName || '—'}
+                      </Link>
+                    </td>
+                  )}
                   <td><strong>{it.itemCode}</strong></td>
                   <td>{it.description}</td>
                   <td>{it.unit}</td>
@@ -94,7 +104,7 @@ export default async function InventoryHub() {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={7}>Total Inventory Valuation ({uoms.length > 1 ? 'Mixed UOMs — qty not summed' : uoms[0] || '—'})</td>
+                <td colSpan={showProjectColumn ? 8 : 7}>Total Inventory Valuation ({uoms.length > 1 ? 'Mixed UOMs — qty not summed' : uoms[0] || '—'})</td>
                 <td style={{ textAlign: 'right', color: '#22d3ee' }}>{formatPhp(totalValuation)}</td>
               </tr>
             </tfoot>

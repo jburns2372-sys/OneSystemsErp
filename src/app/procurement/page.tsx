@@ -1,4 +1,3 @@
-'use server';
 import { verifySession } from '@/lib/dal/auth';
 import Link from 'next/link';
 import ApplicableRulesPanel from '@/components/ApplicableRulesPanel';
@@ -6,6 +5,7 @@ import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
 import { prisma } from '@/lib/prisma';
 import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { ErpModuleShell, ErpKpiStrip, formatPhp } from '@/components/erp';
 
 export default async function ProcurementHub() {
@@ -14,27 +14,46 @@ export default async function ProcurementHub() {
     resolveAuthoritativeProjectScope(),
   ]);
   const userId = __session?.id || '';
+  const sessionVersion = __session?.sessionVersion ?? 0;
   const permissions = await getUserPermissions(userId);
   const pids = resolvedScope.authorizedProjects.map((p) => p.id);
   const scopedPids = resolvedScope.activeProjectId ? [resolvedScope.activeProjectId] : pids;
 
-  const [mrCount, poCount, poValue, draftPoCount, deliveryCount, supplierCount] =
+  const perProjectMetrics =
     scopedPids.length > 0
-      ? await Promise.all([
-          prisma.materialRequest.count({ where: { projectId: { in: scopedPids } } }).catch(() => 0),
-          prisma.purchaseOrder.count({ where: { mr: { projectId: { in: scopedPids } } } }).catch(() => 0),
-          prisma.purchaseOrder
-            .aggregate({
-              where: { mr: { projectId: { in: scopedPids } }, status: { notIn: ['CANCELLED', 'REJECTED'] } },
-              _sum: { totalAmount: true },
-            })
-            .then((r) => Number(r._sum.totalAmount || 0))
-            .catch(() => 0),
-          prisma.purchaseOrder.count({ where: { mr: { projectId: { in: scopedPids } }, status: 'DRAFT' } }).catch(() => 0),
-          prisma.delivery.count({ where: { po: { mr: { projectId: { in: scopedPids } } } } }).catch(() => 0),
-          prisma.supplier.count().catch(() => 0),
-        ])
-      : [0, 0, 0, 0, 0, 0];
+      ? await Promise.all(
+          scopedPids.map((pid) =>
+            withUboqRlsContext({ projectId: pid, userId, sessionVersion }, async () => {
+              const [mrCnt, poCnt, poAgg, draftPoCnt, delCnt] = await Promise.all([
+                prisma.materialRequest.count({ where: { projectId: pid } }).catch(() => 0),
+                prisma.purchaseOrder.count({ where: { mr: { projectId: pid } } }).catch(() => 0),
+                prisma.purchaseOrder
+                  .aggregate({
+                    where: { mr: { projectId: pid }, status: { notIn: ['CANCELLED', 'REJECTED'] } },
+                    _sum: { totalAmount: true },
+                  })
+                  .then((r) => Number(r._sum.totalAmount || 0))
+                  .catch(() => 0),
+                prisma.purchaseOrder.count({ where: { mr: { projectId: pid }, status: 'DRAFT' } }).catch(() => 0),
+                prisma.delivery.count({ where: { po: { mr: { projectId: pid } } } }).catch(() => 0),
+              ]);
+              return { mrCnt, poCnt, poVal: poAgg, draftPoCnt, delCnt };
+            }).catch(() => ({ mrCnt: 0, poCnt: 0, poVal: 0, draftPoCnt: 0, delCnt: 0 }))
+          )
+        )
+      : [];
+
+  const mrCount = perProjectMetrics.reduce((s, m) => s + m.mrCnt, 0);
+  const poCount = perProjectMetrics.reduce((s, m) => s + m.poCnt, 0);
+  const poValue = Math.round(perProjectMetrics.reduce((s, m) => s + m.poVal, 0) * 100) / 100;
+  const draftPoCount = perProjectMetrics.reduce((s, m) => s + m.draftPoCnt, 0);
+  const deliveryCount = perProjectMetrics.reduce((s, m) => s + m.delCnt, 0);
+  const supplierCount =
+    scopedPids.length > 0
+      ? await withUboqRlsContext({ projectId: scopedPids[0], userId, sessionVersion }, () =>
+          prisma.supplier.count()
+        ).catch(() => prisma.supplier.count().catch(() => 0))
+      : 0;
 
   const workflows = [
     { title: 'Material Requests (MRF)', desc: 'Review, endorse, approve, and track site requisitions.', href: '/material-requests', cta: 'Open MRFs', accent: '#22d3ee' },

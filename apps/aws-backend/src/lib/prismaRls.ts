@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { Request } from 'express';
+export { computeReceivablesSummary } from '../../../../src/lib/financial/receivables';
 
 export interface BackendRlsContext {
   readonly userId: string;

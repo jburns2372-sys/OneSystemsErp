@@ -116,7 +116,7 @@ export default function DeploymentsClient() {
                   <button onClick={() => handleStatusUpdate(dep.id, 'APPROVED')} style={{ flex: 1, padding: '5px', background: 'var(--success-color)', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem' }}>Approve</button>
                 )}
                 {status === 'APPROVED' && (
-                  <button onClick={() => handleStatusUpdate(dep.id, 'DISPATCHED')} style={{ flex: 1, padding: '5px', background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem' }}>Dispatch</button>
+                  <button onClick={() => handleStatusUpdate(dep.id, 'DISPATCHED')} style={{ flex: 1, padding: '5px', background: 'var(--accent-color)', color: '#020617', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}>Dispatch</button>
                 )}
                 {status === 'DISPATCHED' && (
                   <button onClick={() => handleStatusUpdate(dep.id, 'RETURNED')} style={{ flex: 1, padding: '5px', background: 'var(--text-secondary)', color: '#1a1a2e', border: 'none', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 'bold' }}>Mark Returned</button>
@@ -138,7 +138,7 @@ export default function DeploymentsClient() {
         </div>
         <button 
           onClick={() => setIsModalOpen(true)}
-          style={{ background: 'var(--accent-color)', color: '#fff', border: 'none', padding: '12px 24px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
+          style={{ background: 'var(--accent-color)', color: '#020617', border: 'none', padding: '12px 24px', borderRadius: '6px', fontWeight: 700, cursor: 'pointer' }}
         >
           + Request Deployment
         </button>
@@ -269,7 +269,7 @@ export default function DeploymentsClient() {
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
                 <button type="button" onClick={() => setIsModalOpen(false)} style={{ padding: '10px 20px', background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--glass-border)', borderRadius: '6px', cursor: 'pointer' }}>Cancel</button>
-                <button type="submit" style={{ padding: '10px 20px', background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>Submit Request</button>
+                <button type="submit" style={{ padding: '10px 20px', background: 'var(--accent-color)', color: '#020617', border: 'none', borderRadius: '6px', fontWeight: 700, cursor: 'pointer' }}>Submit Request</button>
               </div>
             </form>
           </div>

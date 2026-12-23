@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
@@ -11,9 +12,27 @@ import ProjectAccessClient from './ProjectAccessClient';
 
 export const dynamic = 'force-dynamic';
 
+const FULL_USER_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN']);
+
 export default async function EditUserPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const actor = await verifyOperationalSession();
+  if (!actor) {
+    redirect('/login');
+  }
+  if (!FULL_USER_ADMIN_ROLES.has(actor.role.toUpperCase())) {
+    return (
+      <div className="erp-card" style={{ maxWidth: '640px', margin: '32px auto' }} data-testid="access-restricted-screen">
+        <h1 style={{ margin: '0 0 8px', color: '#fca5a5', fontSize: '1.3rem' }}>ACCESS RESTRICTED</h1>
+        <p className="erp-empty-inline">
+          Only a System Administrator may edit user profiles, reset passwords, or modify global access assignments.
+        </p>
+        <div style={{ marginTop: '12px' }}>
+          <Link href="/users" className="erp-btn erp-btn-secondary erp-btn-sm">Return to Directory</Link>
+        </div>
+      </div>
+    );
+  }
   const activeProjectId = (await cookies()).get('activeProjectId')?.value || null;
 
   const user = await prisma.user.findUnique({

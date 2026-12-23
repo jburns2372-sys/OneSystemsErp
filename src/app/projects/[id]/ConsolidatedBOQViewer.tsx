@@ -383,7 +383,7 @@ export default function ConsolidatedBOQViewer({
               </span>
             </div>
             <p style={{ margin: '6px 0 0 0', color: isFullscreen ? '#cbd5e1' : 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              {decomposedSummary.materialCount} decomposed physical materials &bull; Direct material purchase costs only (excludes client markup, labor, equipment, indirects &amp; output VAT)
+              {`${decomposedSummary.materialCount} decomposed physical materials · Direct material purchase costs only (excludes client markup, labor, equipment, indirects & output VAT)`}
             </p>
           </div>
 
@@ -734,22 +734,19 @@ export default function ConsolidatedBOQViewer({
             </p>
           </div>
         ) : (
-          <div className="table-scroll-container" style={{ backgroundColor: '#fff', padding: '14px', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+          <div className="erp-table-wrap" data-testid="decomposed-mml-table-wrap">
             <style
               dangerouslySetInnerHTML={{
                 __html: `
-                  .fullscreen-wrapper { width: 100vw; height: 100vh; background-color: var(--bg-dark); padding: 20px; display: flex; flex-direction: column; overflow: hidden; }
+                  .fullscreen-wrapper { width: 100vw; height: 100vh; background-color: var(--bg-primary, #06060c); padding: 20px; display: flex; flex-direction: column; overflow: hidden; }
                   .normal-wrapper { position: relative; }
-                  .table-scroll-container { overflow: auto; flex-grow: 1; max-height: ${isFullscreen ? 'calc(100vh - 280px)' : '620px'}; }
-                  .consolidation-table { width: 100%; border-collapse: separate; border-spacing: 0; color: #0f172a; font-size: 0.83rem; }
-                  .consolidation-table td, .consolidation-table th { padding: 9px 10px; background-color: #fff; }
-                  .consolidation-table th { background-color: #f1f5f9 !important; position: sticky; top: 0; z-index: 10; border-bottom: 2px solid #cbd5e1; text-align: left; font-weight: 700; white-space: nowrap; }
-                  .consolidation-table td { border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-                  .vo-impact-row td { background-color: #f0fdf4 !important; }
+                  .mml-dark-scroll { overflow: auto; flex-grow: 1; max-height: ${isFullscreen ? 'calc(100vh - 280px)' : '620px'}; }
+                  .mml-vo-row td { background-color: rgba(52, 211, 153, 0.08) !important; }
                 `,
               }}
             />
-            <table className="consolidation-table" data-testid="decomposed-mml-table">
+            <div className="mml-dark-scroll">
+            <table className="erp-table" data-testid="decomposed-mml-table">
               <thead>
                 <tr>
                   {isLocked && canCreateMRF && (
@@ -768,8 +765,8 @@ export default function ConsolidatedBOQViewer({
                   <th style={{ textAlign: 'right' }}>Orig Qty</th>
                   {showRevised && hasVo && (
                     <>
-                      <th style={{ textAlign: 'right', color: '#15803d' }}>+ VO Qty</th>
-                      <th style={{ textAlign: 'right', color: '#b91c1c' }}>- VO Qty</th>
+                      <th style={{ textAlign: 'right', color: '#4ade80' }}>+ VO Qty</th>
+                      <th style={{ textAlign: 'right', color: '#f87171' }}>- VO Qty</th>
                       <th style={{ textAlign: 'right' }}>Rev Qty</th>
                     </>
                   )}
@@ -798,15 +795,15 @@ export default function ConsolidatedBOQViewer({
                   const rowRevVal = isTarget ? row.revisedBudgetTarget : row.revisedBudgetAgency;
                   const statusStyle =
                     row.procurementStatus === 'OVERCOMMITTED'
-                      ? { bg: '#fee2e2', fg: '#991b1b' }
+                      ? { bg: 'rgba(239, 68, 68, 0.18)', fg: '#fca5a5', border: 'rgba(239, 68, 68, 0.45)' }
                       : row.procurementStatus === 'COMPLETED'
-                        ? { bg: '#dcfce7', fg: '#166534' }
+                        ? { bg: 'rgba(16, 185, 129, 0.18)', fg: '#6ee7b7', border: 'rgba(16, 185, 129, 0.45)' }
                         : row.procurementStatus === 'IN_PROGRESS'
-                          ? { bg: '#dbeafe', fg: '#1e40af' }
-                          : { bg: '#f1f5f9', fg: '#475569' };
+                          ? { bg: 'rgba(56, 189, 248, 0.18)', fg: '#7dd3fc', border: 'rgba(56, 189, 248, 0.45)' }
+                          : { bg: 'rgba(148, 163, 184, 0.15)', fg: '#cbd5e1', border: 'rgba(148, 163, 184, 0.35)' };
 
                   return (
-                    <tr key={row.canonicalResourceId} className={row.hasVoImpact ? 'vo-impact-row' : ''}>
+                    <tr key={row.canonicalResourceId} className={row.hasVoImpact ? 'mml-vo-row' : ''}>
                       {isLocked && canCreateMRF && (
                         <td style={{ textAlign: 'center' }}>
                           <input
@@ -816,47 +813,47 @@ export default function ConsolidatedBOQViewer({
                           />
                         </td>
                       )}
-                      <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      <td style={{ fontWeight: 700, whiteSpace: 'nowrap', color: '#67e8f9' }}>
                         {row.materialCode}
                         {row.hasVoImpact && (
-                          <div style={{ fontSize: '0.68rem', color: '#15803d', fontWeight: 700, marginTop: '2px' }}>
+                          <div style={{ fontSize: '0.68rem', color: '#4ade80', fontWeight: 700, marginTop: '2px' }}>
                             {row.voReference || 'VO'}
                           </div>
                         )}
                       </td>
                       <td style={{ minWidth: '240px' }}>
-                        <div style={{ fontWeight: 600, color: '#0f172a' }}>{row.materialName}</div>
-                        <div style={{ fontSize: '0.76rem', color: '#475569', marginTop: '2px' }}>{row.specification}</div>
+                        <div style={{ fontWeight: 600, color: '#f8fafc' }}>{row.materialName}</div>
+                        <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '2px' }}>{row.specification}</div>
                       </td>
-                      <td style={{ whiteSpace: 'nowrap', fontWeight: 600, color: '#334155' }}>{row.sourceWbsLabel}</td>
-                      <td>{row.unit}</td>
+                      <td style={{ whiteSpace: 'nowrap', fontWeight: 600, color: '#cbd5e1' }}>{row.sourceWbsLabel}</td>
+                      <td style={{ color: '#cbd5e1' }}>{row.unit}</td>
                       <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmtQty(row.originalQty)}</td>
                       {showRevised && hasVo && (
                         <>
-                          <td style={{ textAlign: 'right', color: row.voAdditiveQty > 0 ? '#15803d' : '#94a3b8', fontWeight: row.voAdditiveQty > 0 ? 700 : 400 }}>
+                          <td style={{ textAlign: 'right', color: row.voAdditiveQty > 0 ? '#4ade80' : '#64748b', fontWeight: row.voAdditiveQty > 0 ? 700 : 400 }}>
                             {row.voAdditiveQty > 0 ? `+${fmtQty(row.voAdditiveQty)}` : '—'}
                           </td>
-                          <td style={{ textAlign: 'right', color: row.voDeductiveQty > 0 ? '#b91c1c' : '#94a3b8', fontWeight: row.voDeductiveQty > 0 ? 700 : 400 }}>
+                          <td style={{ textAlign: 'right', color: row.voDeductiveQty > 0 ? '#f87171' : '#64748b', fontWeight: row.voDeductiveQty > 0 ? 700 : 400 }}>
                             {row.voDeductiveQty > 0 ? `-${fmtQty(row.voDeductiveQty)}` : '—'}
                           </td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, color: row.hasVoImpact ? '#0369a1' : '#0f172a' }}>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: row.hasVoImpact ? '#38bdf8' : '#f8fafc' }}>
                             {fmtQty(row.revisedQty)}
                           </td>
                         </>
                       )}
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtPhp(row.agencyUnitCost)}</td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#cbd5e1' }}>{fmtPhp(row.agencyUnitCost)}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 600 }}>{fmtPhp(row.contractorTargetUnitCost)}</div>
+                        <div style={{ fontWeight: 600, color: '#f8fafc' }}>{fmtPhp(row.contractorTargetUnitCost)}</div>
                         {Math.abs(row.unitCostVariance) > 0.001 && (
-                          <div style={{ fontSize: '0.7rem', color: row.unitCostVariance > 0 ? '#b45309' : '#15803d' }}>
+                          <div style={{ fontSize: '0.7rem', color: row.unitCostVariance > 0 ? '#fbbf24' : '#4ade80' }}>
                             {row.unitCostVariance > 0 ? '+' : ''}
                             {fmtPhp(row.unitCostVariance)}
                           </div>
                         )}
                       </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtPhp(rowOrigVal)}</td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#e2e8f0' }}>{fmtPhp(rowOrigVal)}</td>
                       {showRevised && hasVo && (
-                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700, color: row.hasVoImpact ? '#0369a1' : '#0f172a' }}>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700, color: row.hasVoImpact ? '#38bdf8' : '#f8fafc' }}>
                           {fmtPhp(rowRevVal)}
                         </td>
                       )}
@@ -867,7 +864,7 @@ export default function ConsolidatedBOQViewer({
                           <td style={{ textAlign: 'right' }}>{fmtQty(row.availableStockQty)}</td>
                           <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmtQty(row.remainingProcurementQty)}</td>
                           <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtPhp(row.actualPurchasedAmount)}</td>
-                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: row.availableMaterialsBudget >= 0 ? '#15803d' : '#b91c1c' }}>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: row.availableMaterialsBudget >= 0 ? '#4ade80' : '#f87171' }}>
                             {fmtPhp(row.availableMaterialsBudget)}
                           </td>
                         </>
@@ -881,6 +878,7 @@ export default function ConsolidatedBOQViewer({
                             fontWeight: 700,
                             backgroundColor: statusStyle.bg,
                             color: statusStyle.fg,
+                            border: `1px solid ${statusStyle.border}`,
                           }}
                         >
                           {row.procurementStatus.replace('_', ' ')}
@@ -892,35 +890,36 @@ export default function ConsolidatedBOQViewer({
               </tbody>
               <tfoot>
                 <tr>
-                  <th
+                  <td
                     colSpan={
                       (isLocked && canCreateMRF ? 1 : 0) +
                       6 +
                       (showRevised && hasVo ? 3 : 0) +
                       (showDetailedCols ? 6 : 0)
                     }
-                    style={{ textAlign: 'right', padding: '12px 10px', backgroundColor: '#e2e8f0', borderTop: '2px solid #94a3b8' }}
+                    style={{ textAlign: 'right', padding: '12px 10px' }}
                   >
                     {showRevised && hasVo ? (
                       <span>
                         Original: {fmtPhp(origBudget)}
-                        <span style={{ color: '#15803d', margin: '0 10px' }}>+ {fmtPhp(addBudget)}</span>
-                        <span style={{ color: '#b91c1c', marginRight: '10px' }}>- {fmtPhp(dedBudget)}</span>
+                        <span style={{ color: '#4ade80', margin: '0 10px' }}>+ {fmtPhp(addBudget)}</span>
+                        <span style={{ color: '#f87171', marginRight: '10px' }}>- {fmtPhp(dedBudget)}</span>
                         = REVISED MATERIALS TOTAL ({isTarget ? 'TARGET' : 'AGENCY'}):
                       </span>
                     ) : (
                       `TOTAL MATERIALS BUDGET (${isTarget ? 'TARGET' : 'AGENCY'}):`
                     )}
-                  </th>
-                  <th
+                  </td>
+                  <td
                     colSpan={showRevised && hasVo ? 3 : 2}
-                    style={{ textAlign: 'right', padding: '12px 10px', backgroundColor: '#e2e8f0', borderTop: '2px solid #94a3b8', color: '#0369a1', fontSize: '0.96rem' }}
+                    style={{ textAlign: 'right', padding: '12px 10px', color: '#38bdf8', fontSize: '0.96rem', whiteSpace: 'nowrap' }}
                   >
                     {fmtPhp(showRevised && hasVo ? revBudget : origBudget)}
-                  </th>
+                  </td>
                 </tr>
               </tfoot>
             </table>
+            </div>
           </div>
         )}
       </div>
@@ -1066,8 +1065,9 @@ export default function ConsolidatedBOQViewer({
         </div>
       )}
 
-      <div className="table-scroll-container" style={{ backgroundColor: '#fff', padding: '15px', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
-        <table className="consolidation-table">
+      <div className="erp-table-wrap">
+        <div className="erp-table-scroll" style={{ maxHeight: '620px' }}>
+        <table className="erp-table">
           <thead>
             <tr>
               {isLocked && (
@@ -1085,8 +1085,8 @@ export default function ConsolidatedBOQViewer({
               <th style={{ textAlign: 'right' }}>Orig Qty</th>
               {showRevised && hasAnyVOImpact && (
                 <>
-                  <th style={{ textAlign: 'right', color: '#2e7d32' }}>+ VO Qty</th>
-                  <th style={{ textAlign: 'right', color: '#c62828' }}>- VO Qty</th>
+                  <th style={{ textAlign: 'right', color: '#4ade80' }}>+ VO Qty</th>
+                  <th style={{ textAlign: 'right', color: '#f87171' }}>- VO Qty</th>
                   <th style={{ textAlign: 'right', fontWeight: 'bold' }}>Rev Qty</th>
                 </>
               )}
@@ -1106,7 +1106,7 @@ export default function ConsolidatedBOQViewer({
                       <input type="checkbox" checked={selectedItemIds.has(item.id)} onChange={() => toggleSelection(item.id)} />
                     </td>
                   )}
-                  <td style={{ fontWeight: 'bold' }}>{item.itemCode}</td>
+                  <td style={{ fontWeight: 'bold', color: '#67e8f9' }}>{item.itemCode}</td>
                   <td style={{ minWidth: 240 }}>
                     {item.parts?.length ? (
                       item.parts.map((part: any, index: number) => (
@@ -1134,8 +1134,8 @@ export default function ConsolidatedBOQViewer({
                   <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{item.parts?.length > 1 ? 'See split' : fmtQty(item.quantity)}</td>
                   {showRevised && hasAnyVOImpact && (
                     <>
-                      <td style={{ textAlign: 'right' }}>{item.voAdditiveQty > 0 ? `+${fmtQty(item.voAdditiveQty)}` : '—'}</td>
-                      <td style={{ textAlign: 'right' }}>{item.voDeductiveQty > 0 ? `-${fmtQty(item.voDeductiveQty)}` : '—'}</td>
+                      <td style={{ textAlign: 'right', color: '#4ade80' }}>{item.voAdditiveQty > 0 ? `+${fmtQty(item.voAdditiveQty)}` : '—'}</td>
+                      <td style={{ textAlign: 'right', color: '#f87171' }}>{item.voDeductiveQty > 0 ? `-${fmtQty(item.voDeductiveQty)}` : '—'}</td>
                       <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtQty(resolveLegacyRevisedQty(item))}</td>
                     </>
                   )}
@@ -1143,13 +1143,23 @@ export default function ConsolidatedBOQViewer({
                   <td style={{ textAlign: 'right' }}>{item.parts?.length > 1 ? '—' : fmtPhp(item.unitCost)}</td>
                   <td style={{ textAlign: 'right' }}>{fmtPhp(item.totalCost)}</td>
                   {showRevised && hasAnyVOImpact && (
-                    <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtPhp(resolveLegacyRevisedCost(item))}</td>
+                    <td style={{ textAlign: 'right', fontWeight: 'bold', color: '#38bdf8' }}>{fmtPhp(resolveLegacyRevisedCost(item))}</td>
                   )}
                 </tr>
               );
             })}
           </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={(isLocked ? 1 : 0) + 6 + (showRevised && hasAnyVOImpact ? 3 : 0)} style={{ textAlign: 'right' }}>
+                Totals ({consolidatedItems.length} items · PHP)
+              </td>
+              <td style={{ textAlign: 'right' }}>{fmtPhp(totalOriginalValue)}</td>
+              {showRevised && hasAnyVOImpact && <td style={{ textAlign: 'right', color: '#38bdf8' }}>{fmtPhp(totalRevisedValue)}</td>}
+            </tr>
+          </tfoot>
         </table>
+        </div>
       </div>
     </div>
   );

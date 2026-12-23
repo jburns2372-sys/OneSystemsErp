@@ -215,8 +215,8 @@ export default function MaintenanceClient({
           <button
             onClick={() => setIsModalOpen(true)}
             style={{
-              background: 'var(--accent-color)', color: '#fff', border: 'none', padding: '10px 20px',
-              borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '0.95rem',
+              background: 'var(--accent-color)', color: '#020617', border: 'none', padding: '10px 20px',
+              borderRadius: '8px', fontWeight: 700, cursor: 'pointer', fontSize: '0.95rem',
               display: 'flex', alignItems: 'center', gap: '6px', transition: 'transform 0.15s, box-shadow 0.15s',
             }}
             onMouseOver={e => { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)'; }}
@@ -237,7 +237,7 @@ export default function MaintenanceClient({
             <option value="PREVENTIVE">🛡️ Preventive</option>
             <option value="REPAIR">🔩 Repair</option>
           </select>
-          <button onClick={handleApplyFilters} style={{ padding: '8px 14px', background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: '600', cursor: 'pointer', fontSize: '0.85rem' }}>Filter</button>
+          <button onClick={handleApplyFilters} style={{ padding: '8px 14px', background: 'var(--accent-color)', color: '#020617', border: 'none', borderRadius: '6px', fontWeight: 700, cursor: 'pointer', fontSize: '0.85rem' }}>Filter</button>
         </div>
       </div>
 
@@ -403,7 +403,7 @@ export default function MaintenanceClient({
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
                 <button type="button" onClick={() => setIsModalOpen(false)} style={{ padding: '10px 20px', background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--glass-border)', borderRadius: '6px', cursor: 'pointer' }}>Cancel</button>
-                <button type="submit" disabled={isSubmitting} style={{ padding: '10px 20px', background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: isSubmitting ? 'not-allowed' : 'pointer' }}>
+                <button type="submit" disabled={isSubmitting} style={{ padding: '10px 20px', background: 'var(--accent-color)', color: '#020617', border: 'none', borderRadius: '6px', fontWeight: 700, cursor: isSubmitting ? 'not-allowed' : 'pointer' }}>
                   {isSubmitting ? 'Scheduling...' : 'Schedule Maintenance'}
                 </button>
               </div>

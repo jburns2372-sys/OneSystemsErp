@@ -45,9 +45,13 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     icon: string;
     moduleKey?: string;
     adminOnly?: boolean;
+    directorTeamOnly?: boolean;
     executiveOnly?: boolean;
     subItems?: { name: string; href: string }[];
   }
+
+  const roleUpper = String(user?.role || '').toUpperCase();
+  const isDirectorTeamViewer = !permissions?.IS_ADMIN && roleUpper === 'PROJECT_DIRECTOR';
 
   const links: SidebarLink[] = [
     { name: 'Dashboard', href: '/', icon: '⌂', moduleKey: 'DASHBOARD' },
@@ -67,11 +71,13 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     { name: 'Documents', href: '/documents', icon: '📂', moduleKey: 'DOCUMENTS' },
     { name: 'Knowledge Center', href: '/knowledge-center', icon: '🧠', moduleKey: 'KNOWLEDGE_CENTER' },
     { name: 'Users', href: '/users', icon: '👤', moduleKey: 'SYSTEM_ROLES', adminOnly: true },
+    { name: 'Project Team Directory', href: '/users', icon: '👥', directorTeamOnly: true },
     { name: 'Security (SOC)', href: '/admin/security', icon: '🛡️', moduleKey: 'SYSTEM_SETTINGS', adminOnly: true },
     { name: 'Settings', href: '/settings', icon: '⚙️', moduleKey: 'SYSTEM_SETTINGS' },
   ];
 
   const visibleLinks = links.filter(link => {
+    if (link.directorTeamOnly) return isDirectorTeamViewer;
     if (link.adminOnly) return Boolean(permissions?.IS_ADMIN);
     if (link.executiveOnly) {
       if (permissions?.IS_GUEST_USER) return false;

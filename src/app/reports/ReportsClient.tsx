@@ -51,6 +51,9 @@ export default function ReportsClient({
   const totalActual = finRows.reduce((s, r) => s + Number(r.actualCostConsumedAccrual ?? r.expenses ?? 0), 0);
   const totalLedger = finRows.reduce((s, r) => s + Number(r.deliveredLedgerTotal ?? 0), 0);
   const totalBilled = finRows.reduce((s, r) => s + Number(r.totalBilled ?? 0), 0);
+  const totalRetentionHeld = finRows.reduce((s, r) => s + Number(r.totalRetentionHeld ?? 0), 0);
+  const totalWithholdingTax = finRows.reduce((s, r) => s + Number(r.totalWithholdingTax ?? 0), 0);
+  const totalNetBilled = finRows.reduce((s, r) => s + Number(r.totalNetBilled ?? r.totalBilled ?? 0), 0);
   const totalCollected = finRows.reduce((s, r) => s + Number(r.totalCollected ?? 0), 0);
   const totalReceivables = finRows.reduce((s, r) => s + Number(r.receivables ?? 0), 0);
   const totalPayables = Number(financialData?.globalOutstandingPayables || 0);
@@ -124,10 +127,10 @@ export default function ReportsClient({
               exportCsv(
                 `OneSystemsERP_${group}_report`,
                 group === 'financial' || group === 'executive'
-                  ? ['Project', 'Status', 'Original Contract', 'Approved VOs', 'Revised Contract', 'Actual Cost (Accrual)', 'Delivered Ledger Basis', 'Billed', 'Collected', 'Receivables', 'Subcon Payables']
+                  ? ['Project', 'Status', 'Original Contract', 'Approved VOs', 'Revised Contract', 'Actual Cost (Accrual)', 'Delivered Ledger Basis', 'Gross Billed', 'Retention Held', 'Withholding Tax', 'Net Billed', 'Collected', 'Net Collectible Receivables (AR)', 'Subcon Payables']
                   : ['Project', 'Status', 'Accomplishment %'],
                 group === 'financial' || group === 'executive'
-                  ? filteredFin.map((r) => [r.projectName, r.status, r.originalContract ?? r.budget, r.approvedVariations ?? 0, r.revisedContract ?? r.budget, r.actualCostConsumedAccrual ?? r.expenses, r.deliveredLedgerTotal ?? 0, r.totalBilled ?? 0, r.totalCollected ?? 0, r.receivables ?? 0, r.subcontractPayables ?? 0])
+                  ? filteredFin.map((r) => [r.projectName, r.status, r.originalContract ?? r.budget, r.approvedVariations ?? 0, r.revisedContract ?? r.budget, r.actualCostConsumedAccrual ?? r.expenses, r.deliveredLedgerTotal ?? 0, r.totalBilled ?? 0, r.totalRetentionHeld ?? 0, r.totalWithholdingTax ?? 0, r.totalNetBilled ?? r.totalBilled ?? 0, r.totalCollected ?? 0, r.receivables ?? 0, r.subcontractPayables ?? 0])
                   : filteredProj.map((p) => [p.projectName, p.status, Number(p.accomplishment || 0).toFixed(2)])
               )
             }
@@ -155,8 +158,8 @@ export default function ReportsClient({
           { label: 'Revised Contract', value: formatPhp(totalRevised), sublabel: 'Original + approved VOs', accent: 'cyan' },
           { label: 'Actual Cost (Accrual)', value: formatPhp(totalActual), sublabel: 'Matches Project Summary', accent: 'red' },
           { label: 'Delivered Ledger Basis', value: formatPhp(totalLedger), sublabel: 'Distinct from consumed cost', accent: 'neutral' },
-          { label: 'Billed / Collected', value: formatPhp(totalBilled), sublabel: `Collected: ${formatPhp(totalCollected)}`, accent: 'green' },
-          { label: 'Receivables (AR)', value: formatPhp(totalReceivables), accent: totalReceivables > 0 ? 'amber' : 'green' },
+          { label: 'Gross Billed', value: formatPhp(totalBilled), sublabel: `Net ${formatPhp(totalNetBilled)} · Collected ${formatPhp(totalCollected)}`, accent: 'green' },
+          { label: 'Net Collectible Receivables (AR)', value: formatPhp(totalReceivables), sublabel: `Ret. ${formatPhp(totalRetentionHeld)} · WHT ${formatPhp(totalWithholdingTax)}`, accent: totalReceivables > 0 ? 'amber' : 'green', testId: 'reports-net-collectible-ar' },
           { label: 'Outstanding Payables', value: formatPhp(totalPayables), sublabel: `Supplier ${formatPhp(supplierPayables)} · Subcon ${formatPhp(subcontractPayables)}`, accent: totalPayables > 0 ? 'amber' : 'green', testId: 'reports-outstanding-payables' },
         ]}
       />
@@ -182,7 +185,7 @@ export default function ReportsClient({
                   <th style={{ textAlign: 'right' }}>Cost Target (BAC)</th>
                   <th style={{ textAlign: 'right' }}>Actual Cost (Accrual)</th>
                   <th style={{ textAlign: 'right' }}>Delivered Ledger Basis</th>
-                  <th style={{ textAlign: 'right' }}>Receivables</th>
+                  <th style={{ textAlign: 'right' }}>Net Collectible AR</th>
                   <th style={{ textAlign: 'right' }}>Payables (AP)</th>
                 </tr>
               </thead>
@@ -246,11 +249,11 @@ export default function ReportsClient({
 
           {opView === 'INVENTORY' && (
             <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
-              <thead><tr><th>Code</th><th>Description</th><th>UOM</th><th style={{ textAlign: 'right' }}>On Hand</th><th style={{ textAlign: 'right' }}>Unit Cost</th><th style={{ textAlign: 'right' }}>Total Value</th></tr></thead>
+              <thead><tr><th>Project</th><th>Code</th><th>Description</th><th>UOM</th><th style={{ textAlign: 'right' }}>On Hand</th><th style={{ textAlign: 'right' }}>Unit Cost</th><th style={{ textAlign: 'right' }}>Total Value</th></tr></thead>
               <tbody>{filteredInv.map((it: any) => (
-                <tr key={it.stockId || it.itemCode}><td><strong>{it.itemCode}</strong></td><td>{it.description}</td><td>{it.unit}</td><td style={{ textAlign: 'right' }}>{Number(it.quantityOnHand || 0).toLocaleString('en-PH')}</td><td style={{ textAlign: 'right' }}>{formatPhp(it.unitCost)}</td><td style={{ textAlign: 'right' }}>{formatPhp(it.totalValue)}</td></tr>
+                <tr key={it.stockId || `${it.projectId}-${it.itemCode}`}><td>{it.projectName || '—'}</td><td><strong>{it.itemCode}</strong></td><td>{it.description}</td><td>{it.unit}</td><td style={{ textAlign: 'right' }}>{Number(it.quantityOnHand || 0).toLocaleString('en-PH')}</td><td style={{ textAlign: 'right' }}>{formatPhp(it.unitCost)}</td><td style={{ textAlign: 'right' }}>{formatPhp(it.totalValue)}</td></tr>
               ))}</tbody>
-              <tfoot><tr><td colSpan={5}>Total Inventory Valuation (Mixed UOMs — Qty not summed)</td><td style={{ textAlign: 'right' }}>{formatPhp(filteredInv.reduce((s, i) => s + Number(i.totalValue || 0), 0))}</td></tr></tfoot>
+              <tfoot><tr><td colSpan={6}>Total Inventory Valuation (Mixed UOMs — Qty not summed)</td><td style={{ textAlign: 'right' }}>{formatPhp(filteredInv.reduce((s, i) => s + Number(i.totalValue || 0), 0))}</td></tr></tfoot>
             </table></div></div>
           )}
 

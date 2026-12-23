@@ -2,7 +2,7 @@
 import { invokeH02ProjectMutation } from '../lib/h02ProjectMutation';
 import { Router, Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { backendPrisma } from '../lib/prismaRls';
+import { backendPrisma, backendPrismaRaw, backendRlsStorage, mintBackendSignedRlsProof } from '../lib/prismaRls';
 const prisma = backendPrisma;
 
 const router = Router();
@@ -17,6 +17,59 @@ const handleError = (res: Response, error: any, message: string) => {
 
 router.post('/getSubcontractors', async (req: Request, res: Response) => {
   try {
+    const userId = String((req as any).user?.id || req.headers['x-user-session'] || '').trim();
+    const canUseRls =
+      Boolean(userId) &&
+      typeof (backendPrismaRaw as any)?.$queryRaw === 'function' &&
+      Boolean((process.env.UBOQ_RLS_CONTEXT_SECRET || '').trim());
+
+    if (canUseRls) {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, sessionVersion: true, status: true },
+      });
+      if (user && String(user.status || '').toUpperCase() === 'ACTIVE') {
+        const sv = typeof user.sessionVersion === 'number' ? user.sessionVersion : 0;
+        const proof = mintBackendSignedRlsProof({
+          projectId: '__PROJECT_DISCOVERY__',
+          userId: user.id,
+          sessionVersion: sv,
+        });
+        if (proof) {
+          const rows = (await backendPrismaRaw.$queryRaw`
+            SELECT project_id
+            FROM public.phase9_list_authorized_project_ids(
+              ${user.id}::text,
+              ${String(sv)}::text,
+              ${proof}::text
+            )
+          `) as Array<{ project_id: string | null }>;
+          const authorizedPids = rows.map((r) => r.project_id).filter((id): id is string => Boolean(id));
+          if (authorizedPids.length > 0) {
+            const perProj = await Promise.all(
+              authorizedPids.map((pid) =>
+                backendRlsStorage
+                  .run({ userId: user.id, sessionVersion: sv, projectId: pid }, async () =>
+                    await prisma.subcontractor.findMany({ orderBy: { createdAt: 'desc' } })
+                  )
+                  .catch(() => [])
+              )
+            );
+            const seen = new Map<string, any>();
+            for (const sub of perProj.flat()) {
+              if (sub?.id && !seen.has(sub.id)) {
+                seen.set(sub.id, sub);
+              }
+            }
+            const merged = Array.from(seen.values()).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+            return res.json({ success: true, data: merged });
+          }
+        }
+      }
+    }
+
     const subcontractors = await prisma.subcontractor.findMany({
       orderBy: { createdAt: 'desc' }
     });

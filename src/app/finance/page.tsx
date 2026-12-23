@@ -12,9 +12,15 @@ export default async function FinanceHub() {
   ]);
 
   const rows: any[] = Array.isArray(finData?.projectFinancials) ? finData.projectFinancials : [];
+  const totalOriginal = rows.reduce((s, r) => s + Number(r.originalContract ?? r.budget ?? 0), 0);
   const totalRevised = rows.reduce((s, r) => s + Number(r.revisedContract ?? r.budget ?? 0), 0);
   const totalActual = rows.reduce((s, r) => s + Number(r.actualCostConsumedAccrual ?? r.expenses ?? 0), 0);
+  const totalDeliveredLedger = rows.reduce((s, r) => s + Number(r.deliveredLedgerTotal ?? 0), 0);
   const totalBilled = rows.reduce((s, r) => s + Number(r.totalBilled || 0), 0);
+  const totalRetentionHeld = rows.reduce((s, r) => s + Number(r.totalRetentionHeld || 0), 0);
+  const totalWithholdingTax = rows.reduce((s, r) => s + Number(r.totalWithholdingTax || 0), 0);
+  const totalBillingDeductions = rows.reduce((s, r) => s + Number(r.totalBillingDeductions || 0), 0);
+  const totalNetBilled = rows.reduce((s, r) => s + Number(r.totalNetBilled ?? r.totalBilled ?? 0), 0);
   const totalCollected = rows.reduce((s, r) => s + Number(r.totalCollected || 0), 0);
   const totalReceivables = rows.reduce((s, r) => s + Number(r.receivables || 0), 0);
   const totalPayables = Number(finData?.globalOutstandingPayables || 0);
@@ -48,11 +54,11 @@ export default async function FinanceHub() {
     >
       <ErpKpiStrip
         items={[
-          { label: 'Revised Contract', value: formatPhp(totalRevised), sublabel: 'Original + approved VOs', accent: 'cyan' },
+          { label: 'Revised Contract', value: formatPhp(totalRevised), sublabel: `Original ${formatPhp(totalOriginal)}`, accent: 'cyan' },
           { label: 'Actual Cost (Accrual)', value: formatPhp(totalActual), sublabel: 'Matches Project Summary basis', accent: 'red' },
-          { label: 'Total Billed', value: formatPhp(totalBilled), sublabel: 'Approved progress billings', accent: 'blue' },
-          { label: 'Total Collected', value: formatPhp(totalCollected), sublabel: 'Verified client receipts', accent: 'green', href: '/collections' },
-          { label: 'Receivables (AR)', value: formatPhp(totalReceivables), sublabel: 'Billed minus collected', accent: totalReceivables > 0 ? 'amber' : 'green', href: '/collections' },
+          { label: 'Gross Billed', value: formatPhp(totalBilled), sublabel: `Net Billed ${formatPhp(totalNetBilled)} (Ret/WHT ${formatPhp(totalBillingDeductions)})`, accent: 'blue' },
+          { label: 'Total Collected', value: formatPhp(totalCollected), sublabel: 'Verified posted client receipts', accent: 'green', href: '/collections' },
+          { label: 'Net Collectible Receivables (AR)', value: formatPhp(totalReceivables), sublabel: `Ret. Held ${formatPhp(totalRetentionHeld)} · WHT ${formatPhp(totalWithholdingTax)}`, accent: totalReceivables > 0 ? 'amber' : 'green', href: '/collections', testId: 'finance-net-collectible-ar' },
           { label: 'Outstanding Liabilities (AP)', value: formatPhp(totalPayables), sublabel: `Supplier ${formatPhp(supplierPayables)} · Subcon ${formatPhp(subcontractPayables)}`, accent: totalPayables > 0 ? 'amber' : 'green', href: '/supplier-payables' },
         ]}
       />
@@ -78,28 +84,57 @@ export default async function FinanceHub() {
                 <th style={{ textAlign: 'right' }}>Original Contract</th>
                 <th style={{ textAlign: 'right' }}>Revised Contract</th>
                 <th style={{ textAlign: 'right' }}>Actual Cost (Accrual)</th>
-                <th style={{ textAlign: 'right' }}>Delivered Ledger Basis</th>
-                <th style={{ textAlign: 'right' }}>Receivables</th>
-                <th style={{ textAlign: 'right' }}>Subcontract Payables</th>
+                <th style={{ textAlign: 'right' }}>Gross / Net Billed</th>
+                <th style={{ textAlign: 'right' }}>Ret. &amp; WHT</th>
+                <th style={{ textAlign: 'right' }}>Net Collectible AR</th>
+                <th style={{ textAlign: 'right' }}>Outstanding AP</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
-                <tr><td colSpan={7} className="erp-table-empty">No authorized project financial rows available.</td></tr>
+                <tr><td colSpan={8} className="erp-table-empty">No authorized project financial rows available.</td></tr>
               ) : rows.map((r) => (
                 <tr key={r.projectId}>
-                  <td><strong>{r.projectName}</strong></td>
+                  <td>
+                    <Link href={`/projects/${r.projectId}`} style={{ color: '#67e8f9', fontWeight: 600, textDecoration: 'none' }}>
+                      {r.projectName}
+                    </Link>
+                  </td>
                   <td style={{ textAlign: 'right' }}>{formatPhp(r.originalContract ?? r.budget)}</td>
-                  <td style={{ textAlign: 'right', color: '#67e8f9' }}>{formatPhp(r.revisedContract ?? r.budget)}</td>
+                  <td style={{ textAlign: 'right', color: '#67e8f9', fontWeight: 600 }}>{formatPhp(r.revisedContract ?? r.budget)}</td>
                   <td style={{ textAlign: 'right', color: '#fca5a5' }}>{formatPhp(r.actualCostConsumedAccrual ?? r.expenses)}</td>
-                  <td style={{ textAlign: 'right', color: '#94a3b8' }}>{formatPhp(r.deliveredLedgerTotal ?? 0)}</td>
-                  <td style={{ textAlign: 'right', color: '#fbbf24' }}>{formatPhp(r.receivables ?? 0)}</td>
-                  <td style={{ textAlign: 'right', color: Number(r.subcontractPayables || 0) > 0 ? '#fbbf24' : '#34d399' }}>
-                    {formatPhp(r.subcontractPayables ?? 0)}
+                  <td style={{ textAlign: 'right' }}>
+                    <div>{formatPhp(r.totalBilled ?? 0)}</div>
+                    <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Net: {formatPhp(r.totalNetBilled ?? r.totalBilled ?? 0)}</div>
+                  </td>
+                  <td style={{ textAlign: 'right', color: '#94a3b8' }}>
+                    <div>{formatPhp(r.totalBillingDeductions ?? 0)}</div>
+                    <div style={{ fontSize: '0.7rem' }}>Ret {formatPhp(r.totalRetentionHeld ?? 0)} · WHT {formatPhp(r.totalWithholdingTax ?? 0)}</div>
+                  </td>
+                  <td style={{ textAlign: 'right', color: '#fbbf24', fontWeight: 700 }}>{formatPhp(r.receivables ?? 0)}</td>
+                  <td style={{ textAlign: 'right', color: Number(r.totalOutstandingLiabilities ?? r.subcontractPayables ?? 0) > 0 ? '#fbbf24' : '#34d399' }}>
+                    {formatPhp(r.totalOutstandingLiabilities ?? r.subcontractPayables ?? 0)}
                   </td>
                 </tr>
               ))}
             </tbody>
+            {rows.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td>Totals ({rows.length} projects · PHP)</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(totalOriginal)}</td>
+                  <td style={{ textAlign: 'right', color: '#67e8f9' }}>{formatPhp(totalRevised)}</td>
+                  <td style={{ textAlign: 'right', color: '#fca5a5' }}>{formatPhp(totalActual)}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <div>{formatPhp(totalBilled)}</div>
+                    <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Net: {formatPhp(totalNetBilled)}</div>
+                  </td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(totalBillingDeductions)}</td>
+                  <td style={{ textAlign: 'right', color: '#fbbf24' }}>{formatPhp(totalReceivables)}</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(totalPayables)}</td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>

@@ -66,12 +66,12 @@ export default function RegistryClient({ initialData }: { initialData: any[] }) 
         <h2 style={{ fontSize: '1.2rem', margin: 0, color: 'var(--text-primary)' }}>Equipment List</h2>
         <button 
           style={{
-            background: 'var(--accent-color, #3b82f6)',
-            color: 'white',
+            background: 'var(--accent-color, #00f0ff)',
+            color: '#020617',
             border: 'none',
             padding: '8px 16px',
             borderRadius: '6px',
-            fontWeight: '600',
+            fontWeight: 700,
             cursor: 'pointer'
           }}
           onClick={handleOpenModal}
@@ -234,7 +234,7 @@ export default function RegistryClient({ initialData }: { initialData: any[] }) 
                 <button type="button" onClick={() => setIsModalOpen(false)} style={{ background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--glass-border)', padding: '10px 20px', borderRadius: '6px', cursor: 'pointer' }}>
                   Cancel
                 </button>
-                <button type="submit" disabled={loading} style={{ background: 'var(--accent-color, #3b82f6)', color: 'white', border: 'none', padding: '10px 20px', borderRadius: '6px', fontWeight: 'bold', cursor: loading ? 'not-allowed' : 'pointer' }}>
+                <button type="submit" disabled={loading} style={{ background: 'var(--accent-color, #00f0ff)', color: '#020617', border: 'none', padding: '10px 20px', borderRadius: '6px', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer' }}>
                   {loading ? 'Registering...' : 'Save Equipment'}
                 </button>
               </div>

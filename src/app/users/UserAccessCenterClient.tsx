@@ -47,6 +47,7 @@ export default function UserAccessCenterClient({
   projects,
   auditLogs,
   currentAdminId,
+  readOnlyDirectory = false,
 }: {
   users: any[];
   roles: string[];
@@ -57,9 +58,10 @@ export default function UserAccessCenterClient({
   projects: Array<{ id: string; name: string; contractNumber?: string | null; status?: string | null }>;
   auditLogs: any[];
   currentAdminId: string;
+  readOnlyDirectory?: boolean;
 }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<UserTab>('OVERVIEW');
+  const [activeTab, setActiveTab] = useState<UserTab>(readOnlyDirectory ? 'USERS' : 'OVERVIEW');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -202,66 +204,102 @@ export default function UserAccessCenterClient({
       },
     },
     { key: 'status', label: 'Status', sortable: true, render: (u) => <ErpStatusBadge label={u.status || 'ACTIVE'} size="xs" /> },
-    { key: 'lastLoginAt', label: 'Last Login', sortable: true, sortValue: (u) => (u.lastLoginAt ? new Date(u.lastLoginAt).getTime() : 0), render: (u) => formatDateManila(u.lastLoginAt, true) },
+    ...(!readOnlyDirectory
+      ? [
+          {
+            key: 'lastLoginAt',
+            label: 'Last Login',
+            sortable: true,
+            sortValue: (u: any) => (u.lastLoginAt ? new Date(u.lastLoginAt).getTime() : 0),
+            render: (u: any) => formatDateManila(u.lastLoginAt, true),
+          } as ErpColumn<any>,
+        ]
+      : []),
     {
       key: 'actions',
       label: 'Actions',
       align: 'right',
       render: (u) => (
         <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-          <button type="button" onClick={(e) => { e.stopPropagation(); setSelectedUser(u); }} className="erp-btn erp-btn-ghost erp-btn-xs">
+          <button type="button" onClick={(e) => { e.stopPropagation(); setSelectedUser(u); }} className="erp-btn erp-btn-secondary erp-btn-xs">
             Details
           </button>
-          <Link href={`/users/${u.id}`} className="erp-btn erp-btn-secondary erp-btn-xs" onClick={(e) => e.stopPropagation()}>
-            Manage
-          </Link>
+          {!readOnlyDirectory && (
+            <Link href={`/users/${u.id}`} className="erp-btn erp-btn-ghost erp-btn-xs" onClick={(e) => e.stopPropagation()}>
+              Manage
+            </Link>
+          )}
         </div>
       ),
     },
   ];
 
-  const tabs: ErpTabItem[] = [
-    { id: 'OVERVIEW', label: 'Overview' },
-    { id: 'USERS', label: 'Users', badge: users.length },
-    { id: 'ROLES', label: 'Roles & Permissions', badge: rbacRoles.length },
-    { id: 'ASSIGNMENTS', label: 'Project Assignments', badge: assignments.length },
-    { id: 'ACTIVITY', label: 'Activity & Security', badge: auditLogs.length },
-  ];
+  const tabs: ErpTabItem[] = readOnlyDirectory
+    ? [
+        { id: 'USERS', label: 'Project Personnel', badge: users.length },
+        { id: 'ASSIGNMENTS', label: 'By Supervised Project', badge: assignments.length },
+      ]
+    : [
+        { id: 'OVERVIEW', label: 'Overview' },
+        { id: 'USERS', label: 'Users', badge: users.length },
+        { id: 'ROLES', label: 'Roles & Permissions', badge: rbacRoles.length },
+        { id: 'ASSIGNMENTS', label: 'Project Assignments', badge: assignments.length },
+        { id: 'ACTIVITY', label: 'Activity & Security', badge: auditLogs.length },
+      ];
 
   return (
     <ErpModuleShell
-      title="User & Access Management Center"
-      subtitle="Centralized directory, role permission matrix, project access boundaries, and security audit visibility. Existing accounts and credentials are preserved."
-      scopeLabel="System-Wide Administration"
-      scopeMode="Global"
-      breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Users & Access' }]}
+      title={readOnlyDirectory ? 'Project Team Directory' : 'User & Access Management Center'}
+      subtitle={
+        readOnlyDirectory
+          ? 'Read-only personnel directory restricted to users assigned to projects you are authorized to supervise.'
+          : 'Centralized directory, role permission matrix, project access boundaries, and security audit visibility. Existing accounts and credentials are preserved.'
+      }
+      scopeLabel={readOnlyDirectory ? `${projects.length} Supervised Project${projects.length === 1 ? '' : 's'} (Read-Only)` : 'System-Wide Administration'}
+      scopeMode={readOnlyDirectory ? 'Supervised' : 'Global'}
+      breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: readOnlyDirectory ? 'Project Team Directory' : 'Users & Access' }]}
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={(id) => { setActiveTab(id as UserTab); setSearch(''); }}
-      testId="user-access-management-center"
+      testId={readOnlyDirectory ? 'project-team-directory-readonly' : 'user-access-management-center'}
       actions={
-        <>
-          <Link href="/admin/security" className="erp-btn erp-btn-secondary erp-btn-sm">
-            <Shield size={14} /> Security (SOC)
+        readOnlyDirectory ? (
+          <Link href="/projects" className="erp-btn erp-btn-secondary erp-btn-sm">
+            View Supervised Projects →
           </Link>
-          <button type="button" onClick={() => setShowManageRoles(true)} className="erp-btn erp-btn-secondary erp-btn-sm">
-            <KeyRound size={14} /> Manage Roles
-          </button>
-          <button type="button" onClick={() => setShowAddWizard(true)} className="erp-btn erp-btn-primary erp-btn-sm" data-testid="btn-open-add-user-wizard">
-            <UserPlus size={14} /> + Add User
-          </button>
-        </>
+        ) : (
+          <>
+            <Link href="/admin/security" className="erp-btn erp-btn-secondary erp-btn-sm">
+              <Shield size={14} /> Security (SOC)
+            </Link>
+            <button type="button" onClick={() => setShowManageRoles(true)} className="erp-btn erp-btn-secondary erp-btn-sm">
+              <KeyRound size={14} /> Manage Roles
+            </button>
+            <button type="button" onClick={() => setShowAddWizard(true)} className="erp-btn erp-btn-primary erp-btn-sm" data-testid="btn-open-add-user-wizard">
+              <UserPlus size={14} /> + Add User
+            </button>
+          </>
+        )
       }
     >
       <ErpKpiStrip
-        items={[
-          { label: 'Total Users', value: users.length, sublabel: 'System-wide (no secrets exposed)', accent: 'cyan', testId: 'uam-total-users' },
-          { label: 'Active Accounts', value: metrics.active, sublabel: `${metrics.inactive} inactive · ${metrics.suspended} suspended`, accent: 'green' },
-          { label: 'Project Assigned', value: metrics.assigned, sublabel: `${assignments.length} explicit assignment rows`, accent: 'blue' },
-          { label: 'Company-Wide Eligible', value: metrics.companyWide, sublabel: 'Admin / Executive roles', accent: 'purple' },
-          { label: 'MFA Enrollment', value: 'Not Tracked', sublabel: 'Auth/session MFA managed externally', accent: 'neutral' },
-          { label: 'Security Exceptions', value: metrics.locked, sublabel: `${metrics.failedAttempts} acct(s) w/ failed attempts`, accent: metrics.locked > 0 ? 'red' : 'green' },
-        ]}
+        items={
+          readOnlyDirectory
+            ? [
+                { label: 'Supervised Team Members', value: users.length, sublabel: 'Restricted to authorized projects only', accent: 'cyan', testId: 'ptd-total-users' },
+                { label: 'Active Personnel', value: metrics.active, sublabel: 'Current active project team', accent: 'green' },
+                { label: 'Supervised Projects', value: projects.length, sublabel: 'Within Director scope', accent: 'blue' },
+                { label: 'Active Assignments', value: assignments.length, sublabel: 'Read-only directory visibility', accent: 'purple' },
+              ]
+            : [
+                { label: 'Total Users', value: users.length, sublabel: 'System-wide (no secrets exposed)', accent: 'cyan', testId: 'uam-total-users' },
+                { label: 'Active Accounts', value: metrics.active, sublabel: `${metrics.inactive} inactive · ${metrics.suspended} suspended`, accent: 'green' },
+                { label: 'Project Assigned', value: metrics.assigned, sublabel: `${assignments.length} explicit assignment rows`, accent: 'blue' },
+                { label: 'Company-Wide Eligible', value: metrics.companyWide, sublabel: 'Admin / Executive roles', accent: 'purple' },
+                { label: 'MFA Enrollment', value: 'Not Tracked', sublabel: 'Auth/session MFA managed externally', accent: 'neutral' },
+                { label: 'Security Exceptions', value: metrics.locked, sublabel: `${metrics.failedAttempts} acct(s) w/ failed attempts`, accent: metrics.locked > 0 ? 'red' : 'green' },
+              ]
+        }
       />
 
       {activeTab === 'OVERVIEW' && (
@@ -440,7 +478,16 @@ export default function UserAccessCenterClient({
                 { key: 'projectRole', label: 'Project Role', render: (a) => <ErpStatusBadge label={formatRoleLabel(a.projectRole)} tone="info" size="xs" /> },
                 { key: 'accessLevel', label: 'Access Level', render: (a) => a.accessLevel || 'standard' },
                 { key: 'status', label: 'Status', render: (a) => <ErpStatusBadge label={a.assignmentStatus} size="xs" /> },
-                { key: 'action', label: 'Manage', align: 'right', render: (a) => <Link href={`/users/${a.userId}`} className="erp-btn erp-btn-secondary erp-btn-xs">Edit Access</Link> },
+                ...(!readOnlyDirectory
+                  ? [
+                      {
+                        key: 'action',
+                        label: 'Manage',
+                        align: 'right' as const,
+                        render: (a: any) => <Link href={`/users/${a.userId}`} className="erp-btn erp-btn-secondary erp-btn-xs">Edit Access</Link>,
+                      },
+                    ]
+                  : []),
               ]}
               rows={assignments}
               emptyMessage="No explicit project assignments found."
@@ -465,7 +512,9 @@ export default function UserAccessCenterClient({
                             <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>{a.user?.name || a.user?.email}</div>
                             <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{formatRoleLabel(a.projectRole)}</div>
                           </div>
-                          <Link href={`/users/${a.userId}`} className="erp-btn erp-btn-ghost erp-btn-xs">Manage →</Link>
+                          {!readOnlyDirectory && (
+                            <Link href={`/users/${a.userId}`} className="erp-btn erp-btn-ghost erp-btn-xs">Manage →</Link>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -499,14 +548,14 @@ export default function UserAccessCenterClient({
         </div>
       )}
 
-      {/* User Detail Slide-Over Drawer (§19.4) */}
+      {/* User Detail Slide-Over Drawer (§19.4 & V5.0 Decision 2 Read-Only Mode) */}
       <ErpDetailDrawer
         open={Boolean(selectedUser)}
         title={selectedUser?.name || selectedUser?.email || ''}
-        subtitle={selectedUser ? `${formatRoleLabel(selectedUser.role)} (${selectedUser.role}) · ${selectedUser.email}` : ''}
+        subtitle={selectedUser ? `${formatRoleLabel(selectedUser.role)} · ${selectedUser.email}` : ''}
         onClose={() => setSelectedUser(null)}
         headerActions={
-          selectedUser && (
+          !readOnlyDirectory && selectedUser && (
             <Link href={`/users/${selectedUser.id}`} className="erp-btn erp-btn-primary erp-btn-xs">
               Edit Profile &amp; Access →
             </Link>
@@ -519,14 +568,18 @@ export default function UserAccessCenterClient({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.84rem' }}>
               <div><span style={{ color: 'var(--text-secondary)' }}>Status:</span> <ErpStatusBadge label={selectedUser.status || 'ACTIVE'} size="xs" /></div>
               <div><span style={{ color: 'var(--text-secondary)' }}>Department:</span> <strong>{selectedUser.department || '—'}</strong></div>
-              <div><span style={{ color: 'var(--text-secondary)' }}>Last Login:</span> <strong>{formatDateManila(selectedUser.lastLoginAt, true)}</strong></div>
-              <div><span style={{ color: 'var(--text-secondary)' }}>Session Version:</span> <strong>v{selectedUser.sessionVersion ?? 1}</strong></div>
-              <div><span style={{ color: 'var(--text-secondary)' }}>Failed Logins:</span> <strong>{selectedUser.failedLoginAttempts ?? 0}</strong></div>
-              <div><span style={{ color: 'var(--text-secondary)' }}>Locked Until:</span> <strong>{selectedUser.lockedUntil ? formatDateManila(selectedUser.lockedUntil, true) : 'Not Locked'}</strong></div>
+              {!readOnlyDirectory && (
+                <>
+                  <div><span style={{ color: 'var(--text-secondary)' }}>Last Login:</span> <strong>{formatDateManila(selectedUser.lastLoginAt, true)}</strong></div>
+                  <div><span style={{ color: 'var(--text-secondary)' }}>Session Version:</span> <strong>v{selectedUser.sessionVersion ?? 1}</strong></div>
+                  <div><span style={{ color: 'var(--text-secondary)' }}>Failed Logins:</span> <strong>{selectedUser.failedLoginAttempts ?? 0}</strong></div>
+                  <div><span style={{ color: 'var(--text-secondary)' }}>Locked Until:</span> <strong>{selectedUser.lockedUntil ? formatDateManila(selectedUser.lockedUntil, true) : 'Not Locked'}</strong></div>
+                </>
+              )}
             </div>
 
             <div>
-              <h4 className="erp-section-title" style={{ marginBottom: '8px' }}>Project Assignments</h4>
+              <h4 className="erp-section-title" style={{ marginBottom: '8px' }}>Supervised Project Assignments</h4>
               {(assignmentsByUser.get(selectedUser.id) || []).length === 0 ? (
                 <p className="erp-empty-inline">
                   {COMPANY_WIDE_ROLES.has(String(selectedUser.role || '').toUpperCase())
@@ -545,33 +598,35 @@ export default function UserAccessCenterClient({
               )}
             </div>
 
-            <div className="erp-card">
-              <h4 className="erp-section-title" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Lock size={14} color="#fbbf24" /> Account Lifecycle Actions
-              </h4>
-              <p className="erp-empty-inline" style={{ fontSize: '0.76rem' }}>
-                Deactivation is preferred over deletion to preserve historical audit ownership. Sensitive actions require explicit confirmation.
-              </p>
-              <div className="erp-quick-actions">
-                <button type="button" className="erp-btn erp-btn-secondary erp-btn-xs" onClick={() => setConfirmAction({ user: selectedUser, action: 'REVOKE_SESSIONS' })}>
-                  Revoke Active Sessions
-                </button>
-                {String(selectedUser.status || 'ACTIVE').toUpperCase() === 'ACTIVE' ? (
-                  <>
-                    <button type="button" className="erp-btn erp-btn-danger erp-btn-xs" disabled={selectedUser.id === currentAdminId} onClick={() => setConfirmAction({ user: selectedUser, action: 'SUSPEND' })}>
-                      Suspend Account
-                    </button>
-                    <button type="button" className="erp-btn erp-btn-danger erp-btn-xs" disabled={selectedUser.id === currentAdminId} onClick={() => setConfirmAction({ user: selectedUser, action: 'DEACTIVATE' })}>
-                      Deactivate Account
-                    </button>
-                  </>
-                ) : (
-                  <button type="button" className="erp-btn erp-btn-primary erp-btn-xs" onClick={() => setConfirmAction({ user: selectedUser, action: 'REACTIVATE' })}>
-                    Reactivate Account
+            {!readOnlyDirectory && (
+              <div className="erp-card">
+                <h4 className="erp-section-title" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Lock size={14} color="#fbbf24" /> Account Lifecycle Actions
+                </h4>
+                <p className="erp-empty-inline" style={{ fontSize: '0.76rem' }}>
+                  Deactivation is preferred over deletion to preserve historical audit ownership. Sensitive actions require explicit confirmation.
+                </p>
+                <div className="erp-quick-actions">
+                  <button type="button" className="erp-btn erp-btn-secondary erp-btn-xs" onClick={() => setConfirmAction({ user: selectedUser, action: 'REVOKE_SESSIONS' })}>
+                    Revoke Active Sessions
                   </button>
-                )}
+                  {String(selectedUser.status || 'ACTIVE').toUpperCase() === 'ACTIVE' ? (
+                    <>
+                      <button type="button" className="erp-btn erp-btn-danger erp-btn-xs" disabled={selectedUser.id === currentAdminId} onClick={() => setConfirmAction({ user: selectedUser, action: 'SUSPEND' })}>
+                        Suspend Account
+                      </button>
+                      <button type="button" className="erp-btn erp-btn-danger erp-btn-xs" disabled={selectedUser.id === currentAdminId} onClick={() => setConfirmAction({ user: selectedUser, action: 'DEACTIVATE' })}>
+                        Deactivate Account
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="erp-btn erp-btn-primary erp-btn-xs" onClick={() => setConfirmAction({ user: selectedUser, action: 'REACTIVATE' })}>
+                      Reactivate Account
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
       </ErpDetailDrawer>
@@ -595,7 +650,7 @@ export default function UserAccessCenterClient({
         </div>
       )}
 
-      {showAddWizard && (
+      {!readOnlyDirectory && showAddWizard && (
         <AddUserWizardModal
           onClose={() => setShowAddWizard(false)}
           roles={roles}
@@ -606,7 +661,7 @@ export default function UserAccessCenterClient({
         />
       )}
 
-      {showManageRoles && (
+      {!readOnlyDirectory && showManageRoles && (
         <ManageRolesModal
           onClose={() => setShowManageRoles(false)}
           roles={roles}

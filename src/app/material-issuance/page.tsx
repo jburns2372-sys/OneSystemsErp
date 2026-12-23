@@ -52,7 +52,15 @@ export default async function MaterialIssuancePage() {
           items: {
             include: {
               consolidatedBoqItem: true,
-              canonicalResource: { select: { availablePhysicalStockQty: true, resourceUomNormalized: true } },
+              canonicalResource: {
+                select: {
+                  availablePhysicalStockQty: true,
+                  resourceUomNormalized: true,
+                  targetResourceUnitCost: true,
+                  resourceCode: true,
+                  resourceDescription: true,
+                },
+              },
             }
           }
         },
@@ -98,7 +106,15 @@ export default async function MaterialIssuancePage() {
           items: {
             include: {
               consolidatedBoqItem: true,
-              canonicalResource: { select: { availablePhysicalStockQty: true, resourceUomNormalized: true } },
+              canonicalResource: {
+                select: {
+                  availablePhysicalStockQty: true,
+                  resourceUomNormalized: true,
+                  targetResourceUnitCost: true,
+                  resourceCode: true,
+                  resourceDescription: true,
+                },
+              },
             }
           }
         },

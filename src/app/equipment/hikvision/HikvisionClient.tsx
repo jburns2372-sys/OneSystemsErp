@@ -85,7 +85,7 @@ export default function HikvisionClient() {
         </div>
         <button 
           onClick={() => setIsModalOpen(true)}
-          style={{ background: 'var(--accent-color)', color: '#fff', border: 'none', padding: '12px 24px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}
+          style={{ background: 'var(--accent-color)', color: '#020617', border: 'none', padding: '12px 24px', borderRadius: '6px', fontWeight: 700, cursor: 'pointer' }}
         >
           + Add Device
         </button>
@@ -255,7 +255,7 @@ export default function HikvisionClient() {
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
                 <button type="button" onClick={() => setIsModalOpen(false)} style={{ padding: '10px 20px', background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--glass-border)', borderRadius: '6px', cursor: 'pointer' }}>Cancel</button>
-                <button type="submit" style={{ padding: '10px 20px', background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>Register Device</button>
+                <button type="submit" style={{ padding: '10px 20px', background: 'var(--accent-color)', color: '#020617', border: 'none', borderRadius: '6px', fontWeight: 700, cursor: 'pointer' }}>Register Device</button>
               </div>
             </form>
           </div>

@@ -212,8 +212,8 @@ export default function UtilizationClient({
         <button
           onClick={() => setIsModalOpen(true)}
           style={{
-            background: 'var(--accent-color)', color: '#fff', border: 'none', padding: '10px 20px',
-            borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '0.95rem',
+            background: 'var(--accent-color)', color: '#020617', border: 'none', padding: '10px 20px',
+            borderRadius: '8px', fontWeight: 700, cursor: 'pointer', fontSize: '0.95rem',
             display: 'flex', alignItems: 'center', gap: '6px',
             transition: 'transform 0.15s, box-shadow 0.15s',
           }}
@@ -301,7 +301,7 @@ export default function UtilizationClient({
           <input type="date" value={filterDateTo} onChange={e => setFilterDateTo(e.target.value)}
             style={{ padding: '8px', borderRadius: '6px', border: '1px solid var(--glass-border)', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '0.85rem' }} />
         </div>
-        <button onClick={handleApplyFilters} style={{ padding: '8px 16px', background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: '600', cursor: 'pointer', fontSize: '0.85rem' }}>
+        <button onClick={handleApplyFilters} style={{ padding: '8px 16px', background: 'var(--accent-color)', color: '#020617', border: 'none', borderRadius: '6px', fontWeight: 700, cursor: 'pointer', fontSize: '0.85rem' }}>
           Apply
         </button>
         <button onClick={handleClearFilters} style={{ padding: '8px 16px', background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--glass-border)', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem' }}>
@@ -505,7 +505,7 @@ export default function UtilizationClient({
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
                 <button type="button" onClick={() => setIsModalOpen(false)} style={{ padding: '10px 20px', background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--glass-border)', borderRadius: '6px', cursor: 'pointer' }}>Cancel</button>
-                <button type="submit" disabled={isSubmitting} style={{ padding: '10px 20px', background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: isSubmitting ? 'not-allowed' : 'pointer' }}>
+                <button type="submit" disabled={isSubmitting} style={{ padding: '10px 20px', background: 'var(--accent-color)', color: '#020617', border: 'none', borderRadius: '6px', fontWeight: 700, cursor: isSubmitting ? 'not-allowed' : 'pointer' }}>
                   {isSubmitting ? 'Saving...' : 'Save Utilization Log'}
                 </button>
               </div>

@@ -257,18 +257,42 @@ export default async function ExecutiveHomePage() {
         <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', border: '1px solid #e5e7eb' }}>
           <h3 style={{ margin: '0 0 16px', fontSize: '1.1rem', color: '#374151', borderBottom: '1px solid #f3f4f6', paddingBottom: '12px' }}>Cash Flow Snapshot</h3>
           
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.9rem' }}>
+              <span style={{ color: '#6b7280' }}>Gross Billed (Revenue)</span>
+              <span style={{ fontWeight: 600, color: '#0f172a' }}>{formatCurrency(data.totalBilledAmount)}</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingLeft: '16px', borderLeft: '2px solid #f3f4f6', fontSize: '0.84rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: '#6b7280' }}>Less: Retention Receivable Held</span>
+                <span style={{ color: '#475569' }}>− {formatCurrency(data.totalRetentionHeld ?? 0)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: '#6b7280' }}>Less: Withholding Tax (WHT)</span>
+                <span style={{ color: '#475569' }}>− {formatCurrency(data.totalWithholdingTax ?? 0)}</span>
+              </div>
+              {(data.totalOtherBillingDeductions ?? 0) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#6b7280' }}>Less: Other Deductions</span>
+                  <span style={{ color: '#475569' }}>− {formatCurrency(data.totalOtherBillingDeductions ?? 0)}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 600 }}>
+                <span style={{ color: '#374151' }}>Net Billed (Collectible)</span>
+                <span style={{ color: '#0f172a' }}>{formatCurrency(data.totalNetBilledAmount ?? data.totalBilledAmount)}</span>
+              </div>
+            </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ color: '#6b7280' }}>Total Collected</span>
+              <span style={{ color: '#6b7280' }}>Verified Collections Received</span>
               <span style={{ fontWeight: 600, color: '#10b981' }}>{formatCurrency(data.totalCollectedAmount)}</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ color: '#6b7280' }}>Outstanding Receivables</span>
-              <span style={{ fontWeight: 600, color: '#f59e0b' }}>{formatCurrency(data.totalOutstandingReceivables)}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} data-testid="exec-net-collectible-ar">
+              <span style={{ color: '#374151', fontWeight: 600 }}>Net Outstanding Collectible Receivables (AR)</span>
+              <span style={{ fontWeight: 700, color: '#d97706' }}>{formatCurrency(data.totalOutstandingReceivables)}</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #f3f4f6', paddingTop: '16px' }}>
-              <span style={{ color: '#374151', fontWeight: 600 }}>Total Project Expenses To Date</span>
-              <span style={{ fontWeight: 700, color: '#ef4444' }}>{formatCurrency(data.totalProjectExpensesToDate)}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #f3f4f6', paddingTop: '14px' }} data-testid="exec-outstanding-ap">
+              <span style={{ color: '#374151', fontWeight: 600 }}>Outstanding Payables (AP)</span>
+              <span style={{ fontWeight: 700, color: '#ef4444' }}>{formatCurrency(data.totalOutstandingPayables ?? data.totalProjectExpensesToDate)}</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingLeft: '16px', borderLeft: '2px solid #f3f4f6', marginTop: '-4px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.9rem' }}>
@@ -276,7 +300,7 @@ export default async function ExecutiveHomePage() {
                 <span style={{ color: '#ef4444' }}>{formatCurrency(data.totalSupplierPayables)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.9rem' }}>
-                <span style={{ color: '#6b7280' }}>Subcon Payables</span>
+                <span style={{ color: '#6b7280' }}>Subcontract Payables</span>
                 <span style={{ color: '#ef4444' }}>{formatCurrency(data.totalSubcontractPayables)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.9rem' }}>
@@ -294,8 +318,8 @@ export default async function ExecutiveHomePage() {
                <span>Review AI Validations</span>
                <span>→</span>
              </Link>
-             <Link href="/executive/approvals" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', textDecoration: 'none', color: '#334155', fontWeight: 500, border: '1px solid #e2e8f0' }}>
-               <span>Pending Approvals</span>
+             <Link href="/executive/validation?filter=pending" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', textDecoration: 'none', color: '#334155', fontWeight: 500, border: '1px solid #e2e8f0' }}>
+               <span>Pending Approvals &amp; Reviews</span>
                <span>→</span>
              </Link>
              <Link href="/executive/reports" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', textDecoration: 'none', color: '#334155', fontWeight: 500, border: '1px solid #e2e8f0' }}>
@@ -332,7 +356,7 @@ function KpiCard({ title, value, subValue, icon, trend, trendPositive }: any) {
         <span style={{ fontSize: '1.5rem' }}>{icon}</span>
       </div>
       <div>
-        <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#111827' }}>
+        <div style={{ fontSize: 'clamp(1.25rem, 1.8vw, 1.7rem)', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
           {value}
         </div>
         {subValue && (

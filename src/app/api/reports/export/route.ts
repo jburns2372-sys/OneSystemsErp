@@ -38,12 +38,13 @@ export async function GET(req: NextRequest) {
       const rows = (await getInventoryReport().catch(() => [])) as any[];
       const ws = wb.addWorksheet('Inventory Valuation');
       addMetaHeader(ws, 'OneSystemsERP — Operational Inventory Valuation Report');
-      const header = ws.addRow(['Item Code', 'Description', 'UOM', 'Delivered', 'Issued/Consumed', 'On Hand', 'Unit Cost (PHP)', 'Total Value (PHP)']);
+      const header = ws.addRow(['Project', 'Item Code', 'Description', 'UOM', 'Delivered', 'Issued/Consumed', 'On Hand', 'Unit Cost (PHP)', 'Total Value (PHP)']);
       header.font = { bold: true };
       let totalVal = 0;
       for (const r of rows) {
         totalVal += Number(r.totalValue || 0);
         ws.addRow([
+          r.projectName || '',
           r.itemCode || '',
           r.description || '',
           r.unit || '',
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
           Number(r.totalValue || 0),
         ]);
       }
-      const tot = ws.addRow(['TOTAL', '', 'Mixed UOMs', '', '', '', '', totalVal]);
+      const tot = ws.addRow(['TOTAL', '', '', 'Mixed UOMs', '', '', '', '', totalVal]);
       tot.font = { bold: true };
       ws.columns.forEach((col) => { col.width = 20; });
     } else if (group === 'compliance') {
@@ -95,9 +96,12 @@ export async function GET(req: NextRequest) {
         'Approved Cost Target (PHP)',
         'Actual Cost Accrual (PHP)',
         'Delivered Ledger Basis (PHP)',
-        'Total Billed (PHP)',
+        'Gross Billed (PHP)',
+        'Retention Held (PHP)',
+        'Withholding Tax (PHP)',
+        'Net Billed (PHP)',
         'Total Collected (PHP)',
-        'Receivables (PHP)',
+        'Net Collectible Receivables (PHP)',
         'Subcontract Payables (PHP)',
         'Total Liabilities (PHP)',
       ]);
@@ -113,6 +117,9 @@ export async function GET(req: NextRequest) {
           Number(r.actualCostConsumedAccrual ?? r.expenses ?? 0),
           Number(r.deliveredLedgerTotal ?? 0),
           Number(r.totalBilled ?? 0),
+          Number(r.totalRetentionHeld ?? 0),
+          Number(r.totalWithholdingTax ?? 0),
+          Number(r.totalNetBilled ?? r.totalBilled ?? 0),
           Number(r.totalCollected ?? 0),
           Number(r.receivables ?? 0),
           Number(r.subcontractPayables ?? 0),
@@ -129,6 +136,9 @@ export async function GET(req: NextRequest) {
         rows.reduce((s, r) => s + Number(r.actualCostConsumedAccrual ?? r.expenses ?? 0), 0),
         rows.reduce((s, r) => s + Number(r.deliveredLedgerTotal ?? 0), 0),
         rows.reduce((s, r) => s + Number(r.totalBilled ?? 0), 0),
+        rows.reduce((s, r) => s + Number(r.totalRetentionHeld ?? 0), 0),
+        rows.reduce((s, r) => s + Number(r.totalWithholdingTax ?? 0), 0),
+        rows.reduce((s, r) => s + Number(r.totalNetBilled ?? r.totalBilled ?? 0), 0),
         rows.reduce((s, r) => s + Number(r.totalCollected ?? 0), 0),
         rows.reduce((s, r) => s + Number(r.receivables ?? 0), 0),
         rows.reduce((s, r) => s + Number(r.subcontractPayables ?? 0), 0),

@@ -5,6 +5,10 @@ import {
   isGlobalTenantAdminRole,
   withUboqRlsContext,
 } from '@/lib/uboq/project-ownership';
+import {
+  computeSingleBillingReceivable,
+  isEligibleCollectionPayment,
+} from '@/lib/financial/receivables';
 import type { AuthoritativeProjectScope } from '@/lib/project-scope';
 import type {
   AttentionAlertItem,
@@ -644,20 +648,19 @@ export async function loadProjectAccomplishmentSnapshot(
     let totalAdvanceRecovered = 0;
 
     const mappedBillings: UnifiedBillingRow[] = billings.map((b) => {
-      const ded = b.deductions[0];
+      const arItem = computeSingleBillingReceivable(b);
       const gross = Number(b.currentBillingAmount || 0);
-      const retention = Number(ded?.retention || 0);
-      const wht = Number(ded?.withholdingTax || 0);
-      const vat = Number(ded?.vat || 0);
-      const advRec = Number(ded?.mobilizationAdvanceRecoupment || 0);
-      const ld = Number(ded?.liquidatedDamages || 0);
-      const bc = Number(ded?.backCharges || 0);
-      const otherDed = Number(ded?.otherDeductions || 0);
-      const netDue = Number(ded?.netAmountDue ?? gross);
+      const retention = arItem.retentionHeld;
+      const wht = arItem.withholdingTax;
+      const vat = arItem.vatAmount;
+      const advRec = arItem.advanceRecoupment;
+      const ld = arItem.liquidatedDamages;
+      const bc = arItem.backCharges;
+      const otherDed = arItem.otherDeductions;
+      const netDue = arItem.netBilled;
 
       const mappedPayments = b.payments.map((p) => {
-        const st = String(p.paymentStatus || '').toUpperCase();
-        const eligible = !INELIGIBLE_PAYMENT_STATUSES.has(st);
+        const eligible = isEligibleCollectionPayment(p.paymentStatus);
         return {
           id: p.id,
           paymentDate: p.paymentDate.toISOString(),
@@ -670,14 +673,12 @@ export async function loadProjectAccomplishmentSnapshot(
         };
       });
 
-      const paid = round2(
-        mappedPayments.filter((p) => p.eligibleRecognized).reduce((s, p) => s + p.amountPaid, 0)
-      );
-      const balance = Math.max(0, round2(netDue - paid));
+      const paid = arItem.collected;
+      const balance = arItem.netCollectibleOutstanding;
 
       const bStat = String(b.status || '').toUpperCase();
       if (!NON_CANCELLED_BILLING_EXCLUDES.has(bStat)) {
-        grossBilledAmount += gross;
+        grossBilledAmount += arItem.isRevenueBilling ? gross : 0;
         totalNetDueAll += netDue;
         retentionHeld += retention;
         totalAdvanceRecovered += advRec;

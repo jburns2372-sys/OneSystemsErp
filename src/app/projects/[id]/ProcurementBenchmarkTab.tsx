@@ -354,71 +354,51 @@ export default function ProcurementBenchmarkTab({
         )}
       </div>
 
-      <div className="table-scroll-container" style={{ overflow: 'auto', maxHeight: '600px', border: '1px solid #ccc', borderRadius: '8px' }}>
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `
-          .excel-table-wrapper table {
-            border-collapse: separate;
-            border-spacing: 0;
-            width: 100%;
-            color: #000;
-            font-size: 0.85rem;
-            background: #fff;
-            table-layout: auto;
-          }
-          .excel-table-wrapper td, .excel-table-wrapper th {
-            border: 1px solid #ccc;
-            padding: 8px 10px;
-            white-space: normal;
-            word-wrap: break-word;
-            vertical-align: top;
-          }
-          .excel-table-wrapper th {
-            position: sticky;
-            top: 0;
-            background: #e0e0e0;
-            font-weight: bold;
-            z-index: 2;
-            color: #000;
-            text-align: left;
-            box-shadow: 0 2px 2px rgba(0,0,0,0.1);
-          }
-        `,
-          }}
-        />
-        <div className="excel-table-wrapper">
-          <table>
+      <div className="erp-table-wrap" data-testid="procurement-benchmark-table-wrap">
+        <div className="erp-table-scroll" style={{ maxHeight: '600px' }}>
+          <table className="erp-table" data-testid="procurement-benchmark-table">
             <thead>
               <tr>
                 <th style={{ width: '120px' }}>Item Code</th>
                 <th>Description</th>
-                <th style={{ width: '140px' }}>Category</th>
-                <th style={{ textAlign: 'center', width: '80px' }}>Qty</th>
-                <th style={{ textAlign: 'center', width: '80px' }}>Unit</th>
-                <th style={{ textAlign: 'right', width: '140px' }}>Unit Cost</th>
-                <th style={{ textAlign: 'right', width: '140px' }}>Total Cost</th>
+                <th style={{ width: '150px' }}>Category</th>
+                <th style={{ textAlign: 'right', width: '96px' }}>Qty</th>
+                <th style={{ textAlign: 'center', width: '90px' }}>Unit</th>
+                <th style={{ textAlign: 'right', width: '140px' }}>Target Unit Cost</th>
+                <th style={{ textAlign: 'right', width: '150px' }}>Total Cost (PHP)</th>
               </tr>
             </thead>
             <tbody>
               {items.map((item, index) => (
                 <tr key={item.id || index}>
-                  <td>{item.itemCode || '-'}</td>
+                  <td style={{ fontWeight: 700, color: '#67e8f9', whiteSpace: 'nowrap' }}>{item.itemCode || '—'}</td>
                   <td>
-                    <div style={{ fontWeight: '500' }}>{item.description}</div>
+                    <div style={{ fontWeight: 500, color: '#f8fafc' }}>{item.description}</div>
                   </td>
-                  <td>{item.category || '-'}</td>
-                  <td style={{ textAlign: 'center' }}>{item.quantity?.toLocaleString()}</td>
-                  <td style={{ textAlign: 'center' }}>{item.unit}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    {(item.unitCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <td style={{ color: '#cbd5e1' }}>{item.category || '—'}</td>
+                  <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                    {item.quantity != null ? item.quantity.toLocaleString('en-PH') : '—'}
                   </td>
-                  <td style={{ textAlign: 'right', fontWeight: 'bold' }}>
-                    {(item.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <td style={{ textAlign: 'center', color: '#94a3b8' }}>{item.unit || '—'}</td>
+                  <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                    {money(item.unitCost || 0)}
+                  </td>
+                  <td style={{ textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: '#f8fafc' }}>
+                    {money(item.totalCost || 0)}
                   </td>
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={6} style={{ textAlign: 'right' }}>
+                  Total Approved Contractor Benchmark ({totalItems} items · Quantities not summed across mixed UOMs)
+                </td>
+                <td style={{ textAlign: 'right', color: '#34d399', whiteSpace: 'nowrap' }}>
+                  {money(totalAmount)}
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>

@@ -31,6 +31,17 @@ function getItemUnitPrice(item: any): number {
   );
 }
 
+function getIssuedItemQty(item: any): number {
+  if (item?.releasedQty !== undefined && item?.releasedQty !== null && Number(item.releasedQty) > 0) {
+    return Number(item.releasedQty);
+  }
+  return Number(item?.requestedQty ?? item?.quantity ?? item?.qty ?? 0);
+}
+
+function getReturnedItemQty(item: any): number {
+  return Number(item?.returnedQty ?? item?.quantity ?? item?.qty ?? 0);
+}
+
 function getItemUom(item: any): string {
   return String(
     item?.resourceUomNormalized ||
@@ -73,7 +84,7 @@ export default function MaterialIssuanceClient({
       (sum, i) =>
         sum +
         (Array.isArray(i.items)
-          ? i.items.reduce((is: number, it: any) => is + Number(it.quantity || it.qty || 0) * getItemUnitPrice(it), 0)
+          ? i.items.reduce((is: number, it: any) => is + getIssuedItemQty(it) * getItemUnitPrice(it), 0)
           : 0),
       0
     );
@@ -81,7 +92,7 @@ export default function MaterialIssuanceClient({
       (sum, r) =>
         sum +
         (Array.isArray(r.items)
-          ? r.items.reduce((rs: number, it: any) => rs + Number(it.quantity || it.qty || 0) * getItemUnitPrice(it), 0)
+          ? r.items.reduce((rs: number, it: any) => rs + getReturnedItemQty(it) * getItemUnitPrice(it), 0)
           : 0),
       0
     );
@@ -92,11 +103,11 @@ export default function MaterialIssuanceClient({
       for (const it of iss.items || []) {
         const uom = getItemUom(it);
         uoms.add(uom);
-        const code = String(it.consolidatedBoqItem?.itemCode || it.resourceCode || it.id).trim();
+        const code = String(it.canonicalResource?.resourceCode || it.consolidatedBoqItem?.itemCode || it.resourceCode || it.id).trim();
         const key = `${iss.projectId}:${code}:${uom}`;
         const cur = boqAgg.get(key) || {
           code,
-          desc: String(it.consolidatedBoqItem?.description || it.description || code),
+          desc: String(it.canonicalResource?.resourceDescription || it.consolidatedBoqItem?.description || it.description || code),
           uom,
           issued: 0,
           returned: 0,
@@ -104,7 +115,7 @@ export default function MaterialIssuanceClient({
           stockAvail: it.canonicalResource?.availablePhysicalStockQty !== undefined ? Number(it.canonicalResource.availablePhysicalStockQty) : null,
           projectName: iss.project?.name || '—',
         };
-        cur.issued += Number(it.quantity || it.qty || 0);
+        cur.issued += getIssuedItemQty(it);
         boqAgg.set(key, cur);
       }
     }
@@ -112,11 +123,11 @@ export default function MaterialIssuanceClient({
       for (const it of ret.items || []) {
         const uom = getItemUom(it);
         uoms.add(uom);
-        const code = String(it.consolidatedBoqItem?.itemCode || it.resourceCode || it.id).trim();
+        const code = String(it.canonicalResource?.resourceCode || it.consolidatedBoqItem?.itemCode || it.resourceCode || it.id).trim();
         const key = `${ret.projectId}:${code}:${uom}`;
         const cur = boqAgg.get(key) || {
           code,
-          desc: String(it.consolidatedBoqItem?.description || it.description || code),
+          desc: String(it.canonicalResource?.resourceDescription || it.consolidatedBoqItem?.description || it.description || code),
           uom,
           issued: 0,
           returned: 0,
@@ -124,7 +135,7 @@ export default function MaterialIssuanceClient({
           stockAvail: it.canonicalResource?.availablePhysicalStockQty !== undefined ? Number(it.canonicalResource.availablePhysicalStockQty) : null,
           projectName: ret.project?.name || '—',
         };
-        cur.returned += Number(it.quantity || it.qty || 0);
+        cur.returned += getReturnedItemQty(it);
         boqAgg.set(key, cur);
       }
     }
@@ -181,11 +192,11 @@ export default function MaterialIssuanceClient({
       key: 'value',
       label: 'Est. Value',
       align: 'right',
-      sortValue: (i) => (i.items || []).reduce((s: number, it: any) => s + Number(it.quantity || it.qty || 0) * getItemUnitPrice(it), 0),
+      sortValue: (i) => (i.items || []).reduce((s: number, it: any) => s + getIssuedItemQty(it) * getItemUnitPrice(it), 0),
       sortable: true,
       render: (i) =>
         formatPhp(
-          (i.items || []).reduce((s: number, it: any) => s + Number(it.quantity || it.qty || 0) * getItemUnitPrice(it), 0)
+          (i.items || []).reduce((s: number, it: any) => s + getIssuedItemQty(it) * getItemUnitPrice(it), 0)
         ),
     },
     { key: 'status', label: 'Status', sortable: true, render: (i) => <ErpStatusBadge label={i.status} size="xs" /> },
@@ -328,7 +339,7 @@ export default function MaterialIssuanceClient({
                 <td style={{ textAlign: 'right' }}>
                   {formatPhp(
                     filteredIssuances.reduce(
-                      (s, i) => s + (i.items || []).reduce((is: number, it: any) => is + Number(it.quantity || it.qty || 0) * getItemUnitPrice(it), 0),
+                      (s, i) => s + (i.items || []).reduce((is: number, it: any) => is + getIssuedItemQty(it) * getItemUnitPrice(it), 0),
                       0
                     )
                   )}

@@ -5,7 +5,7 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 
 const router = Router();
-import { backendPrisma as prisma, backendPrismaRaw, backendRlsStorage, mintBackendSignedRlsProof } from '../lib/prismaRls';
+import { backendPrisma as prisma, backendPrismaRaw, backendRlsStorage, mintBackendSignedRlsProof, computeReceivablesSummary } from '../lib/prismaRls';
 
 const ACTIVE_ASSIGNMENT_STATUSES = ['active', 'ACTIVE'];
 const CONSOLIDATED_TOKENS = new Set(['', 'ALL', 'ALL_COMPANY', 'ALL_ASSIGNED']);
@@ -260,42 +260,24 @@ router.get('/dashboard-stats', async (req, res) => {
         ? (req as any).pbacContext.simulatedRole
         : undefined;
 
-    // Evaluate persisted-role & module authorization BEFORE project existence lookup or counts
-    // (preserving compatibility with the frozen 3-table scope-capture fixture in phase9-acceptance.test.cjs)
-    let precomputedModAuth: Awaited<ReturnType<typeof resolveDashboardModuleAuthorization>> | null = null;
-    if ((prisma as any).role !== undefined) {
-      precomputedModAuth = await resolveDashboardModuleAuthorization(user, verifiedSimRoleForStats);
-      if (!precomputedModAuth.allowedDashboard) {
-        return res.status(403).json({ error: 'Forbidden: DASHBOARD view permission required' });
-      }
-      if (
-        hasSignedPid &&
-        !precomputedModAuth.isEffectiveAdmin &&
-        !(user.projectAssignments || []).some(
-          (pa: any) => isActiveAssignment(pa) && pa.projectId === activeProjectId
-        )
-      ) {
-        return res.status(403).json({ error: 'Forbidden: No active assignment for target project' });
-      }
-    }
-
-    // FORCE-RLS-SAFE CONSOLIDATED & PROJECT-SCOPED PORTFOLIO AGGREGATION
-    // Fixes Owner-reported discrepancy where Project Selector showed authorized projects while
-    // Dashboard displayed 0 active projects & ₱0 contract budget due to bare queries under FORCE RLS.
+    // Hydrate RLS-protected ProjectUserAssignment records BEFORE evaluating module authorization
+    // when FORCE RLS is active. Without this, bare user.projectAssignments returns [] for all
+    // non-admin roles (Project Director, PM, PE, Purchasing, Finance, Warehouse, Payroll, Equipment),
+    // collapsing their dashboards to 0 projects and emitting false permission-restricted metrics.
     const canUseRlsDiscovery =
-      Boolean(precomputedModAuth) &&
       typeof (backendPrismaRaw as any)?.$queryRaw === 'function' &&
       Boolean((process.env.UBOQ_RLS_CONTEXT_SECRET || '').trim());
 
-    if (canUseRlsDiscovery && precomputedModAuth) {
-      const sv = typeof (user as any).sessionVersion === 'number' ? (user as any).sessionVersion : 0;
+    const sv = typeof (user as any).sessionVersion === 'number' ? (user as any).sessionVersion : 0;
+    let discoveredIds: string[] | null = null;
+
+    if (canUseRlsDiscovery) {
       const discoveryProof = mintBackendSignedRlsProof({
         projectId: '__PROJECT_DISCOVERY__',
         userId: user.id,
         sessionVersion: sv,
       });
 
-      let discoveredIds: string[] | null = null;
       if (discoveryProof) {
         try {
           const rows = (await backendPrismaRaw.$queryRaw`
@@ -312,15 +294,66 @@ router.get('/dashboard-stats', async (req, res) => {
         }
       }
 
-      if (discoveredIds !== null) {
+      if (discoveredIds && discoveredIds.length > 0 && (!Array.isArray(user.projectAssignments) || user.projectAssignments.length === 0)) {
+        const hydratedByProject = await Promise.all(
+          discoveredIds.map((pid) =>
+            backendRlsStorage
+              .run({ userId: user.id, sessionVersion: sv, projectId: pid }, async () =>
+                await prisma.projectUserAssignment.findMany({
+                  where: {
+                    userId: user.id,
+                    projectId: pid,
+                    assignmentStatus: { in: ACTIVE_ASSIGNMENT_STATUSES },
+                  },
+                })
+              )
+              .catch(() => [])
+          )
+        );
+        const flatHydrated = hydratedByProject.flat();
+        if (flatHydrated.length > 0) {
+          user.projectAssignments = flatHydrated;
+        }
+      }
+    }
+
+    // Evaluate persisted-role & module authorization BEFORE project existence lookup or counts
+    // (preserving compatibility with the frozen 3-table scope-capture fixture in phase9-acceptance.test.cjs)
+    let precomputedModAuth: Awaited<ReturnType<typeof resolveDashboardModuleAuthorization>> | null = null;
+    if ((prisma as any).role !== undefined) {
+      precomputedModAuth = await resolveDashboardModuleAuthorization(user, verifiedSimRoleForStats);
+      if (!precomputedModAuth.allowedDashboard) {
+        return res.status(403).json({ error: 'Forbidden: DASHBOARD view permission required' });
+      }
+      if (
+        hasSignedPid &&
+        !precomputedModAuth.isEffectiveAdmin &&
+        !(user.projectAssignments || []).some(
+          (pa: any) => isActiveAssignment(pa) && pa.projectId === activeProjectId
+        ) &&
+        !(Array.isArray(discoveredIds) && discoveredIds.includes(activeProjectId))
+      ) {
+        return res.status(403).json({ error: 'Forbidden: No active assignment for target project' });
+      }
+    }
+
+    // FORCE-RLS-SAFE CONSOLIDATED & PROJECT-SCOPED PORTFOLIO AGGREGATION
+    if (canUseRlsDiscovery && precomputedModAuth && discoveredIds !== null) {
+      {
         const isEffAdmin = precomputedModAuth.isEffectiveAdmin;
         const assignedIds = (user.projectAssignments || [])
           .filter((pa: any) => isActiveAssignment(pa))
           .map((pa: any) => pa.projectId);
         // Role simulation is strictly narrowing: if an admin simulates an ordinary role, restrict to assignedIds.
+        // For real non-admin roles, discoveredIds is already authorized by phase9_list_authorized_project_ids;
+        // intersect with assignedIds when present (or use discoveredIds directly when role is project manager via managerId).
         const effectiveAuthorizedIds = isEffAdmin
           ? discoveredIds
-          : discoveredIds.filter((id) => assignedIds.includes(id));
+          : verifiedSimRoleForStats
+            ? discoveredIds.filter((id) => assignedIds.includes(id))
+            : assignedIds.length > 0
+              ? discoveredIds.filter((id) => assignedIds.includes(id))
+              : discoveredIds;
 
         if (activeProjectId && !effectiveAuthorizedIds.includes(activeProjectId)) {
           if (hasSignedPid) {
@@ -359,6 +392,9 @@ router.get('/dashboard-stats', async (req, res) => {
         let totalExpenses = 0;
         let totalPayables = 0;
         let totalBilled = 0;
+        let totalNetBilled = 0;
+        let totalRetentionHeld = 0;
+        let totalWithholdingTax = 0;
         let totalCollected = 0;
         let totalReceivables = 0;
         let totalLaborCost = 0;
@@ -515,7 +551,18 @@ router.get('/dashboard-stats', async (req, res) => {
                         select: {
                           billingType: true,
                           currentBillingAmount: true,
-                          deductions: { select: { netAmountDue: true } },
+                          deductions: {
+                            select: {
+                              netAmountDue: true,
+                              retention: true,
+                              withholdingTax: true,
+                              vat: true,
+                              mobilizationAdvanceRecoupment: true,
+                              liquidatedDamages: true,
+                              backCharges: true,
+                              otherDeductions: true,
+                            },
+                          },
                           payments: { select: { amountPaid: true, paymentStatus: true } },
                         },
                       })
@@ -556,21 +603,13 @@ router.get('/dashboard-stats', async (req, res) => {
                   weightedAccompDenominator += Number(boqAgg._sum.totalCost || 0);
                 }
 
-                for (const b of billList) {
-                  const bType = String(b.billingType || 'PROGRESS').trim().toUpperCase().replace(/[\s-]+/g, '_');
-                  const isRevenue = !['DOWNPAYMENT', 'DOWN_PAYMENT', 'MOBILIZATION_ADVANCE', 'MOBILIZATION', 'ADVANCE_PAYMENT', 'RETENTION_RELEASE', 'RETENTION'].includes(bType);
-                  if (isRevenue) totalBilled += Number(b.currentBillingAmount || 0);
-                  const netCollectible = Number(b.deductions?.[0]?.netAmountDue ?? b.currentBillingAmount ?? 0);
-                  const paid = (b.payments || []).reduce((acc, pmt) => {
-                    const ps = String(pmt.paymentStatus || '').toUpperCase();
-                    if (['REVERSED', 'VOID', 'CANCELLED', 'BOUNCED', 'DRAFT', 'FOR_VERIFICATION', 'PENDING'].includes(ps)) return acc;
-                    return acc + Number(pmt.amountPaid || 0);
-                  }, 0);
-                  totalCollected += paid;
-                  if (bType !== 'RETENTION_RELEASE') {
-                    totalReceivables += Math.max(0, netCollectible - paid);
-                  }
-                }
+                const arSummary = computeReceivablesSummary(billList);
+                totalBilled += arSummary.grossBilled;
+                totalNetBilled += arSummary.netBilled;
+                totalRetentionHeld += arSummary.retentionHeld;
+                totalWithholdingTax += arSummary.withholdingTax;
+                totalCollected += arSummary.collected;
+                totalReceivables += arSummary.netCollectibleReceivables;
 
                 if (paySum?._sum?.netPay) totalLaborCost += Number(paySum._sum.netPay || 0);
                 activePayrollPeriods += Number(ppCnt || 0);
@@ -675,6 +714,9 @@ router.get('/dashboard-stats', async (req, res) => {
           totalExpenses: Number(totalExpenses.toFixed(2)),
           totalPayables: Number(totalPayables.toFixed(2)),
           totalBilled: Number(totalBilled.toFixed(2)),
+          totalNetBilled: Number(totalNetBilled.toFixed(2)),
+          totalRetentionHeld: Number(totalRetentionHeld.toFixed(2)),
+          totalWithholdingTax: Number(totalWithholdingTax.toFixed(2)),
           totalCollected: Number(totalCollected.toFixed(2)),
           totalReceivables: Number(totalReceivables.toFixed(2)),
           totalLaborCost: Number(totalLaborCost.toFixed(2)),

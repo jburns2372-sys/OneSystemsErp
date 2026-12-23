@@ -1,23 +1,33 @@
 import React from 'react';
+import Link from 'next/link';
 import { getSubcontractors } from '@/app/actions/subcontractingActions';
+import { ErpModuleShell } from '@/components/erp';
 import SubcontractorListClient from './SubcontractorListClient';
-import styles from '../../page.module.css';
+
+export const dynamic = 'force-dynamic';
 
 export default async function SubcontractorMasterListPage() {
-  const subcontractors = await getSubcontractors();
+  const subcontractors = await getSubcontractors().catch(() => []);
 
   return (
-    <div className={styles.dashboardContainer}>
-      <header className={styles.header}>
-        <div className={styles.headerTitle} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <h1>Subcontractor Master List</h1>
-            <p>Manage and accredit subcontractors for the project.</p>
-          </div>
-        </div>
-      </header>
-
-      <SubcontractorListClient initialData={subcontractors} />
-    </div>
+    <ErpModuleShell
+      title="Subcontractor Master List"
+      subtitle="Manage accredited trade subcontractors, contacts, and compliance standing across authorized projects."
+      scopeLabel={`${Array.isArray(subcontractors) ? subcontractors.length : 0} Subcontractor${Array.isArray(subcontractors) && subcontractors.length === 1 ? '' : 's'}`}
+      scopeMode="Directory"
+      breadcrumbs={[
+        { label: 'Dashboard', href: '/' },
+        { label: 'Subcontracting', href: '/subcontracting/dashboard' },
+        { label: 'Subcontractors' },
+      ]}
+      testId="subcontractors-master-shell"
+      actions={
+        <Link href="/subcontracting/subcontractors/create" className="erp-btn erp-btn-primary erp-btn-sm">
+          + Add Subcontractor
+        </Link>
+      }
+    >
+      <SubcontractorListClient initialData={Array.isArray(subcontractors) ? subcontractors : []} />
+    </ErpModuleShell>
   );
 }

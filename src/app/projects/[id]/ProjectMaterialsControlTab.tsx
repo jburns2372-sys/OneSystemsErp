@@ -13,9 +13,16 @@ export default async function ProjectMaterialsControlTab({ projectId }: { projec
   });
 
   const totalIssuances = issuances.length;
-  const pendingIssuances = issuances.filter(i => i.status === 'PENDING').length;
-  const releasedIssuances = issuances.filter(i => i.status === 'RELEASED').length;
-  const totalItemsIssued = issuances.reduce((sum, i) => sum + (i.status === 'RELEASED' ? i.items.length : 0), 0);
+  const isReleasedStatus = (status: string) =>
+    ['RELEASED', 'COMPLETED'].includes(String(status || '').toUpperCase());
+  const pendingIssuances = issuances.filter((i) =>
+    ['PENDING', 'PROCESSED', 'APPROVED'].includes(String(i.status || '').toUpperCase())
+  ).length;
+  const releasedIssuances = issuances.filter((i) => isReleasedStatus(i.status)).length;
+  const totalItemsIssued = issuances.reduce(
+    (sum, i) => sum + (isReleasedStatus(i.status) ? i.items.length : 0),
+    0
+  );
 
   if (issuances.length === 0) {
     return (
@@ -122,13 +129,14 @@ export default async function ProjectMaterialsControlTab({ projectId }: { projec
   }
 
   const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'DRAFT': return '#9e9e9e';
-      case 'PENDING': return '#2196f3';
-      case 'RELEASED': return '#4caf50';
-      case 'PARTIAL': return '#ff9800';
-      case 'REJECTED': return '#f44336';
-      default: return '#9e9e9e';
+    switch (String(status || '').toUpperCase()) {
+      case 'DRAFT': return '#94a3b8';
+      case 'PENDING': return '#38bdf8';
+      case 'RELEASED':
+      case 'COMPLETED': return '#34d399';
+      case 'PARTIAL': return '#fbbf24';
+      case 'REJECTED': return '#f87171';
+      default: return '#94a3b8';
     }
   };
 

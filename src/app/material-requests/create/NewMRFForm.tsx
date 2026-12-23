@@ -729,13 +729,27 @@ export default function NewMRFForm({
           onClick={handleSubmit}
           disabled={isPending || selectedCount === 0 || scopeDrifted}
           style={{
-            marginTop: '20px', padding: '15px', borderRadius: '8px', border: 'none',
-            background: 'linear-gradient(135deg, #00ffa3, #00cc82)',
-            color: '#000', cursor: (isPending || selectedCount === 0 || scopeDrifted) ? 'not-allowed' : 'pointer',
-            fontSize: '1.1rem', fontWeight: 'bold',
-            opacity: (isPending || selectedCount === 0 || scopeDrifted) ? 0.7 : 1,
-            boxShadow: '0 4px 15px rgba(0,255,163,0.3)',
-            width: '100%'
+            marginTop: '20px',
+            padding: '14px 18px',
+            borderRadius: '8px',
+            border:
+              isPending || selectedCount === 0 || scopeDrifted
+                ? '1px solid rgba(148, 163, 184, 0.32)'
+                : 'none',
+            background:
+              isPending || selectedCount === 0 || scopeDrifted
+                ? 'rgba(148, 163, 184, 0.14)'
+                : 'linear-gradient(135deg, #00f0ff, #00c4d4)',
+            color:
+              isPending || selectedCount === 0 || scopeDrifted ? '#cbd5e1' : '#020617',
+            cursor: isPending || selectedCount === 0 || scopeDrifted ? 'not-allowed' : 'pointer',
+            fontSize: '1rem',
+            fontWeight: 700,
+            boxShadow:
+              isPending || selectedCount === 0 || scopeDrifted
+                ? 'none'
+                : '0 4px 15px rgba(0, 240, 255, 0.25)',
+            width: '100%',
           }}
         >
           {isPending ? 'Generating MRF...' : `Submit Material Request (${selectedCount} items)`}

@@ -157,6 +157,7 @@ export async function getPreviewCoverage(projectId: string) {
 }
 
 import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
+import { computeReceivablesSummary } from '@/lib/financial/receivables';
 import {
   buildVariationOrderBridgeItems,
   computeNetContractRevenue,
@@ -229,7 +230,18 @@ export async function getCompanyOverview(projectId?: string) {
         select: {
           billingType: true,
           currentBillingAmount: true,
-          deductions: { select: { netAmountDue: true, retention: true, withholdingTax: true, vat: true } },
+          deductions: {
+            select: {
+              netAmountDue: true,
+              retention: true,
+              withholdingTax: true,
+              vat: true,
+              mobilizationAdvanceRecoupment: true,
+              liquidatedDamages: true,
+              backCharges: true,
+              otherDeductions: true,
+            },
+          },
           payments: { select: { amountPaid: true, paymentStatus: true } },
         },
       },
@@ -377,6 +389,11 @@ export async function getCompanyOverview(projectId?: string) {
     let totalContractAmount = 0;
     let totalApprovedVOs = 0;
     let totalBilledAmount = 0;
+    let totalRetentionHeld = 0;
+    let totalWithholdingTax = 0;
+    let totalOtherBillingDeductions = 0;
+    let totalBillingDeductions = 0;
+    let totalNetBilledAmount = 0;
     let totalCollectedAmount = 0;
     let totalOutstandingReceivables = 0;
     let totalActualCost = 0;
@@ -439,24 +456,20 @@ export async function getCompanyOverview(projectId?: string) {
       const revNetCalc = computeNetContractRevenue(revisedGross, projPolicy.taxMode, projPolicy.applicableVatRatePct);
       const origNetCalc = computeNetContractRevenue(Number(p.contractAmount || 0), projPolicy.taxMode, projPolicy.applicableVatRatePct);
 
-      // Billings & Collections (reconciled with authoritative net collectible & posted cash; excludes advances/retention releases from revenue)
-      (p.billings || []).forEach((b: any) => {
-        const bType = String(b.billingType || 'PROGRESS').trim().toUpperCase().replace(/[\s-]+/g, '_');
-        const isRevenueBilling = !['DOWNPAYMENT', 'DOWN_PAYMENT', 'MOBILIZATION_ADVANCE', 'MOBILIZATION', 'ADVANCE_PAYMENT', 'RETENTION_RELEASE', 'RETENTION'].includes(bType);
-        if (isRevenueBilling) {
-          totalBilledAmount += Number(b.currentBillingAmount || 0);
-        }
-        const netCollectible = Number(b.deductions?.[0]?.netAmountDue ?? b.currentBillingAmount ?? 0);
-        const collected = (b.payments || []).reduce((sum: number, pmt: any) => {
-          const st = String(pmt.paymentStatus || '').toUpperCase();
-          if (['REVERSED', 'VOID', 'CANCELLED', 'BOUNCED', 'DRAFT', 'FOR_VERIFICATION', 'PENDING'].includes(st)) return sum;
-          return sum + Number(pmt.amountPaid || 0);
-        }, 0);
-        totalCollectedAmount += collected;
-        if (bType !== 'RETENTION_RELEASE') {
-          totalOutstandingReceivables += Math.max(0, Number((netCollectible - collected).toFixed(2)));
-        }
-      });
+      // Billings & Collections (Shared Authoritative Receivables Service — V5.0 Decision 3)
+      const projectAr = computeReceivablesSummary(p.billings || []);
+      totalBilledAmount += projectAr.grossBilled;
+      totalRetentionHeld += projectAr.retentionHeld;
+      totalWithholdingTax += projectAr.withholdingTax;
+      totalOtherBillingDeductions +=
+        projectAr.advanceRecoupment +
+        projectAr.liquidatedDamages +
+        projectAr.backCharges +
+        projectAr.otherDeductions;
+      totalBillingDeductions += projectAr.totalDeductions;
+      totalNetBilledAmount += projectAr.netBilled;
+      totalCollectedAmount += projectAr.collected;
+      totalOutstandingReceivables += projectAr.netCollectibleReceivables;
 
       // Deduplicated Consumption-Based Actual Cost (identical to Profitability Center!)
       const canonicalAccts = p.uboqCanonicalResourceAccounts || [];
@@ -602,6 +615,11 @@ export async function getCompanyOverview(projectId?: string) {
       totalApprovedVOs: round2(totalApprovedVOs),
       revisedContractAmount: round2(totalContractAmount + totalApprovedVOs),
       totalBilledAmount: round2(totalBilledAmount),
+      totalRetentionHeld: round2(totalRetentionHeld),
+      totalWithholdingTax: round2(totalWithholdingTax),
+      totalOtherBillingDeductions: round2(totalOtherBillingDeductions),
+      totalBillingDeductions: round2(totalBillingDeductions),
+      totalNetBilledAmount: round2(totalNetBilledAmount),
       totalCollectedAmount: round2(totalCollectedAmount),
       totalOutstandingReceivables: round2(totalOutstandingReceivables),
       totalActualCost: round2(totalActualCost),
@@ -609,6 +627,7 @@ export async function getCompanyOverview(projectId?: string) {
       totalSubcontractPayables: round2(totalSubcontractPayables),
       totalJobOrderPayables: round2(totalJobOrderPayables),
       totalSupplierPayables: round2(totalSupplierPayables),
+      totalOutstandingPayables: round2(totalSubcontractPayables + totalJobOrderPayables + totalSupplierPayables),
       totalProjectExpensesToDate: round2(totalSubcontractPayables + totalJobOrderPayables + totalSupplierPayables),
       totalCriticalRisks,
 
@@ -688,7 +707,18 @@ export async function getProjectPortfolio() {
         select: {
           billingType: true,
           currentBillingAmount: true,
-          deductions: { select: { netAmountDue: true, retention: true, withholdingTax: true, vat: true } },
+          deductions: {
+            select: {
+              netAmountDue: true,
+              retention: true,
+              withholdingTax: true,
+              vat: true,
+              mobilizationAdvanceRecoupment: true,
+              liquidatedDamages: true,
+              backCharges: true,
+              otherDeductions: true,
+            },
+          },
           payments: { select: { amountPaid: true, paymentStatus: true } },
         },
       },
