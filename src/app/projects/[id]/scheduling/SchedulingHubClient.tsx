@@ -274,7 +274,7 @@ export default function SchedulingHubClient({
   ];
 
   return (
-    <div style={{ width: '100%', maxWidth: '100%', color: '#f8fafc', display: 'grid', gap: '16px', minWidth: 0 }}>
+    <div style={{ width: '100%', maxWidth: '100%', color: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, overflowX: 'clip' }}>
       {/* Top Breadcrumb & Primary Action Header */}
       <header
         style={{
@@ -1053,19 +1053,23 @@ export default function SchedulingHubClient({
               )}
 
               {scheduleSubView === 'GANTT' && scheduleForVisualizers && (
-                <GanttChartView
-                  projectId={project.id}
-                  activities={scheduleForVisualizers.activities || []}
-                  dependencies={scheduleForVisualizers.dependencies || []}
-                  projectStartDate={scheduleForVisualizers.currentStartDate || project.startDate || null}
-                  projectFinishDate={scheduleForVisualizers.currentFinishDate || project.revisedCompletionDate || project.originalCompletionDate || null}
-                  scheduleStatus={scheduleForVisualizers.workflowStatus || scheduleForVisualizers.status || 'DRAFT'}
-                  onRefresh={() => handleRefreshLiveSchedule(true)}
-                />
+                <div style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', minWidth: 0 }}>
+                  <GanttChartView
+                    projectId={project.id}
+                    activities={scheduleForVisualizers.activities || []}
+                    dependencies={scheduleForVisualizers.dependencies || []}
+                    projectStartDate={scheduleForVisualizers.currentStartDate || project.startDate || null}
+                    projectFinishDate={scheduleForVisualizers.currentFinishDate || project.revisedCompletionDate || project.originalCompletionDate || null}
+                    scheduleStatus={scheduleForVisualizers.workflowStatus || scheduleForVisualizers.status || 'DRAFT'}
+                    onRefresh={() => handleRefreshLiveSchedule(true)}
+                  />
+                </div>
               )}
 
               {scheduleSubView === 'PERT' && scheduleForVisualizers && (
-                <PERTNetworkDiagram schedule={scheduleForVisualizers} />
+                <div style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', minWidth: 0 }}>
+                  <PERTNetworkDiagram schedule={scheduleForVisualizers} />
+                </div>
               )}
 
               {/* Activity Drill-Down Drawer (Read-Only Accomplishment & Resource Readiness) */}

@@ -5,6 +5,12 @@ const prisma = backendPrisma;
 
 const router = Router();
 const GLOBAL_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS']);
+const CONSOLIDATED_SCOPE_TOKENS = new Set(['', 'ALL', 'ALL_COMPANY', 'ALL_ASSIGNED']);
+function normalizeConcreteProjectId(raw: any): string | null {
+  const s = String(raw || '').trim();
+  if (!s || CONSOLIDATED_SCOPE_TOKENS.has(s.toUpperCase())) return null;
+  return s;
+}
 
 function requireVerifiedActor(req: any) {
   const userId = String(req.user?.id || req.headers['x-user-session'] || '').trim();
@@ -34,8 +40,9 @@ function getProjectFilter(isSuperAdmin: boolean, userId: string, activeProjectId
       { userAssignments: { some: { userId, assignmentStatus: { in: ['active', 'ACTIVE'] } } } },
     ];
   }
-  if (activeProjectId) {
-    filter.id = activeProjectId;
+  const concretePid = normalizeConcreteProjectId(activeProjectId);
+  if (concretePid) {
+    filter.id = concretePid;
   }
   return filter;
 }
@@ -388,8 +395,9 @@ router.post('/getInventoryReport', async (req, res) => {
         ],
       };
     }
-    if (activeProjectId) {
-      baseWhere.projectId = activeProjectId;
+    const concreteInvPid = normalizeConcreteProjectId(activeProjectId);
+    if (concreteInvPid) {
+      baseWhere.projectId = concreteInvPid;
     }
 
     const items = await prisma.consolidatedBOQItem.findMany({
