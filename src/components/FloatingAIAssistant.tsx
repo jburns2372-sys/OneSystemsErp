@@ -300,26 +300,26 @@ export default function FloatingAIAssistant() {
       <button
         onClick={() => setIsOpen(!isOpen)}
         style={{
-          width: '60px',
-          height: '60px',
+          width: '46px',
+          height: '46px',
           borderRadius: '50%',
           background: isOpen ? 'var(--bg-dark)' : 'var(--accent-color)',
           border: isOpen ? '1px solid var(--glass-border)' : 'none',
           color: isOpen ? 'var(--text-primary)' : '#000',
-          boxShadow: isOpen ? 'none' : '0 4px 20px rgba(0, 240, 255, 0.4)',
+          boxShadow: isOpen ? 'none' : '0 4px 16px rgba(0, 240, 255, 0.35)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           cursor: 'pointer',
-          transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-          zIndex: 10000
+          transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+          zIndex: 40
         }}
         title="AI Assistant"
       >
         {isOpen ? (
-          <span style={{ fontSize: '24px' }}>✕</span>
+          <span style={{ fontSize: '18px' }}>✕</span>
         ) : (
-          <span style={{ fontSize: '32px' }}>🤖</span>
+          <span style={{ fontSize: '22px' }}>🤖</span>
         )}
       </button>
 

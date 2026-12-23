@@ -1,10 +1,7 @@
 import { verifySession } from '@/lib/dal/auth';
-import styles from '../page.module.css';
 import { prisma } from '@/lib/prisma';
 import PayrollClient from './PayrollClient';
-import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
-
 import PayrollSubNav from '@/components/PayrollSubNav';
 import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
@@ -20,20 +17,47 @@ export default async function PayrollPage() {
 
   const permissions = await getUserPermissions(currentUserId);
 
-  const { items: periods } = await runAcrossAuthorizedProjectScope(
+  const { items: rawPeriods } = await runAcrossAuthorizedProjectScope(
     (pid) =>
       prisma.payrollPeriod.findMany({
         where: { projectId: pid },
         include: {
           _count: {
-            select: { payrolls: true, dtrs: true }
-          }
+            select: { payrolls: true, dtrs: true },
+          },
+          payrolls: {
+            select: {
+              grossPay: true,
+              totalDeductions: true,
+              netPay: true,
+              paymentStatus: true,
+            },
+          },
         },
-        orderBy: { startDate: 'desc' }
+        orderBy: { startDate: 'desc' },
       }),
     activeProjectId
   );
-  periods.sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
+
+  const periods = rawPeriods
+    .map((p: any) => {
+      const payrollRows = Array.isArray(p.payrolls) ? p.payrolls : [];
+      const totalGross = payrollRows.reduce((s: number, r: any) => s + Number(r.grossPay || 0), 0);
+      const totalDeductions = payrollRows.reduce((s: number, r: any) => s + Number(r.totalDeductions || 0), 0);
+      const totalNet = payrollRows.reduce((s: number, r: any) => s + Number(r.netPay || 0), 0);
+      const totalPaid = payrollRows
+        .filter((r: any) => String(r.paymentStatus || '').toUpperCase() === 'PAID')
+        .reduce((s: number, r: any) => s + Number(r.netPay || 0), 0);
+      const { payrolls: _omit, ...rest } = p;
+      return {
+        ...rest,
+        totalGross,
+        totalDeductions,
+        totalNet,
+        totalPaid,
+      };
+    })
+    .sort((a: any, b: any) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
 
   let workers: any[] = [];
   let workerAccessPendingDba = false;
@@ -58,29 +82,24 @@ export default async function PayrollPage() {
   }));
 
   return (
-    <div className={styles.pageContainer}>
-      <header className={styles.header}>
-        <div className={styles.headerTitle} style={{ marginBottom: '15px' }}>
-          <h1>Payroll Dashboard</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '4px' }}>
-            Scope: <strong style={{ color: 'var(--accent-color)' }}>{resolvedScope.scopeLabel}</strong>
-          </p>
-        </div>
-        {workerAccessPendingDba && (
-          <div role="alert" style={{ marginBottom: '16px', padding: '12px 16px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.45)', color: '#fde68a', fontSize: '0.88rem' }}>
-            <strong>Worker database access requires DBA scoped-RLS migration.</strong> Apply controlled migration <code>20261214010000_phase9_m07_m11_scoped_rls_and_grants</code> under authorized DBA custody. [DB_ACCESS_PENDING_DBA_CUSTODY]
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {workerAccessPendingDba && (
+        <div role="alert" className="erp-alert erp-alert-warning" style={{ fontSize: '0.84rem' }}>
+          <div>
+            <strong>Worker database access requires DBA scoped-RLS migration.</strong> Apply controlled migration{' '}
+            <code>20261214010000_phase9_m07_m11_scoped_rls_and_grants</code> under authorized DBA custody. [DB_ACCESS_PENDING_DBA_CUSTODY]
           </div>
-        )}
-        <PayrollSubNav />
-        <PayrollClient
-          periods={periods}
-          workers={workers}
-          projects={projects}
-          currentUserId={currentUserId}
-          permissions={permissions}
-          activeProject={resolvedScope.activeProject}
-        />
-      </header>
+        </div>
+      )}
+      <PayrollSubNav />
+      <PayrollClient
+        periods={periods}
+        workers={workers}
+        projects={projects}
+        currentUserId={currentUserId}
+        permissions={permissions}
+        activeProject={resolvedScope.activeProject}
+      />
     </div>
   );
 }

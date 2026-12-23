@@ -73,6 +73,19 @@ export default function CreatePeriodModal({ onClose, currentUserId, projects, ac
 
   }, [formData.month, formData.year, formData.calendarRule, formData.periodType]);
 
+  // Auto-align month/year from startDate for PROJECT_BASED/CUSTOM/CONSULTANT runs so labels stay accurate (§12)
+  useEffect(() => {
+    if (!['CUSTOM', 'CONSULTANT', 'PROJECT_BASED'].includes(formData.calendarRule)) return;
+    if (!formData.startDate) return;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(formData.startDate);
+    if (!match) return;
+    const yr = Number(match[1]);
+    const mo = Number(match[2]);
+    if (yr >= 2000 && mo >= 1 && mo <= 12 && (formData.year !== yr || formData.month !== mo)) {
+      setFormData((prev) => ({ ...prev, year: yr, month: mo }));
+    }
+  }, [formData.calendarRule, formData.startDate, formData.month, formData.year]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (scopeDrifted) {

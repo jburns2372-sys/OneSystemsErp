@@ -1,39 +1,48 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import { 
-  createVariationOrder, 
-  getProjectAwardedBOQItems, 
-  addVariationOrderItem 
+import {
+  createVariationOrder,
+  getProjectAwardedBOQItems,
+  addVariationOrderItem,
 } from '@/app/actions/variationOrderActions';
 import { getGlobalProjectsAndContext } from '@/app/actions/executiveContextActions';
 import { getSubcontractPackages } from '@/app/actions/subcontractingActions';
 import { InheritedProjectField } from '@/components/project-scope/ProjectContextBanner';
-import { ArrowLeft, Save, Search, Plus, Trash2, Box, PenTool } from 'lucide-react';
-import styles from '../variation.module.css';
+import { extractBoqItemDisplay } from '@/lib/uboq/boq-item-display';
+import {
+  ErpModuleShell,
+  ErpKpiStrip,
+  formatPhp,
+  type ErpTabItem,
+} from '@/components/erp';
+import { Box, CheckCircle2, ChevronLeft, ChevronRight, PenTool, Plus, Save, Search, Trash2 } from 'lucide-react';
+
+type WizardStage = 'GENERAL' | 'BOQ' | 'IMPACT' | 'REVIEW';
 
 export default function CreateVariationOrderPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialProjectId = searchParams?.get('projectId') || '';
   const categoryParam = searchParams?.get('category') || '';
-  
+
+  const [stage, setStage] = useState<WizardStage>('GENERAL');
   const [loading, setLoading] = useState(false);
   const [packagesLoading, setPackagesLoading] = useState(false);
-  const [projects, setProjects] = useState<{id: string, name: string, status?: string, contractNumber?: string | null}[]>([]);
-  const [inheritedProject, setInheritedProject] = useState<{id: string, name: string, status?: string | null, contractNumber?: string | null} | null>(null);
+  const [projects, setProjects] = useState<{ id: string; name: string; status?: string; contractNumber?: string | null; contractAmount?: number | null }[]>([]);
+  const [inheritedProject, setInheritedProject] = useState<{ id: string; name: string; status?: string | null; contractNumber?: string | null } | null>(null);
   const [scopeDrifted, setScopeDrifted] = useState(false);
   const [packages, setPackages] = useState<any[]>([]);
-  
+
   const [formData, setFormData] = useState({
     projectId: initialProjectId,
     subcontractPackageId: '',
     variationType: 'Change Order',
     variationCategory: categoryParam,
     sourceOfVariation: '',
-    reasonForVariation: '', // Removed from UI, kept for backend compat
+    reasonForVariation: '',
     detailedDescription: '',
     affectedLocation: '',
     timeImpact: 'TO_BE_EVALUATED',
@@ -41,20 +50,14 @@ export default function CreateVariationOrderPage() {
     technicalJustification: '',
   });
 
-  // Items State
-  const [classification, setClassification] = useState('BOQ_ADJUSTMENT');
+  const [classification, setClassification] = useState<'BOQ_ADJUSTMENT' | 'ADDITIONAL_WORKS'>('BOQ_ADJUSTMENT');
   const [boqItems, setBoqItems] = useState<any[]>([]);
   const [fetchingBoq, setFetchingBoq] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [adjustments, setAdjustments] = useState<Record<string, number>>({});
-  const [additionalItems, setAdditionalItems] = useState<any[]>([{
-    id: Date.now(),
-    voItemNumber: '',
-    description: '',
-    unit: '',
-    proposedQuantity: '',
-    proposedUnitCost: ''
-  }]);
+  const [additionalItems, setAdditionalItems] = useState<any[]>([
+    { id: Date.now(), voItemNumber: '', description: '', unit: '', proposedQuantity: '', proposedUnitCost: '' },
+  ]);
 
   useEffect(() => {
     const qs = initialProjectId ? `?projectId=${encodeURIComponent(initialProjectId)}` : '';
@@ -80,10 +83,6 @@ export default function CreateVariationOrderPage() {
       .catch(() => {
         getGlobalProjectsAndContext().then((fallback) => {
           setProjects(fallback.projects);
-          const upper = (fallback.currentProjectId || '').toUpperCase();
-          if (!initialProjectId && fallback.currentProjectId && !['ALL', 'ALL_ASSIGNED', 'ALL_COMPANY'].includes(upper)) {
-            setFormData((prev) => ({ ...prev, projectId: fallback.currentProjectId }));
-          }
         });
       });
   }, [initialProjectId]);
@@ -91,7 +90,7 @@ export default function CreateVariationOrderPage() {
   useEffect(() => {
     if (formData.variationCategory === 'SUBCONTRACTOR' && formData.projectId) {
       setPackagesLoading(true);
-      getSubcontractPackages(formData.projectId).then(res => {
+      getSubcontractPackages(formData.projectId).then((res) => {
         setPackages(res);
         setPackagesLoading(false);
       });
@@ -102,45 +101,108 @@ export default function CreateVariationOrderPage() {
     if (formData.projectId) {
       setFetchingBoq(true);
       getProjectAwardedBOQItems(formData.projectId)
-        .then(res => setBoqItems(res))
+        .then((res) => setBoqItems(res))
         .catch(() => toast.error('Failed to load BOQ items'))
         .finally(() => setFetchingBoq(false));
     }
   }, [formData.projectId, formData.variationCategory]);
 
+  const currentProjectObj = useMemo(
+    () => projects.find((p) => p.id === formData.projectId) || null,
+    [projects, formData.projectId]
+  );
+
+  // Live financial impact calculation (§14)
+  const impact = useMemo(() => {
+    let additive = 0;
+    let deductive = 0;
+    let newWorks = 0;
+    const adjustedLines: Array<{
+      item: any;
+      display: ReturnType<typeof extractBoqItemDisplay>;
+      qtyAdj: number;
+      unitCost: number;
+      lineImpact: number;
+      subClass: 'ADDITIVE' | 'DEDUCTIVE';
+      exceedsRemaining: boolean;
+      eligibleRemaining: number;
+    }> = [];
+
+    for (const item of boqItems) {
+      const qtyAdj = Number(adjustments[item.id] || 0);
+      if (!qtyAdj) continue;
+      const unitCost = Number(item.combinedUnitCost || (item.quantity ? item.totalCost / item.quantity : 0) || 0);
+      const lineImpact = qtyAdj * unitCost;
+      const eligibleRemaining = Math.max(
+        0,
+        Number(item.remainingQuantity ?? item.revisedContractQuantity ?? item.quantity ?? 0)
+      );
+      const exceedsRemaining = qtyAdj < 0 && Math.abs(qtyAdj) > eligibleRemaining;
+      if (qtyAdj > 0) additive += lineImpact;
+      else deductive += Math.abs(lineImpact);
+      adjustedLines.push({
+        item,
+        display: extractBoqItemDisplay(item.itemCode, item.category),
+        qtyAdj,
+        unitCost,
+        lineImpact,
+        subClass: qtyAdj < 0 ? 'DEDUCTIVE' : 'ADDITIVE',
+        exceedsRemaining,
+        eligibleRemaining,
+      });
+    }
+
+    const validNewItems = additionalItems.filter(
+      (i) => Number(i.proposedQuantity) > 0 && Number(i.proposedUnitCost) >= 0 && String(i.description || '').trim()
+    );
+    for (const ni of validNewItems) {
+      newWorks += Number(ni.proposedQuantity) * Number(ni.proposedUnitCost);
+    }
+
+    const netVariation = additive + newWorks - deductive;
+    const baseRevised = Number(
+      currentProjectObj?.contractAmount ||
+        boqItems.reduce((s, i) => s + Number(i.revisedContractAmount || i.totalCost || 0), 0)
+    );
+    const proposedRevised = baseRevised + netVariation;
+    const pctChange = baseRevised > 0 ? (netVariation / baseRevised) * 100 : 0;
+    const hasInvalidDeduction = adjustedLines.some((l) => l.exceedsRemaining);
+
+    return {
+      additive,
+      deductive,
+      newWorks,
+      netVariation,
+      baseRevised,
+      proposedRevised,
+      pctChange,
+      adjustedLines,
+      validNewItems,
+      hasInvalidDeduction,
+    };
+  }, [boqItems, adjustments, additionalItems, currentProjectObj]);
+
   const handleAdjustmentChange = (itemId: string, value: string) => {
-    const numValue = parseInt(value, 10);
-    setAdjustments(prev => ({
+    const numValue = value === '' ? 0 : parseFloat(value);
+    setAdjustments((prev) => ({
       ...prev,
-      [itemId]: isNaN(numValue) ? 0 : numValue
+      [itemId]: Number.isFinite(numValue) ? numValue : 0,
     }));
   };
 
   const handleAdditionalItemChange = (id: number, field: string, value: string | number) => {
-    setAdditionalItems(prev => prev.map(item => {
-      if (item.id === id) {
-        return { ...item, [field]: value };
-      }
-      return item;
-    }));
+    setAdditionalItems((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)));
   };
 
   const addAdditionalRow = () => {
-    setAdditionalItems(prev => [
+    setAdditionalItems((prev) => [
       ...prev,
-      {
-        id: Date.now(),
-        voItemNumber: '',
-        description: '',
-        unit: '',
-        proposedQuantity: '',
-        proposedUnitCost: ''
-      }
+      { id: Date.now(), voItemNumber: '', description: '', unit: '', proposedQuantity: '', proposedUnitCost: '' },
     ]);
   };
 
   const removeAdditionalRow = (id: number) => {
-    setAdditionalItems(prev => prev.filter(item => item.id !== id));
+    setAdditionalItems((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -150,60 +212,50 @@ export default function CreateVariationOrderPage() {
       return;
     }
     if (!formData.projectId) {
-      toast.error('Project ID is required. Please scroll up and select a project.');
+      toast.error('Please select a project in Stage 1.');
+      setStage('GENERAL');
       return;
     }
     if (formData.variationCategory === 'SUBCONTRACTOR' && !formData.subcontractPackageId) {
-      toast.error('Subcontract Package is required. Please select a package.');
+      toast.error('Subcontract Package is required.');
+      setStage('GENERAL');
       return;
     }
-    
-    // Validation
-    const itemsToAdjust = Object.keys(adjustments).filter(id => adjustments[id] !== 0);
-    const validAdditionalItems = additionalItems.filter(i => 
-      Number(i.proposedQuantity) > 0 || Number(i.proposedUnitCost) > 0 || i.description
-    );
+    if (impact.hasInvalidDeduction) {
+      toast.error('One or more deductive adjustments exceed the eligible remaining quantity.');
+      setStage('BOQ');
+      return;
+    }
 
     setLoading(true);
     try {
-      // 1. Create the Variation Order Header
       const vo = await createVariationOrder(formData);
 
-      // 2. Submit BOQ Adjustments
-      for (const itemId of itemsToAdjust) {
-        const item = boqItems.find(i => i.id === itemId);
-        if (!item) continue;
-
-        const qtyAdj = adjustments[itemId];
-        const originalUnitCost = item.combinedUnitCost || item.totalCost / item.quantity || 0;
-        const totalCost = Math.abs(qtyAdj * originalUnitCost);
-        const subClass = qtyAdj < 0 ? 'DEDUCTIVE' : 'ADDITIVE';
-
+      for (const line of impact.adjustedLines) {
+        const totalCost = Math.abs(line.lineImpact);
         await addVariationOrderItem(vo.id, {
-          voItemNumber: item.itemCode,
-          itemClassification: subClass,
-          description: item.description,
-          unit: item.unit,
-          originalQuantity: item.quantity,
-          currentProposedQuantity: Math.abs(qtyAdj),
-          revisedQuantity: item.quantity + qtyAdj,
-          originalUnitCost,
-          proposedUnitCost: originalUnitCost,
-          approvedUnitCost: originalUnitCost,
-          originalAmount: item.quantity * originalUnitCost,
-          additionalAmount: subClass === 'ADDITIVE' ? totalCost : 0,
-          deductiveAmount: subClass === 'DEDUCTIVE' ? totalCost : 0,
-          netAmount: subClass === 'ADDITIVE' ? totalCost : -totalCost,
-          originalBoqItemId: item.id
+          voItemNumber: line.display.itemNumber || line.item.itemCode,
+          itemClassification: line.subClass,
+          description: line.item.description,
+          unit: line.item.unit,
+          originalQuantity: line.item.quantity,
+          currentProposedQuantity: Math.abs(line.qtyAdj),
+          revisedQuantity: line.item.quantity + line.qtyAdj,
+          originalUnitCost: line.unitCost,
+          proposedUnitCost: line.unitCost,
+          approvedUnitCost: line.unitCost,
+          originalAmount: line.item.quantity * line.unitCost,
+          additionalAmount: line.subClass === 'ADDITIVE' ? totalCost : 0,
+          deductiveAmount: line.subClass === 'DEDUCTIVE' ? totalCost : 0,
+          netAmount: line.subClass === 'ADDITIVE' ? totalCost : -totalCost,
+          originalBoqItemId: line.item.id,
         });
       }
 
-      // 3. Submit Additional Works
-      for (const item of validAdditionalItems) {
+      for (const item of impact.validNewItems) {
         const pQty = Number(item.proposedQuantity) || 0;
         const proposedUnitCost = Number(item.proposedUnitCost) || 0;
         const totalCost = pQty * proposedUnitCost;
-
         await addVariationOrderItem(vo.id, {
           voItemNumber: item.voItemNumber || 'NEW',
           itemClassification: 'ADDITIONAL_WORKS',
@@ -221,19 +273,12 @@ export default function CreateVariationOrderPage() {
           netAmount: totalCost,
           originalBoqItemId: null,
           otherDirectCost: proposedUnitCost,
-          overhead: 0
+          overhead: 0,
         });
       }
 
-      toast.success('Success: Variation Request has been created and saved!');
-      setTimeout(() => {
-        router.refresh();
-        if (formData.variationCategory === 'SUBCONTRACTOR') {
-          router.push('/subcontracting/variations');
-        } else {
-          router.push(`/variation-orders`);
-        }
-      }, 800);
+      toast.success('Variation Request created and saved for review!');
+      router.push(formData.variationCategory === 'SUBCONTRACTOR' ? '/subcontracting/variations' : '/variation-orders');
     } catch (error: any) {
       toast.error('Submission failed: ' + error.message);
     } finally {
@@ -241,317 +286,436 @@ export default function CreateVariationOrderPage() {
     }
   };
 
-  let filteredBoq = boqItems.filter(i => 
-    i.description.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    (i.itemCode && i.itemCode.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
+  let filteredBoq = boqItems.filter((i) => {
+    const d = extractBoqItemDisplay(i.itemCode, i.category);
+    const q = searchTerm.toLowerCase();
+    return (
+      String(i.description || '').toLowerCase().includes(q) ||
+      d.itemNumber.toLowerCase().includes(q) ||
+      String(i.itemCode || '').toLowerCase().includes(q)
+    );
+  });
 
   if (formData.variationCategory === 'SUBCONTRACTOR' && formData.subcontractPackageId) {
-    const selectedPkg = packages.find(p => p.id === formData.subcontractPackageId);
+    const selectedPkg = packages.find((p) => p.id === formData.subcontractPackageId);
     if (selectedPkg) {
       const allowedBoqIds = new Set<string>();
       if (selectedPkg.awardedBoqItemId) allowedBoqIds.add(selectedPkg.awardedBoqItemId);
       if (selectedPkg.consolidatedBoqItemId) allowedBoqIds.add(selectedPkg.consolidatedBoqItemId);
       if (selectedPkg.masterBoqItemId) allowedBoqIds.add(selectedPkg.masterBoqItemId);
-      
-      if (selectedPkg.subcontractor?.subcontractorBOQItems) {
-        selectedPkg.subcontractor.subcontractorBOQItems.forEach((boqItem: any) => {
-           if (boqItem.awardedBoqItemId) allowedBoqIds.add(boqItem.awardedBoqItemId);
-        });
-      }
-
-      filteredBoq = filteredBoq.filter(i => allowedBoqIds.has(i.id));
+      selectedPkg.subcontractor?.subcontractorBOQItems?.forEach((boqItem: any) => {
+        if (boqItem.awardedBoqItemId) allowedBoqIds.add(boqItem.awardedBoqItemId);
+      });
+      filteredBoq = filteredBoq.filter((i) => allowedBoqIds.has(i.id));
     } else {
-      filteredBoq = []; // Hide if no package is fully matched
+      filteredBoq = [];
     }
   }
 
-  return (
-    <form onSubmit={handleSubmit} style={{ height: 'calc(100vh - 60px)', display: 'flex', flexDirection: 'column', padding: '16px 32px', maxWidth: '100%', margin: '0 auto', background: 'var(--bg-primary)' }}>
-      
-      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <button type="button" onClick={() => router.back()} style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px', cursor: 'pointer', color: 'var(--text-primary)', transition: 'all 0.2s ease' }}>
-            <ArrowLeft size={18} />
-          </button>
-          <h1 style={{ margin: 0, fontSize: '1.4rem', fontWeight: '700', letterSpacing: '-0.02em', color: '#fff' }}>Create Variation Request</h1>
-        </div>
-        
-        <button 
-          type="submit"
-          disabled={loading || (formData.variationCategory === 'SUBCONTRACTOR' && packages.length === 0)}
-          style={{ padding: '10px 24px', fontSize: '0.9rem', display: 'flex', gap: '8px', alignItems: 'center', background: 'var(--accent-color, #4caf50)', color: '#000', fontWeight: 'bold', border: 'none', borderRadius: '8px', cursor: 'pointer', boxShadow: '0 4px 12px rgba(76, 175, 80, 0.2)', transition: 'transform 0.1s ease' }}
-        >
-          {loading ? 'Processing Transaction...' : <><Save size={18}/> Submit Variation</>}
-        </button>
-      </header>
+  const stageOrder: WizardStage[] = ['GENERAL', 'BOQ', 'IMPACT', 'REVIEW'];
+  const stageIdx = stageOrder.indexOf(stage);
+  const stageTabs: ErpTabItem[] = [
+    { id: 'GENERAL', label: '1. General Information' },
+    { id: 'BOQ', label: '2. BOQ Adjustments', badge: impact.adjustedLines.length + impact.validNewItems.length },
+    { id: 'IMPACT', label: '3. Impact Assessment' },
+    { id: 'REVIEW', label: '4. Review & Submit' },
+  ];
 
-      {/* COMPRESSED HEADER FORM */}
-      <div style={{ 
-        display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: '16px', 
-        background: 'rgba(255, 255, 255, 0.02)', padding: '20px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)',
-        marginBottom: '16px', backdropFilter: 'blur(10px)', boxShadow: '0 4px 20px rgba(0,0,0,0.1)'
-      }}>
-        
-        {inheritedProject ? (
-          <div style={{ gridColumn: 'span 12' }}>
-            <InheritedProjectField
-              projectId={inheritedProject.id}
-              projectName={inheritedProject.name}
-              projectStatus={inheritedProject.status}
-              contractNumber={inheritedProject.contractNumber}
-              formKey="variation-order-create"
-              formLabel="Create Variation Order"
-              isDirty={Boolean(formData.detailedDescription.trim() || Object.keys(adjustments).length > 0)}
-              onScopeDrift={setScopeDrifted}
-            />
-          </div>
-        ) : (
-          <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Project * (Consolidated Scope)</label>
-            <select 
-              style={{ padding: '10px 12px', fontSize: '0.9rem', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff', outline: 'none', transition: 'border-color 0.2s ease' }}
-              value={formData.projectId}
-              onChange={e => setFormData({...formData, projectId: e.target.value})}
-            >
-              <option value="">Select Project</option>
-              {projects.map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
+  return (
+    <form onSubmit={handleSubmit}>
+      <ErpModuleShell
+        title="Create Variation Order"
+        subtitle="Four-stage guided workflow. Draft and pending variations never alter approved contract values or completion dates."
+        breadcrumbs={[
+          { label: 'Dashboard', href: '/' },
+          { label: 'Variation Orders', href: '/variation-orders' },
+          { label: 'Create' },
+        ]}
+        tabs={stageTabs}
+        activeTab={stage}
+        onTabChange={(id) => setStage(id as WizardStage)}
+        testId="vo-create-wizard"
+        actions={
+          <button
+            type="submit"
+            disabled={loading || impact.hasInvalidDeduction || (formData.variationCategory === 'SUBCONTRACTOR' && packages.length === 0)}
+            className="erp-btn erp-btn-primary erp-btn-sm"
+          >
+            <Save size={15} /> {loading ? 'Submitting…' : 'Submit Variation'}
+          </button>
+        }
+      >
+        {/* Live Calculation KPI Strip (§14) */}
+        <ErpKpiStrip
+          minCardWidth={155}
+          items={[
+            { label: 'Additive Works', value: formatPhp(impact.additive), accent: 'green' },
+            { label: 'Deductive Works', value: impact.deductive > 0 ? `-${formatPhp(impact.deductive)}` : formatPhp(0), accent: 'red' },
+            { label: 'New Work Items', value: formatPhp(impact.newWorks), accent: 'blue' },
+            { label: 'Net Variation', value: formatPhp(impact.netVariation, { signed: true }), accent: impact.netVariation < 0 ? 'red' : 'cyan' },
+            { label: 'Current Revised', value: formatPhp(impact.baseRevised), accent: 'neutral' },
+            { label: 'Proposed Revised', value: formatPhp(impact.proposedRevised), sublabel: `${impact.pctChange >= 0 ? '+' : ''}${impact.pctChange.toFixed(2)}% contract change`, accent: 'purple' },
+          ]}
+        />
+
+        {impact.hasInvalidDeduction && (
+          <div className="erp-alert erp-alert-error">
+            <div>
+              <strong>Deduction Guard:</strong> One or more deductive quantity adjustments exceed the eligible remaining BOQ quantity. Correct them before submitting.
+            </div>
           </div>
         )}
 
-        <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Source</label>
-          <select 
-            style={{ padding: '10px 12px', fontSize: '0.9rem', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff', outline: 'none' }}
-            value={formData.sourceOfVariation}
-            onChange={e => setFormData({...formData, sourceOfVariation: e.target.value})}
-          >
-            <option value="">Select Source...</option>
-            <option>Client-Initiated</option>
-            <option>Consultant-Initiated</option>
-            <option>Contractor-Requested</option>
-            <option>Internal Cost Adjustment</option>
-          </select>
-        </div>
+        {/* STAGE 1: GENERAL INFORMATION */}
+        {stage === 'GENERAL' && (
+          <div className="erp-card" data-testid="vo-stage-general">
+            <h3 className="erp-section-title">Stage 1 — General Information</h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
+              {inheritedProject ? (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <InheritedProjectField
+                    projectId={inheritedProject.id}
+                    projectName={inheritedProject.name}
+                    projectStatus={inheritedProject.status}
+                    contractNumber={inheritedProject.contractNumber}
+                    formKey="variation-order-create"
+                    formLabel="Create Variation Order"
+                    isDirty={Boolean(formData.detailedDescription.trim() || Object.keys(adjustments).length > 0)}
+                    onScopeDrift={setScopeDrifted}
+                  />
+                </div>
+              ) : (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  PROJECT *
+                  <select value={formData.projectId} onChange={(e) => setFormData({ ...formData, projectId: e.target.value })}>
+                    <option value="">Select Project</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
-        <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Time Impact</label>
-          <select 
-            style={{ padding: '10px 12px', fontSize: '0.9rem', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff', outline: 'none' }}
-            value={formData.timeImpact}
-            onChange={e => setFormData({...formData, timeImpact: e.target.value})}
-          >
-            <option value="TO_BE_EVALUATED">To Be Evaluated</option>
-            <option value="YES">Yes</option>
-            <option value="NO">No</option>
-          </select>
-        </div>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                SOURCE OF VARIATION
+                <select value={formData.sourceOfVariation} onChange={(e) => setFormData({ ...formData, sourceOfVariation: e.target.value })}>
+                  <option value="">Select Source…</option>
+                  <option>Client-Initiated</option>
+                  <option>Consultant-Initiated</option>
+                  <option>Contractor-Requested</option>
+                  <option>Internal Cost Adjustment</option>
+                </select>
+              </label>
 
-        {formData.variationCategory === 'SUBCONTRACTOR' && (
-          <div style={{ gridColumn: 'span 12', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Subcontract Package *</label>
-            {packagesLoading ? (
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', padding: '10px 12px' }}>Loading packages...</div>
-            ) : (
-              <select 
-                style={{ padding: '10px 12px', fontSize: '0.9rem', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff', outline: 'none' }}
-                value={formData.subcontractPackageId}
-                onChange={e => setFormData({...formData, subcontractPackageId: e.target.value})}
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                VARIATION TYPE
+                <select value={formData.variationType} onChange={(e) => setFormData({ ...formData, variationType: e.target.value })}>
+                  <option value="Change Order">Change Order</option>
+                  <option value="Extra Work Order">Extra Work Order</option>
+                  <option value="Field Instruction">Field Instruction</option>
+                  <option value="Omission / Deduction">Omission / Deduction</option>
+                </select>
+              </label>
+
+              {formData.variationCategory === 'SUBCONTRACTOR' && (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)', gridColumn: '1 / -1' }}>
+                  SUBCONTRACT PACKAGE *
+                  {packagesLoading ? (
+                    <span>Loading packages…</span>
+                  ) : (
+                    <select value={formData.subcontractPackageId} onChange={(e) => setFormData({ ...formData, subcontractPackageId: e.target.value })}>
+                      <option value="">Select Package</option>
+                      {packages.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>{pkg.packageNumber} — {pkg.scopeOfWork}</option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+              )}
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)', gridColumn: '1 / -1' }}>
+                AFFECTED LOCATION / ZONE
+                <input
+                  type="text"
+                  placeholder="e.g., Building A, Level 5 or Chainage 0+200 – 0+450"
+                  value={formData.affectedLocation}
+                  onChange={(e) => setFormData({ ...formData, affectedLocation: e.target.value })}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)', gridColumn: '1 / -1' }}>
+                REASON &amp; DETAILED DESCRIPTION
+                <textarea
+                  rows={3}
+                  placeholder="Describe the scope change, site condition, or client instruction…"
+                  value={formData.detailedDescription}
+                  onChange={(e) => setFormData({ ...formData, detailedDescription: e.target.value, reasonForVariation: e.target.value.slice(0, 200) })}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* STAGE 2: BOQ ADJUSTMENTS & NEW WORK ITEMS */}
+        {stage === 'BOQ' && (
+          <div className="erp-card" data-testid="vo-stage-boq">
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid var(--glass-border)', paddingBottom: '10px' }}>
+              <button
+                type="button"
+                className={`erp-tab ${classification === 'BOQ_ADJUSTMENT' ? 'active' : ''}`}
+                onClick={() => setClassification('BOQ_ADJUSTMENT')}
               >
-                <option value="">Select Package</option>
-                {packages.map(pkg => (
-                  <option key={pkg.id} value={pkg.id}>
-                    {pkg.packageNumber} - {pkg.scopeOfWork}
-                  </option>
-                ))}
-              </select>
+                <Box size={15} /> Existing BOQ (Additive / Deductive)
+              </button>
+              <button
+                type="button"
+                className={`erp-tab ${classification === 'ADDITIONAL_WORKS' ? 'active' : ''}`}
+                onClick={() => setClassification('ADDITIONAL_WORKS')}
+              >
+                <PenTool size={15} /> New Work Items
+              </button>
+            </div>
+
+            {classification === 'BOQ_ADJUSTMENT' && (
+              <>
+                <div className="erp-search-box" style={{ maxWidth: '420px' }}>
+                  <Search size={14} className="erp-search-icon" />
+                  <input
+                    type="search"
+                    placeholder="Search item no. (e.g. A01, B03) or description…"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="erp-search-input"
+                  />
+                </div>
+                <div className="erp-table-wrap">
+                  <div className="erp-table-scroll">
+                    <table className="erp-table" data-testid="vo-boq-adjustment-table">
+                      <thead>
+                        <tr>
+                          <th>Item No.</th>
+                          <th>Description</th>
+                          <th>Unit</th>
+                          <th style={{ textAlign: 'right' }}>Orig Qty</th>
+                          <th style={{ textAlign: 'right' }}>Eligible Rem.</th>
+                          <th style={{ textAlign: 'right' }}>Unit Rate (PHP)</th>
+                          <th style={{ width: '140px' }}>Qty Adj (+/-)</th>
+                          <th style={{ textAlign: 'right' }}>Net Impact</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {fetchingBoq ? (
+                          <tr><td colSpan={8} className="erp-table-empty">Loading approved BOQ items…</td></tr>
+                        ) : filteredBoq.length === 0 ? (
+                          <tr><td colSpan={8} className="erp-table-empty">No BOQ items match the selected project or search.</td></tr>
+                        ) : (
+                          filteredBoq.map((item) => {
+                            const display = extractBoqItemDisplay(item.itemCode, item.category);
+                            const unitCost = Number(item.combinedUnitCost || (item.quantity ? item.totalCost / item.quantity : 0) || 0);
+                            const remQty = Math.max(0, Number(item.remainingQuantity ?? item.revisedContractQuantity ?? item.quantity ?? 0));
+                            const adj = Number(adjustments[item.id] || 0);
+                            const lineImpact = adj * unitCost;
+                            const invalid = adj < 0 && Math.abs(adj) > remQty;
+                            return (
+                              <tr key={item.id} style={{ background: invalid ? 'rgba(239,68,68,0.08)' : adj !== 0 ? 'rgba(0,240,255,0.04)' : undefined }}>
+                                <td>
+                                  <strong style={{ color: '#67e8f9' }}>{display.itemNumber}</strong>
+                                  {display.sourceSheet && (
+                                    <div style={{ fontSize: '0.68rem', color: '#64748b' }} title={`Source worksheet/page: ${display.sourceSheet}`}>
+                                      {display.sourceSheet}
+                                    </div>
+                                  )}
+                                </td>
+                                <td>{item.description}</td>
+                                <td>{item.unit}</td>
+                                <td style={{ textAlign: 'right' }}>{Number(item.quantity || 0).toLocaleString('en-PH')}</td>
+                                <td style={{ textAlign: 'right', color: '#94a3b8' }}>{remQty.toLocaleString('en-PH')}</td>
+                                <td style={{ textAlign: 'right' }}>{formatPhp(unitCost)}</td>
+                                <td>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="0"
+                                    value={adjustments[item.id] ? adjustments[item.id] : ''}
+                                    onChange={(e) => handleAdjustmentChange(item.id, e.target.value)}
+                                    style={{ width: '100%', padding: '6px 8px', borderColor: invalid ? '#ef4444' : undefined }}
+                                  />
+                                  {invalid && <div style={{ fontSize: '0.68rem', color: '#fca5a5', marginTop: '2px' }}>Exceeds rem. ({remQty})</div>}
+                                </td>
+                                <td style={{ textAlign: 'right', fontWeight: 700, color: lineImpact > 0 ? '#34d399' : lineImpact < 0 ? '#f87171' : '#64748b' }}>
+                                  {lineImpact !== 0 ? formatPhp(lineImpact, { signed: true }) : '—'}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {classification === 'ADDITIONAL_WORKS' && (
+              <>
+                <div className="erp-table-wrap">
+                  <div className="erp-table-scroll">
+                    <table className="erp-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: '130px' }}>Item No.</th>
+                          <th>Description</th>
+                          <th style={{ width: '100px' }}>Unit</th>
+                          <th style={{ width: '130px' }}>Proposed Qty</th>
+                          <th style={{ width: '150px' }}>Unit Cost (PHP)</th>
+                          <th style={{ textAlign: 'right', width: '150px' }}>Impact</th>
+                          <th style={{ width: '48px' }} />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {additionalItems.map((item) => {
+                          const pQty = Number(item.proposedQuantity) || 0;
+                          const unitCost = Number(item.proposedUnitCost) || 0;
+                          return (
+                            <tr key={item.id}>
+                              <td><input type="text" value={item.voItemNumber} onChange={(e) => handleAdditionalItemChange(item.id, 'voItemNumber', e.target.value)} placeholder="EX-01" style={{ width: '100%', padding: '6px 8px' }} /></td>
+                              <td><input type="text" value={item.description} onChange={(e) => handleAdditionalItemChange(item.id, 'description', e.target.value)} placeholder="New work description" style={{ width: '100%', padding: '6px 8px' }} /></td>
+                              <td><input type="text" value={item.unit} onChange={(e) => handleAdditionalItemChange(item.id, 'unit', e.target.value)} placeholder="lot" style={{ width: '100%', padding: '6px 8px' }} /></td>
+                              <td><input type="number" min="0.01" step="0.01" value={item.proposedQuantity} onChange={(e) => handleAdditionalItemChange(item.id, 'proposedQuantity', e.target.value)} placeholder="Qty" style={{ width: '100%', padding: '6px 8px' }} /></td>
+                              <td><input type="number" min="0" step="0.01" value={item.proposedUnitCost} onChange={(e) => handleAdditionalItemChange(item.id, 'proposedUnitCost', e.target.value)} placeholder="0.00" style={{ width: '100%', padding: '6px 8px' }} /></td>
+                              <td style={{ textAlign: 'right', fontWeight: 700, color: '#60a5fa' }}>{formatPhp(pQty * unitCost)}</td>
+                              <td style={{ textAlign: 'center' }}>
+                                {additionalItems.length > 1 && (
+                                  <button type="button" onClick={() => removeAdditionalRow(item.id)} className="erp-btn erp-btn-danger erp-btn-xs" aria-label="Remove row">
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div>
+                  <button type="button" onClick={addAdditionalRow} className="erp-btn erp-btn-secondary erp-btn-sm">
+                    <Plus size={14} /> Add New Work Row
+                  </button>
+                </div>
+              </>
             )}
           </div>
         )}
 
-        <div style={{ gridColumn: 'span 12', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Affected Location</label>
-          <input 
-            style={{ padding: '10px 12px', fontSize: '0.9rem', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff', outline: 'none' }}
-            placeholder="e.g., Tower 1, Level 5"
-            value={formData.affectedLocation}
-            onChange={e => setFormData({...formData, affectedLocation: e.target.value})}
-          />
-        </div>
-
-        <div style={{ gridColumn: 'span 12', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Detailed Description</label>
-          <input 
-            style={{ padding: '10px 12px', fontSize: '0.9rem', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff', outline: 'none' }}
-            placeholder="Provide complete details..."
-            value={formData.detailedDescription}
-            onChange={e => setFormData({...formData, detailedDescription: e.target.value})}
-          />
-        </div>
-      </div>
-
-      {/* ITEMS BUILDER - FLEX TO FILL REMAINING SPACE */}
-      <div style={{ flex: 1, background: 'var(--surface)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 8px 32px rgba(0,0,0,0.2)' }}>
-        
-        <div style={{ display: 'flex', background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-          <button 
-            type="button"
-            onClick={() => setClassification('BOQ_ADJUSTMENT')}
-            style={{ 
-              flex: 1, padding: '14px', border: 'none', cursor: 'pointer', fontWeight: '600', fontSize: '0.95rem',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-              background: classification === 'BOQ_ADJUSTMENT' ? 'rgba(76, 175, 80, 0.1)' : 'transparent',
-              color: classification === 'BOQ_ADJUSTMENT' ? 'var(--accent-color, #4caf50)' : 'var(--text-secondary)',
-              borderBottom: classification === 'BOQ_ADJUSTMENT' ? '2px solid var(--accent-color, #4caf50)' : '2px solid transparent',
-              transition: 'all 0.2s ease'
-            }}
-          >
-            <Box size={18} /> Modify Existing BOQ (Additive / Deductive)
-          </button>
-          <button 
-            type="button"
-            onClick={() => setClassification('ADDITIONAL_WORKS')}
-            style={{ 
-              flex: 1, padding: '14px', border: 'none', cursor: 'pointer', fontWeight: '600', fontSize: '0.95rem',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-              background: classification === 'ADDITIONAL_WORKS' ? 'rgba(33, 150, 243, 0.1)' : 'transparent',
-              color: classification === 'ADDITIONAL_WORKS' ? '#2196f3' : 'var(--text-secondary)',
-              borderBottom: classification === 'ADDITIONAL_WORKS' ? '2px solid #2196f3' : '2px solid transparent',
-              transition: 'all 0.2s ease'
-            }}
-          >
-            <PenTool size={18} /> New Work Items
-          </button>
-        </div>
-
-        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 24px', display: 'flex', flexDirection: 'column' }}>
-          {classification === 'BOQ_ADJUSTMENT' && (
-            <>
-              <div style={{ position: 'relative', marginBottom: '16px', display: 'flex', alignItems: 'center' }}>
-                <Search size={18} style={{ position: 'absolute', left: '14px', color: 'var(--text-secondary)' }} />
-                <input 
-                  placeholder="Search existing BOQ items..." 
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                  style={{ width: '100%', padding: '12px 12px 12px 40px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', borderRadius: '8px', fontSize: '0.95rem', outline: 'none' }}
+        {/* STAGE 3: IMPACT ASSESSMENT */}
+        {stage === 'IMPACT' && (
+          <div className="erp-card" data-testid="vo-stage-impact">
+            <h3 className="erp-section-title">Stage 3 — Financial &amp; Schedule Impact Assessment</h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                SCHEDULE / TIME IMPACT
+                <select value={formData.timeImpact} onChange={(e) => setFormData({ ...formData, timeImpact: e.target.value })}>
+                  <option value="TO_BE_EVALUATED">To Be Evaluated</option>
+                  <option value="NO">No Time Extension Required</option>
+                  <option value="YES">Time Extension Requested</option>
+                </select>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                REQUESTED CALENDAR DAYS (ADVISORY)
+                <input
+                  type="number"
+                  min={0}
+                  value={formData.additionalCalendarDaysRequested}
+                  onChange={(e) => setFormData({ ...formData, additionalCalendarDaysRequested: Math.max(0, Number(e.target.value) || 0) })}
                 />
-              </div>
-
-              <div style={{ flex: 1, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
-                  <thead style={{ background: 'rgba(0,0,0,0.4)', position: 'sticky', top: 0, zIndex: 10, backdropFilter: 'blur(8px)' }}>
-                    <tr>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)' }}>Item No.</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)' }}>Description</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)' }}>Unit</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)' }}>Quantity</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)' }}>Unit Cost</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)', width: '140px' }}>Qty Adj (+/-)</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)' }}>Net Impact</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {fetchingBoq ? (
-                      <tr><td colSpan={7} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading BOQ...</td></tr>
-                    ) : filteredBoq.map(item => {
-                      const originalUnitCost = item.combinedUnitCost || item.totalCost / item.quantity || 0;
-                      const adj = adjustments[item.id] || 0;
-                      const impact = adj * originalUnitCost;
-                      
-                      return (
-                        <tr key={item.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', background: adj !== 0 ? 'rgba(76, 175, 80, 0.05)' : 'transparent', transition: 'background 0.2s ease' }}>
-                          <td style={{ padding: '12px 16px', fontWeight: 'bold' }}>{item.category || item.itemCode}</td>
-                          <td style={{ padding: '12px 16px', color: 'var(--text-primary)' }}>{item.description}</td>
-                          <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>{item.unit}</td>
-                          <td style={{ padding: '12px 16px' }}>{item.quantity}</td>
-                          <td style={{ padding: '12px 16px', color: 'var(--text-secondary)' }}>{originalUnitCost.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                          <td style={{ padding: '8px 16px' }}>
-                            <input 
-                              type="number" 
-                              step="1"
-                              placeholder="0"
-                              value={adjustments[item.id] === 0 ? '' : adjustments[item.id] || ''}
-                              onChange={e => handleAdjustmentChange(item.id, e.target.value)}
-                              style={{ width: '100%', padding: '8px 12px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.2)', color: '#fff', borderRadius: '6px', fontSize: '0.9rem', outline: 'none' }}
-                            />
-                          </td>
-                          <td style={{ padding: '12px 16px', fontWeight: 'bold', color: impact > 0 ? '#4caf50' : impact < 0 ? '#f44336' : 'inherit' }}>
-                            {impact !== 0 ? (impact > 0 ? '+ ' : '- ') + '₱ ' + Math.abs(impact).toLocaleString() : '-'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-
-          {classification === 'ADDITIONAL_WORKS' && (
-            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <div style={{ flex: 1, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
-                  <thead style={{ background: 'rgba(0,0,0,0.4)', position: 'sticky', top: 0, zIndex: 10, backdropFilter: 'blur(8px)' }}>
-                    <tr>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)', width: '15%' }}>Item No.</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)', width: '30%' }}>Description</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)', width: '10%' }}>Unit</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)', width: '15%' }}>Quantity</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)', width: '15%' }}>Unit Cost</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', fontWeight: '600', color: 'var(--text-secondary)' }}>Impact</th>
-                      <th style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {additionalItems.map((item) => {
-                      const proposedUnitCost = Number(item.proposedUnitCost) || 0;
-                      const pQty = Number(item.proposedQuantity) || 0;
-                      
-                      return (
-                        <tr key={item.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', transition: 'background 0.2s ease', background: 'transparent' }}>
-                          <td style={{ padding: '8px 16px' }}>
-                            <input value={item.voItemNumber || ''} onChange={e => handleAdditionalItemChange(item.id, 'voItemNumber', e.target.value)} placeholder="e.g. EX-01" style={{ width: '100%', padding: '8px 12px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', borderRadius: '6px', fontSize: '0.9rem', outline: 'none' }} />
-                          </td>
-                          <td style={{ padding: '8px 16px' }}>
-                            <input value={item.description || ''} onChange={e => handleAdditionalItemChange(item.id, 'description', e.target.value)} placeholder="Description" style={{ width: '100%', padding: '8px 12px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', borderRadius: '6px', fontSize: '0.9rem', outline: 'none' }} />
-                          </td>
-                          <td style={{ padding: '8px 16px' }}>
-                            <input value={item.unit || ''} onChange={e => handleAdditionalItemChange(item.id, 'unit', e.target.value)} placeholder="Unit" style={{ width: '100%', padding: '8px 12px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', borderRadius: '6px', fontSize: '0.9rem', outline: 'none' }} />
-                          </td>
-                          <td style={{ padding: '8px 16px' }}>
-                            <input type="number" min="0.01" step="0.01" value={item.proposedQuantity === undefined ? '' : item.proposedQuantity} onChange={e => handleAdditionalItemChange(item.id, 'proposedQuantity', parseFloat(e.target.value) || '')} placeholder="Qty" style={{ width: '100%', padding: '8px 12px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', borderRadius: '6px', fontSize: '0.9rem', outline: 'none' }} />
-                          </td>
-                          <td style={{ padding: '8px 16px' }}>
-                            <input type="number" min="0" step="0.01" value={item.proposedUnitCost === undefined ? '' : item.proposedUnitCost} onChange={e => handleAdditionalItemChange(item.id, 'proposedUnitCost', parseFloat(e.target.value) || '')} placeholder="Cost" style={{ width: '100%', padding: '8px 12px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', borderRadius: '6px', fontSize: '0.9rem', outline: 'none' }} />
-                          </td>
-                          <td style={{ padding: '12px 16px', fontWeight: 'bold', color: '#2196f3' }}>
-                            + ₱ {(pQty * proposedUnitCost).toLocaleString(undefined, {minimumFractionDigits: 2})}
-                          </td>
-                          <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                            {additionalItems.length > 1 && (
-                              <button type="button" onClick={() => removeAdditionalRow(item.id)} style={{ background: 'transparent', border: 'none', color: '#f44336', cursor: 'pointer', opacity: 0.8, transition: 'opacity 0.2s' }}>
-                                <Trash2 size={18} />
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div style={{ marginTop: '16px', display: 'flex' }}>
-                <button type="button" onClick={addAdditionalRow} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', background: 'rgba(33, 150, 243, 0.1)', border: '1px dashed rgba(33, 150, 243, 0.4)', color: '#2196f3', borderRadius: '8px', cursor: 'pointer', fontSize: '0.9rem', fontWeight: '600', transition: 'all 0.2s ease' }}>
-                  <Plus size={16} /> Add New Row
-                </button>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)', gridColumn: '1 / -1' }}>
+                TECHNICAL JUSTIFICATION
+                <textarea
+                  rows={3}
+                  placeholder="Provide engineering rationale, reference drawings, or critical-path impact notes…"
+                  value={formData.technicalJustification}
+                  onChange={(e) => setFormData({ ...formData, technicalJustification: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="erp-alert erp-alert-info" style={{ fontSize: '0.79rem' }}>
+              <div>
+                Contractual completion dates are <strong>never</strong> automatically revised upon variation submission. Time extensions require separate authorized approval.
               </div>
             </div>
+          </div>
+        )}
+
+        {/* STAGE 4: REVIEW & SUBMIT */}
+        {stage === 'REVIEW' && (
+          <div className="erp-card" data-testid="vo-stage-review">
+            <h3 className="erp-section-title" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <CheckCircle2 size={17} color="#34d399" /> Stage 4 — Review &amp; Submit
+            </h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', fontSize: '0.84rem' }}>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Project:</span> <strong>{currentProjectObj?.name || formData.projectId || 'Unselected'}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Type:</span> <strong>{formData.variationType}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Source:</span> <strong>{formData.sourceOfVariation || 'Not specified'}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Location:</span> <strong>{formData.affectedLocation || 'Not specified'}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Time Impact:</span> <strong>{formData.timeImpact} ({formData.additionalCalendarDaysRequested}d)</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Total Line Adjustments:</span> <strong>{impact.adjustedLines.length + impact.validNewItems.length}</strong></div>
+            </div>
+            {impact.adjustedLines.length > 0 && (
+              <div className="erp-table-wrap">
+                <div className="erp-table-scroll">
+                  <table className="erp-table">
+                    <thead>
+                      <tr><th>Item No.</th><th>Class</th><th>Description</th><th style={{ textAlign: 'right' }}>Qty Adj</th><th style={{ textAlign: 'right' }}>Impact</th></tr>
+                    </thead>
+                    <tbody>
+                      {impact.adjustedLines.map((l) => (
+                        <tr key={l.item.id}>
+                          <td><strong>{l.display.itemNumber}</strong></td>
+                          <td>{l.subClass}</td>
+                          <td>{l.item.description}</td>
+                          <td style={{ textAlign: 'right' }}>{l.qtyAdj > 0 ? `+${l.qtyAdj}` : l.qtyAdj} {l.item.unit}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: l.lineImpact >= 0 ? '#34d399' : '#f87171' }}>{formatPhp(l.lineImpact, { signed: true })}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Wizard Stepper Navigation */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+          <button
+            type="button"
+            className="erp-btn erp-btn-secondary erp-btn-sm"
+            disabled={stageIdx === 0}
+            onClick={() => setStage(stageOrder[Math.max(0, stageIdx - 1)])}
+          >
+            <ChevronLeft size={15} /> Previous Stage
+          </button>
+          {stageIdx < stageOrder.length - 1 ? (
+            <button
+              type="button"
+              className="erp-btn erp-btn-primary erp-btn-sm"
+              onClick={() => setStage(stageOrder[Math.min(stageOrder.length - 1, stageIdx + 1)])}
+            >
+              Next Stage <ChevronRight size={15} />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={loading || impact.hasInvalidDeduction}
+              className="erp-btn erp-btn-primary erp-btn-sm"
+            >
+              <Save size={15} /> {loading ? 'Submitting…' : 'Submit Variation Order'}
+            </button>
           )}
         </div>
-      </div>
+      </ErpModuleShell>
     </form>
   );
 }

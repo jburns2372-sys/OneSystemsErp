@@ -1,76 +1,96 @@
 .dashboardContainer {
-  padding: 2rem;
-  max-width: 1200px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 .header {
-  margin-bottom: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--glass-border);
 }
 
 .header h1 {
-  font-size: 2rem;
-  font-weight: bold;
-  margin-bottom: 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.header p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
 }
 
 .statsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 1.5rem;
-  margin-bottom: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 12px;
 }
 
 .statCard {
-  background-color: var(--bg-secondary, #151c29);
-  padding: 1.5rem;
-  border-radius: 0.5rem;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  background-color: var(--bg-secondary, #0d0d16);
+  border: 1px solid var(--glass-border);
+  padding: 16px;
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 6px;
+  min-width: 0;
 }
 
 .statCard h3 {
-  font-size: 0.875rem;
-  color: var(--text-secondary, #cbd5e1);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary, #94a3b8);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.045em;
+  margin: 0;
 }
 
 .statValue {
-  font-size: 1.5rem;
-  font-weight: bold;
-  color: var(--text-primary, white);
+  font-size: 1.32rem;
+  font-weight: 700;
+  color: var(--text-primary, #f8fafc);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .chartsArea {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
 }
 
 .chartPlaceholder {
-  background-color: var(--bg-secondary, #151c29);
-  padding: 1.5rem;
-  border-radius: 0.5rem;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  background-color: var(--bg-secondary, #0d0d16);
+  border: 1px solid var(--glass-border);
+  padding: 16px;
+  border-radius: 10px;
+  min-width: 0;
 }
 
 .chartPlaceholder h3 {
-  font-size: 1.1rem;
+  font-size: 0.96rem;
   font-weight: 600;
-  color: #374151;
-  margin-bottom: 0.5rem;
+  color: var(--text-primary);
+  margin: 0 0 12px 0;
 }
 
 .emptyChart {
-  height: 300px;
+  height: 240px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #f3f4f6;
-  border-radius: 0.25rem;
-  margin-top: 1rem;
-  color: #9ca3af;
+  background-color: rgba(15, 23, 42, 0.5);
+  border: 1px dashed var(--glass-border);
+  border-radius: 8px;
+  margin-top: 12px;
+  color: var(--text-secondary);
 }

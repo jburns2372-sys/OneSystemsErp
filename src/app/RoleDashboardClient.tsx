@@ -11,6 +11,7 @@ import {
   isDashboardStatsUnavailable,
   sanitizeDashboardDiagnosticCode,
 } from '@/lib/dashboardStatsState';
+import { ErpPermissionSummary, ErpActionCenter } from '@/components/erp';
 
 const ALL_ROLES = [
   { id: 'SUPER_ADMIN', label: 'System Admin', archetype: 'EXECUTIVE' },
@@ -65,7 +66,23 @@ const ROLE_BOUNDARIES: Record<string, string> = {
   'FIELD': 'Field operations access for daily logs and site accomplishments.'
 };
 
-export default function RoleDashboardClient({ stats, scopedSummary, coverage, isSystemAdmin, initialRole = 'PROJECT_DIRECTOR' }: { scopedSummary?: React.ReactNode, coverage?: {projects:VisibleProject[];partial:boolean} | null, stats: any, isSystemAdmin?: boolean, initialRole?: string }) {
+export default function RoleDashboardClient({
+  stats,
+  scopedSummary,
+  coverage,
+  isSystemAdmin,
+  initialRole = 'PROJECT_DIRECTOR',
+  permissions = {},
+  isSimulated = false,
+}: {
+  scopedSummary?: React.ReactNode;
+  coverage?: { projects: VisibleProject[]; partial: boolean } | null;
+  stats: any;
+  isSystemAdmin?: boolean;
+  initialRole?: string;
+  permissions?: Record<string, any>;
+  isSimulated?: boolean;
+}) {
   const router = useRouter();
   const [simulatedRoleState, setSimulatedRole] = useState(initialRole);
   const simulatedRole = isSystemAdmin ? simulatedRoleState : initialRole;
@@ -189,16 +206,12 @@ export default function RoleDashboardClient({ stats, scopedSummary, coverage, is
         )}
       </header>
 
-      {/* Access Boundaries Panel */}
-      <div style={{ backgroundColor: 'rgba(0, 240, 255, 0.05)', border: '1px solid var(--accent-color)', borderRadius: '8px', padding: '15px 20px', marginBottom: '25px' }}>
-        <h3 style={{ margin: '0 0 10px 0', color: 'var(--accent-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span>🛡️</span> Your Access Boundaries
-        </h3>
-        <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: '1.5' }}>
-          <strong>Validated by AI Security Matrix: </strong> 
-          {ROLE_BOUNDARIES[simulatedRole] || ROLE_BOUNDARIES[archetype] || 'Standard access granted. Please refer to system guidelines for your specific permissions.'}
-        </p>
-      </div>
+      {/* Compact Collapsible RBAC Permission Summary (§6 — strictly derived from actual RBAC rules, never AI-granted) */}
+      <ErpPermissionSummary
+        roleCode={simulatedRole}
+        permissions={permissions}
+        isSimulated={Boolean(isSimulated || (isSystemAdmin && simulatedRole !== initialRole))}
+      />
 
       {coverage && simulatedRole === initialRole && <ProjectCoverage {...coverage} />}
       {simulatedRole === initialRole && scopedSummary}
@@ -417,24 +430,36 @@ export default function RoleDashboardClient({ stats, scopedSummary, coverage, is
       )}
 
       <div className={styles.chartsArea}>
+        <ErpActionCenter
+          title="Action Center & Quick Access"
+          items={[
+            ...(Number(stats?.pendingMRFs || 0) > 0
+              ? [{ id: 'mrfs', title: `${countText(stats?.pendingMRFs)} Pending Material Request(s)`, subtitle: 'Awaiting review or purchasing action', badge: 'PENDING', href: '/material-requests', actionLabel: 'Review →' }]
+              : []),
+            ...(Number(stats?.pendingAIOverrides || 0) > 0
+              ? [{ id: 'ai-ov', title: `${countText(stats?.pendingAIOverrides)} Validation Exception(s)`, subtitle: 'Requires authorized management review', badge: 'REVIEW', href: '/director-audit', actionLabel: 'Open →' }]
+              : []),
+            ...(Number(stats?.expectedDeliveries || 0) > 0
+              ? [{ id: 'deliv', title: `${countText(stats?.expectedDeliveries)} Expected Delivery PO(s)`, subtitle: 'Pending warehouse receipt & POD', badge: 'OPEN', href: '/deliveries', actionLabel: 'Receive →' }]
+              : []),
+          ]}
+          quickActions={[
+            { label: 'Projects', href: '/projects', variant: 'primary' },
+            { label: 'Accomplishments', href: '/accomplishments' },
+            { label: 'Finance', href: '/finance' },
+            { label: 'Reports', href: '/reports' },
+            { label: 'Documents', href: '/documents' },
+            ...(archetype === 'HR' ? [{ label: 'Payroll Payments', href: '/payroll-payments/dashboard' }] : []),
+            ...(archetype === 'EXECUTIVE' || archetype === 'AUDIT' || isSystemAdmin ? [{ label: 'Audit Ledger', href: '/system-audit' }] : []),
+            ...(isSystemAdmin ? [{ label: 'Users & Access', href: '/users' }] : []),
+          ]}
+          emptyText="No urgent approvals or exceptions pending in the active scope."
+        />
         <div className={styles.chartPlaceholder}>
-          <h3 style={{color:"var(--text-primary)"}}>Quick Access Tools</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginTop: '20px' }}>
-            {archetype === 'HR' ? (
-               <Link href="/payroll-payments/dashboard" style={{ padding: '15px', background: '#f3f4f6', borderRadius: '8px', color: '#111827', textDecoration: 'none', border: '1px solid #e5e7eb', fontWeight: '500', transition: 'background 0.2s' }}>💸 Payroll Payment Automation</Link>
-            ) : null}
-            <Link href="/projects" style={{ padding: '15px', background: '#f3f4f6', borderRadius: '8px', color: '#111827', textDecoration: 'none', border: '1px solid #e5e7eb', fontWeight: '500', transition: 'background 0.2s' }}>📋 Project Directory</Link>
-            <Link href="/reports" style={{ padding: '15px', background: '#f3f4f6', borderRadius: '8px', color: '#111827', textDecoration: 'none', border: '1px solid #e5e7eb', fontWeight: '500', transition: 'background 0.2s' }}>📊 Analytics & Reports</Link>
-            {(archetype === 'EXECUTIVE' || archetype === 'AUDIT') && (
-              <Link href="/system-audit" style={{ padding: '15px', background: '#f3f4f6', borderRadius: '8px', color: '#111827', textDecoration: 'none', border: '1px solid #e5e7eb', fontWeight: '500', transition: 'background 0.2s' }}>🛡️ Global Audit Ledger</Link>
-            )}
-          </div>
-        </div>
-        <div className={styles.chartPlaceholder}>
-          <h3 style={{color:"var(--text-primary)"}}>System Notices</h3>
-          <div style={{ marginTop: '20px', padding: '20px', background: '#eff6ff', borderRadius: '8px', borderLeft: '4px solid #3b82f6' }}>
-            <p style={{ margin: 0, fontWeight: 'bold', color: '#1e3a8a' }}>AI Compliance Engine Active</p>
-            <p style={{ margin: '10px 0 0 0', fontSize: '0.9rem', color: '#475569', lineHeight: '1.5' }}>All transactions are currently being monitored by the AI Validation system. Anomalies will be routed to the Project Director for override approval.</p>
+          <h3>Governance &amp; System Status</h3>
+          <div style={{ padding: '14px 16px', background: 'rgba(0, 240, 255, 0.06)', borderRadius: '8px', borderLeft: '3px solid var(--accent-color)', fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            <strong style={{ color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>Authoritative RBAC &amp; Audit Controls Active</strong>
+            All mutations, approvals, and financial postings are enforced server-side via RBAC, PBAC, and PostgreSQL FORCE RLS. AI outputs remain advisory only and require authorized human approval.
           </div>
         </div>
       </div>

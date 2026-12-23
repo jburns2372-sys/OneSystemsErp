@@ -1,235 +1,108 @@
-'use client';
-
 import Link from 'next/link';
+import { getFinancialReport } from '@/app/actions/reportActions';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
+import { ErpModuleShell, ErpKpiStrip, formatPhp } from '@/components/erp';
 
-export default function FinanceHub() {
+export const dynamic = 'force-dynamic';
+
+export default async function FinanceHub() {
+  const [resolvedScope, finData] = await Promise.all([
+    resolveAuthoritativeProjectScope(),
+    getFinancialReport().catch(() => ({ projectFinancials: [], globalOutstandingPayables: 0 })),
+  ]);
+
+  const rows: any[] = Array.isArray(finData?.projectFinancials) ? finData.projectFinancials : [];
+  const totalRevised = rows.reduce((s, r) => s + Number(r.revisedContract ?? r.budget ?? 0), 0);
+  const totalActual = rows.reduce((s, r) => s + Number(r.actualCostConsumedAccrual ?? r.expenses ?? 0), 0);
+  const totalBilled = rows.reduce((s, r) => s + Number(r.totalBilled || 0), 0);
+  const totalCollected = rows.reduce((s, r) => s + Number(r.totalCollected || 0), 0);
+  const totalReceivables = rows.reduce((s, r) => s + Number(r.receivables || 0), 0);
+  const totalPayables = Number(finData?.globalOutstandingPayables || 0);
+  const supplierPayables = Number((finData as any)?.globalSupplierPayables || 0);
+  const subcontractPayables = Number((finData as any)?.globalSubcontractPayables || 0);
+
+  const modules = [
+    { title: 'Collections (AR)', desc: 'Record client collections, partial receipts, and authorized reversals linked to progress billings.', href: '/collections', cta: 'Open Collections', accent: '#34d399' },
+    { title: 'Supplier & Subcontract Payables (AP)', desc: 'Track unpaid supplier PO invoices and subcontract billing balances.', href: '/supplier-payables', cta: 'Open Payables', accent: '#fbbf24' },
+    { title: 'Expenses Ledger', desc: 'Review, approve, and categorize direct site and overhead expenses.', href: '/expenses', cta: 'Manage Expenses', accent: '#22d3ee' },
+    { title: 'Petty Cash Funds', desc: 'Manage custodian funds, liquidations, and replenishment requests.', href: '/petty-cash', cta: 'Open Petty Cash', accent: '#a78bfa' },
+    { title: 'Payment Batches & Payslips', desc: 'Review approved payroll accounts and disbursement batches.', href: '/finance/payment-batches', cta: 'Open Payment Batches', accent: '#60a5fa' },
+    { title: 'Financial Reports Center', desc: 'Contract vs cost target, aging, retention/WHT, and Excel/PDF exports.', href: '/reports?group=financial', cta: 'Open Financial Reports', accent: '#94a3b8' },
+  ];
+
   return (
-    <div style={{ padding: '20px', maxWidth: '1200px', margin: '0 auto' }}>
-      <header style={{ marginBottom: '40px', borderBottom: '1px solid var(--glass-border)', paddingBottom: '20px' }}>
-        <h1 style={{ margin: '0 0 10px 0', color: 'var(--text-primary)', fontSize: '2rem' }}>Finance Hub</h1>
-        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>Manage site expenses, petty cash, and financial tracking.</p>
-      </header>
+    <ErpModuleShell
+      title="Finance Command Center"
+      subtitle="Consolidated receivables, collections, supplier & subcontract payables, expenses, and cash control reconciled with Project Command Center."
+      scopeLabel={resolvedScope.scopeLabel}
+      scopeMode={resolvedScope.activeProjectId ? 'Project' : 'Portfolio'}
+      breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Finance' }]}
+      testId="finance-command-center"
+      actions={
+        <>
+          <Link href="/collections" className="erp-btn erp-btn-secondary erp-btn-sm">Collections</Link>
+          <Link href="/supplier-payables" className="erp-btn erp-btn-secondary erp-btn-sm">Payables</Link>
+          <Link href="/reports?group=financial" className="erp-btn erp-btn-primary erp-btn-sm">Financial Reports</Link>
+        </>
+      }
+    >
+      <ErpKpiStrip
+        items={[
+          { label: 'Revised Contract', value: formatPhp(totalRevised), sublabel: 'Original + approved VOs', accent: 'cyan' },
+          { label: 'Actual Cost (Accrual)', value: formatPhp(totalActual), sublabel: 'Matches Project Summary basis', accent: 'red' },
+          { label: 'Total Billed', value: formatPhp(totalBilled), sublabel: 'Approved progress billings', accent: 'blue' },
+          { label: 'Total Collected', value: formatPhp(totalCollected), sublabel: 'Verified client receipts', accent: 'green', href: '/collections' },
+          { label: 'Receivables (AR)', value: formatPhp(totalReceivables), sublabel: 'Billed minus collected', accent: totalReceivables > 0 ? 'amber' : 'green', href: '/collections' },
+          { label: 'Outstanding Liabilities (AP)', value: formatPhp(totalPayables), sublabel: `Supplier ${formatPhp(supplierPayables)} · Subcon ${formatPhp(subcontractPayables)}`, accent: totalPayables > 0 ? 'amber' : 'green', href: '/supplier-payables' },
+        ]}
+      />
 
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-        gap: '30px'
-      }}>
-        {/* Supplier Payables Card */}
-        <Link href="/supplier-payables" style={{ textDecoration: 'none' }}>
-          <div style={{
-            background: 'var(--bg-secondary)',
-            borderRadius: '16px',
-            padding: '30px',
-            border: '1px solid var(--glass-border)',
-            transition: 'all 0.3s ease',
-            cursor: 'pointer',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-5px)';
-            e.currentTarget.style.borderColor = 'var(--accent-color)';
-            e.currentTarget.style.boxShadow = '0 8px 30px rgba(0, 240, 255, 0.15)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'none';
-            e.currentTarget.style.borderColor = 'var(--glass-border)';
-            e.currentTarget.style.boxShadow = '0 4px 20px rgba(0,0,0,0.2)';
-          }}
-          >
-            <div style={{ fontSize: '3rem', marginBottom: '15px' }}>🧾</div>
-            <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Supplier Payables</h2>
-            <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-              Track outstanding balances to suppliers generated from approved material deliveries.
-            </p>
-            <div style={{ 
-              marginTop: '20px', 
-              color: 'var(--accent-color)', 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px'
-            }}>
-              View Payables <span>→</span>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(270px, 100%), 1fr))', gap: '12px' }}>
+        {modules.map((m) => (
+          <Link key={m.title} href={m.href} className="erp-card" style={{ textDecoration: 'none', borderTop: `2px solid ${m.accent}`, justifyContent: 'space-between' }}>
+            <div>
+              <h3 style={{ margin: '0 0 6px', fontSize: '0.96rem', color: 'var(--text-primary)' }}>{m.title}</h3>
+              <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>{m.desc}</p>
             </div>
-          </div>
-        </Link>
-
-        {/* Expenses Card */}
-        <Link href="/expenses" style={{ textDecoration: 'none' }}>
-          <div style={{
-            background: 'var(--bg-secondary)',
-            borderRadius: '16px',
-            padding: '30px',
-            border: '1px solid var(--glass-border)',
-            transition: 'all 0.3s ease',
-            cursor: 'pointer',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-5px)';
-            e.currentTarget.style.borderColor = 'var(--accent-color)';
-            e.currentTarget.style.boxShadow = '0 8px 30px rgba(0, 240, 255, 0.15)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'none';
-            e.currentTarget.style.borderColor = 'var(--glass-border)';
-            e.currentTarget.style.boxShadow = '0 4px 20px rgba(0,0,0,0.2)';
-          }}
-          >
-            <div style={{ fontSize: '3rem', marginBottom: '15px' }}>💰</div>
-            <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Expenses</h2>
-            <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-              Record, categorize, and monitor general project expenses and operational costs.
-            </p>
-            <div style={{ 
-              marginTop: '20px', 
-              color: 'var(--accent-color)', 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px'
-            }}>
-              Manage Expenses <span>→</span>
-            </div>
-          </div>
-        </Link>
-
-        {/* Petty Cash Card */}
-        <Link href="/petty-cash" style={{ textDecoration: 'none' }}>
-          <div style={{
-            background: 'var(--bg-secondary)',
-            borderRadius: '16px',
-            padding: '30px',
-            border: '1px solid var(--glass-border)',
-            transition: 'all 0.3s ease',
-            cursor: 'pointer',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-5px)';
-            e.currentTarget.style.borderColor = 'var(--accent-color)';
-            e.currentTarget.style.boxShadow = '0 8px 30px rgba(0, 240, 255, 0.15)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'none';
-            e.currentTarget.style.borderColor = 'var(--glass-border)';
-            e.currentTarget.style.boxShadow = '0 4px 20px rgba(0,0,0,0.2)';
-          }}
-          >
-            <div style={{ fontSize: '3rem', marginBottom: '15px' }}>💵</div>
-            <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Petty Cash</h2>
-            <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-              Track cash advances, liquidations, and day-to-day minor expenditures on-site.
-            </p>
-            <div style={{ 
-              marginTop: '20px', 
-              color: 'var(--accent-color)', 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px'
-            }}>
-              Manage Petty Cash <span>→</span>
-            </div>
-          </div>
-        </Link>
-
-        {/* Collections & Receivables Card */}
-        <Link href="/collections" style={{ textDecoration: 'none' }}>
-          <div style={{
-            background: 'var(--bg-secondary)',
-            borderRadius: '16px',
-            padding: '30px',
-            border: '1px solid var(--glass-border)',
-            transition: 'all 0.3s ease',
-            cursor: 'pointer',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-5px)';
-            e.currentTarget.style.borderColor = 'var(--accent-color)';
-            e.currentTarget.style.boxShadow = '0 8px 30px rgba(0, 240, 255, 0.15)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'none';
-            e.currentTarget.style.borderColor = 'var(--glass-border)';
-            e.currentTarget.style.boxShadow = '0 4px 20px rgba(0,0,0,0.2)';
-          }}
-          >
-            <div style={{ fontSize: '3rem', marginBottom: '15px' }}>💳</div>
-            <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Project Collections</h2>
-            <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-              Manage client billings, cash collections, advances, retention receivables, and BIR Form 2307 withholding taxes.
-            </p>
-            <div style={{ 
-              marginTop: '20px', 
-              color: 'var(--accent-color)', 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px'
-            }}>
-              Open Project Collections <span>→</span>
-            </div>
-          </div>
-        </Link>
-
-        {/* Payroll Bank Accounts Card */}
-        <Link href="/finance/payroll-accounts" style={{ textDecoration: 'none' }}>
-          <div style={{
-            background: 'var(--bg-secondary)',
-            borderRadius: '16px',
-            padding: '30px',
-            border: '1px solid var(--glass-border)',
-            transition: 'all 0.3s ease',
-            cursor: 'pointer',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-5px)';
-            e.currentTarget.style.borderColor = 'var(--accent-color)';
-            e.currentTarget.style.boxShadow = '0 8px 30px rgba(0, 240, 255, 0.15)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'none';
-            e.currentTarget.style.borderColor = 'var(--glass-border)';
-            e.currentTarget.style.boxShadow = '0 4px 20px rgba(0,0,0,0.2)';
-          }}
-          >
-            <div style={{ fontSize: '3rem', marginBottom: '15px' }}>🏦</div>
-            <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Payroll Bank Accounts</h2>
-            <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-              Manage dedicated bank accounts for automated payroll disbursement and track funding balances.
-            </p>
-            <div style={{ 
-              marginTop: '20px', 
-              color: 'var(--accent-color)', 
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px'
-            }}>
-              Manage Accounts <span>→</span>
-            </div>
-          </div>
-        </Link>
+            <span style={{ color: m.accent, fontSize: '0.8rem', fontWeight: 700 }}>{m.cta} →</span>
+          </Link>
+        ))}
       </div>
-    </div>
+
+      <div className="erp-table-wrap">
+        <div className="erp-table-scroll">
+          <table className="erp-table" data-testid="finance-project-summary-table">
+            <thead>
+              <tr>
+                <th>Project</th>
+                <th style={{ textAlign: 'right' }}>Original Contract</th>
+                <th style={{ textAlign: 'right' }}>Revised Contract</th>
+                <th style={{ textAlign: 'right' }}>Actual Cost (Accrual)</th>
+                <th style={{ textAlign: 'right' }}>Delivered Ledger Basis</th>
+                <th style={{ textAlign: 'right' }}>Receivables</th>
+                <th style={{ textAlign: 'right' }}>Subcontract Payables</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr><td colSpan={7} className="erp-table-empty">No authorized project financial rows available.</td></tr>
+              ) : rows.map((r) => (
+                <tr key={r.projectId}>
+                  <td><strong>{r.projectName}</strong></td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(r.originalContract ?? r.budget)}</td>
+                  <td style={{ textAlign: 'right', color: '#67e8f9' }}>{formatPhp(r.revisedContract ?? r.budget)}</td>
+                  <td style={{ textAlign: 'right', color: '#fca5a5' }}>{formatPhp(r.actualCostConsumedAccrual ?? r.expenses)}</td>
+                  <td style={{ textAlign: 'right', color: '#94a3b8' }}>{formatPhp(r.deliveredLedgerTotal ?? 0)}</td>
+                  <td style={{ textAlign: 'right', color: '#fbbf24' }}>{formatPhp(r.receivables ?? 0)}</td>
+                  <td style={{ textAlign: 'right', color: Number(r.subcontractPayables || 0) > 0 ? '#fbbf24' : '#34d399' }}>
+                    {formatPhp(r.subcontractPayables ?? 0)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </ErpModuleShell>
   );
 }

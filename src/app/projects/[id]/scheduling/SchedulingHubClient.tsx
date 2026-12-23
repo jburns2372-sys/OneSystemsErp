@@ -274,7 +274,7 @@ export default function SchedulingHubClient({
   ];
 
   return (
-    <div style={{ padding: '20px', maxWidth: '1420px', margin: '0 auto', color: '#f8fafc', display: 'grid', gap: '18px' }}>
+    <div style={{ width: '100%', maxWidth: '100%', color: '#f8fafc', display: 'grid', gap: '16px', minWidth: 0 }}>
       {/* Top Breadcrumb & Primary Action Header */}
       <header
         style={{
@@ -859,15 +859,20 @@ export default function SchedulingHubClient({
           {activeTab === 'SCHEDULE' && liveProjection && (
             <div style={{ display: 'grid', gap: '14px' }}>
               <div
+                data-testid="scheduling-view-switcher"
                 style={{
+                  position: 'sticky',
+                  top: 'calc(var(--header-height) + 46px)',
+                  zIndex: 8,
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   flexWrap: 'wrap',
                   gap: '10px',
-                  padding: '12px 16px',
+                  padding: '10px 14px',
                   borderRadius: '10px',
-                  background: 'rgba(15, 23, 42, 0.8)',
+                  background: 'rgba(13, 19, 36, 0.96)',
+                  backdropFilter: 'blur(8px)',
                   border: '1px solid #334155',
                 }}
               >
@@ -1014,6 +1019,35 @@ export default function SchedulingHubClient({
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      {(() => {
+                        const acts = liveProjection.activities || [];
+                        const totalAllocated = acts.reduce((sum, a) => sum + Number(a.allocatedAmount || 0), 0);
+                        const weightedActual = totalAllocated > 0
+                          ? acts.reduce((sum, a) => sum + Number(a.allocatedAmount || 0) * (Number(a.systemDerivedProgressPct || 0) / 100), 0) / totalAllocated * 100
+                          : Number(liveProjection.actualApprovedProgressPct || 0);
+                        const colSpanLeft =
+                          3 +
+                          ((scheduleMode === 'BASELINE' || scheduleMode === 'COMPARISON') ? 1 : 0) +
+                          ((scheduleMode === 'LIVE' || scheduleMode === 'COMPARISON') ? 1 : 0);
+                        return (
+                          <tr style={{ background: 'rgba(15, 23, 42, 0.95)', borderTop: '2px solid rgba(34, 211, 238, 0.35)', fontWeight: 700 }}>
+                            <td colSpan={colSpanLeft} style={{ padding: '10px 12px', color: '#e2e8f0' }}>
+                              Totals ({acts.length} activities · BOQ/value-weighted physical progress)
+                            </td>
+                            <td style={{ padding: '10px 12px', textAlign: 'right', color: '#f8fafc', whiteSpace: 'nowrap' }}>
+                              {formatMoney(totalAllocated)}
+                            </td>
+                            <td style={{ padding: '10px 12px', textAlign: 'right', color: '#22d3ee', whiteSpace: 'nowrap' }}>
+                              {weightedActual.toFixed(1)}%
+                            </td>
+                            <td colSpan={2} style={{ padding: '10px 12px', color: '#94a3b8', fontSize: '0.74rem' }}>
+                              Weighted — never raw sum of %
+                            </td>
+                          </tr>
+                        );
+                      })()}
+                    </tfoot>
                   </table>
                 </div>
               )}

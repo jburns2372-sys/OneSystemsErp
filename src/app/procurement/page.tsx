@@ -1,165 +1,99 @@
 'use server';
 import { verifySession } from '@/lib/dal/auth';
-
 import Link from 'next/link';
 import ApplicableRulesPanel from '@/components/ApplicableRulesPanel';
 import PermissionGuard from '@/components/PermissionGuard';
 import { getUserPermissions } from '@/lib/permissions';
-import { cookies } from 'next/headers';
+import { prisma } from '@/lib/prisma';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
+import { ErpModuleShell, ErpKpiStrip, formatPhp } from '@/components/erp';
 
 export default async function ProcurementHub() {
-  const cookieStore = await cookies();
-  const __session = await verifySession();
+  const [__session, resolvedScope] = await Promise.all([
+    verifySession(),
+    resolveAuthoritativeProjectScope(),
+  ]);
   const userId = __session?.id || '';
   const permissions = await getUserPermissions(userId);
+  const pids = resolvedScope.authorizedProjects.map((p) => p.id);
+  const scopedPids = resolvedScope.activeProjectId ? [resolvedScope.activeProjectId] : pids;
+
+  const [mrCount, poCount, poValue, draftPoCount, deliveryCount, supplierCount] =
+    scopedPids.length > 0
+      ? await Promise.all([
+          prisma.materialRequest.count({ where: { projectId: { in: scopedPids } } }).catch(() => 0),
+          prisma.purchaseOrder.count({ where: { mr: { projectId: { in: scopedPids } } } }).catch(() => 0),
+          prisma.purchaseOrder
+            .aggregate({
+              where: { mr: { projectId: { in: scopedPids } }, status: { notIn: ['CANCELLED', 'REJECTED'] } },
+              _sum: { totalAmount: true },
+            })
+            .then((r) => Number(r._sum.totalAmount || 0))
+            .catch(() => 0),
+          prisma.purchaseOrder.count({ where: { mr: { projectId: { in: scopedPids } }, status: 'DRAFT' } }).catch(() => 0),
+          prisma.delivery.count({ where: { po: { mr: { projectId: { in: scopedPids } } } } }).catch(() => 0),
+          prisma.supplier.count().catch(() => 0),
+        ])
+      : [0, 0, 0, 0, 0, 0];
+
+  const workflows = [
+    { title: 'Material Requests (MRF)', desc: 'Review, endorse, approve, and track site requisitions.', href: '/material-requests', cta: 'Open MRFs', accent: '#22d3ee' },
+    { title: 'Canvassing & Quotations', desc: 'Prepare canvass sheets and compare supplier quotations.', href: '/procurement/canvassing', cta: 'Open Canvassing', accent: '#a78bfa' },
+    { title: 'Purchase Orders (PO)', desc: 'Draft, approve, and track supplier purchase orders.', href: '/procurement/purchase-orders', cta: 'Open POs', accent: '#34d399' },
+    { title: 'Deliveries & POD Receiving', desc: 'Record deliveries, inspections, and proof of delivery.', href: '/deliveries', cta: 'Open Deliveries', accent: '#fbbf24' },
+    { title: 'Vendors & Suppliers', desc: 'Manage supplier directory, accreditation, and VAT settings.', href: '/procurement/suppliers', cta: 'Open Suppliers', accent: '#60a5fa' },
+    { title: 'Inventory & Stock Valuation', desc: 'Check delivered stock balances and canonical resources.', href: '/inventory', cta: 'Open Inventory', accent: '#94a3b8' },
+  ];
 
   return (
-    <div style={{ padding: '20px', maxWidth: '1200px', margin: '0 auto' }}>
+    <ErpModuleShell
+      title="Procurement Command Center"
+      subtitle="Manage material requests, supplier canvassing, purchase orders, and delivery receiving across authorized projects."
+      scopeLabel={resolvedScope.scopeLabel}
+      scopeMode={resolvedScope.activeProjectId ? 'Project' : 'Portfolio'}
+      breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Procurement' }]}
+      testId="procurement-command-center"
+      actions={
+        <>
+          <Link href="/material-requests/create" className="erp-btn erp-btn-secondary erp-btn-sm">
+            + New Material Request
+          </Link>
+          <Link href="/procurement/purchase-orders" className="erp-btn erp-btn-primary erp-btn-sm">
+            Purchase Orders
+          </Link>
+        </>
+      }
+    >
       <ApplicableRulesPanel moduleName="Procurement" />
-      <header style={{ marginBottom: '40px', borderBottom: '1px solid var(--glass-border)', paddingBottom: '20px' }}>
-        <h1 style={{ margin: '0 0 10px 0', color: 'var(--text-primary)', fontSize: '2rem' }}>Procurement Hub</h1>
-        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>Manage your material requests and purchase orders from a central dashboard.</p>
-      </header>
 
-      <PermissionGuard permissions={permissions} moduleName="PROCUREMENT" action="canView" fallback={<div style={{ padding: '20px', color: '#ef4444' }}>You do not have permission to view the Procurement Hub.</div>}>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '30px'
-        }}>
-          {/* Material Requests Card */}
-          <Link href="/material-requests" style={{ textDecoration: 'none' }}>
-            <div style={{
-              background: 'var(--bg-secondary)',
-              borderRadius: '16px',
-              padding: '30px',
-              border: '1px solid var(--glass-border)',
-              transition: 'all 0.3s ease',
-              cursor: 'pointer',
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-            }}
-            >
-              <div style={{ fontSize: '3rem', marginBottom: '15px' }}>📝</div>
-              <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Material Requests</h2>
-              <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-                Review, approve, and track material requests from your projects. View MRF status and details.
-              </p>
-              <div style={{ 
-                marginTop: '20px', 
-                color: 'var(--accent-color)', 
-                fontWeight: 'bold',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}>
-                View Requests <span>→</span>
-              </div>
-            </div>
-          </Link>
+      <PermissionGuard
+        permissions={permissions}
+        moduleName="PROCUREMENT"
+        action="canView"
+        fallback={<div className="erp-alert erp-alert-error">You do not have permission to view the Procurement Command Center.</div>}
+      >
+        <ErpKpiStrip
+          items={[
+            { label: 'Material Requests', value: mrCount, sublabel: 'Scoped site requisitions', accent: 'cyan', href: '/material-requests' },
+            { label: 'Purchase Orders', value: poCount, sublabel: `${draftPoCount} draft awaiting action`, accent: 'purple', href: '/procurement/purchase-orders' },
+            { label: 'Committed PO Value', value: formatPhp(poValue), sublabel: 'Excluding cancelled/rejected', accent: 'green' },
+            { label: 'Deliveries Recorded', value: deliveryCount, sublabel: 'Warehouse DR & POD receipts', accent: 'amber', href: '/deliveries' },
+            { label: 'Registered Suppliers', value: supplierCount, sublabel: 'Active vendor directory', accent: 'blue', href: '/procurement/suppliers' },
+          ]}
+        />
 
-          {/* Canvassing & Quotations Card */}
-          <Link href="/procurement/canvassing" style={{ textDecoration: 'none' }}>
-            <div style={{
-              background: 'var(--bg-secondary)',
-              borderRadius: '16px',
-              padding: '30px',
-              border: '1px solid var(--glass-border)',
-              transition: 'all 0.3s ease',
-              cursor: 'pointer',
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-            }}
-            >
-              <div style={{ fontSize: '3rem', marginBottom: '15px' }}>⚖️</div>
-              <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Canvassing & Supplier Comparison</h2>
-              <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-                Prepare canvass forms from approved MRFs, encode supplier quotations, and use AI to compare and recommend the best vendor.
-              </p>
-              <div style={{ 
-                marginTop: '20px', 
-                color: '#a855f7', 
-                fontWeight: 'bold',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}>
-                Start Canvassing <span>→</span>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(270px, 100%), 1fr))', gap: '12px' }}>
+          {workflows.map((w) => (
+            <Link key={w.title} href={w.href} className="erp-card" style={{ textDecoration: 'none', borderTop: `2px solid ${w.accent}`, justifyContent: 'space-between' }}>
+              <div>
+                <h3 style={{ margin: '0 0 6px', fontSize: '0.96rem', color: 'var(--text-primary)' }}>{w.title}</h3>
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>{w.desc}</p>
               </div>
-            </div>
-          </Link>
-
-          {/* Purchase Orders Card */}
-          <Link href="/procurement/purchase-orders" style={{ textDecoration: 'none' }}>
-            <div style={{
-              background: 'var(--bg-secondary)',
-              borderRadius: '16px',
-              padding: '30px',
-              border: '1px solid var(--glass-border)',
-              transition: 'all 0.3s ease',
-              cursor: 'pointer',
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-            }}
-            >
-              <div style={{ fontSize: '3rem', marginBottom: '15px' }}>🛒</div>
-              <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Purchase Orders</h2>
-              <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-                Manage purchase orders generated from approved material requests. Track PO status and delivery.
-              </p>
-              <div style={{ 
-                marginTop: '20px', 
-                color: 'var(--accent-color)', 
-                fontWeight: 'bold',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}>
-                View Purchase Orders <span>→</span>
-              </div>
-            </div>
-          </Link>
-
-          {/* Vendors & Suppliers Card */}
-          <Link href="/procurement/suppliers" style={{ textDecoration: 'none' }}>
-            <div style={{
-              background: 'var(--bg-secondary)',
-              borderRadius: '16px',
-              padding: '30px',
-              border: '1px solid var(--glass-border)',
-              transition: 'all 0.3s ease',
-              cursor: 'pointer',
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
-            }}
-            >
-              <div style={{ fontSize: '3rem', marginBottom: '15px' }}>🏢</div>
-              <h2 style={{ color: 'var(--text-primary)', margin: '0 0 10px 0', fontSize: '1.5rem' }}>Vendors & Suppliers</h2>
-              <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: '1.5', flexGrow: 1 }}>
-                Manage vendor directory, contact information, and VAT settings.
-              </p>
-              <div style={{ 
-                marginTop: '20px', 
-                color: 'var(--accent-color)', 
-                fontWeight: 'bold',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}>
-                View Suppliers <span>→</span>
-              </div>
-            </div>
-          </Link>
+              <span style={{ color: w.accent, fontSize: '0.8rem', fontWeight: 700 }}>{w.cta} →</span>
+            </Link>
+          ))}
         </div>
       </PermissionGuard>
-    </div>
+    </ErpModuleShell>
   );
 }

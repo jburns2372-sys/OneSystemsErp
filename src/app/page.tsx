@@ -7,6 +7,7 @@ import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 
 import { getDashboardStats } from '@/app/actions/project';
+import { getUserPermissions } from '@/lib/permissions';
 import RoleDashboardClient from './RoleDashboardClient';
 import { redirect } from 'next/navigation';
 
@@ -62,7 +63,16 @@ export default async function Home() {
     {projectId:active.id,userId:sessionId,sessionVersion:__session.sessionVersion ?? 0},
     ()=>ProjectSummaryTab({projectId:active.id})
   ).catch(()=>null) : null;
+  const userPermissions = sessionId ? await getUserPermissions(sessionId).catch(() => ({})) : {};
   return (
-    <RoleDashboardClient scopedSummary={summary && <section><h2>{active?.name} · Project figures</h2>{summary}</section>} coverage={coverage} stats={stats} isSystemAdmin={isSystemAdmin} initialRole={primaryRole} />
+    <RoleDashboardClient
+      scopedSummary={summary && <section><h2>{active?.name} · Project figures</h2>{summary}</section>}
+      coverage={coverage}
+      stats={stats}
+      isSystemAdmin={isSystemAdmin}
+      initialRole={primaryRole}
+      permissions={userPermissions}
+      isSimulated={Boolean(simulatedRole && simulatedRole !== primaryRole)}
+    />
   );
 }

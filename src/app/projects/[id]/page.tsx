@@ -46,27 +46,81 @@ import ProjectAuditTrailTab from './ProjectAuditTrailTab';
 import ProjectAIAssistantTab from './ProjectAIAssistantTab';
 import ProjectStatusOverride from './ProjectStatusOverride';
 
-const PROJECT_TABS = [
-  { id: 'summary', label: 'Project Summary', group: 'Overview' },
-  { id: 'team-access', label: 'Team Access', group: 'Overview' },
-  { id: 'awarded-boq', label: 'Contract Value & BOQ', group: 'Planning' },
-  { id: 'benchmark', label: 'Procurement Benchmark', group: 'Planning' },
-  { id: 'consolidation', label: 'Master Materials List', group: 'Planning' },
-  { id: 'profitability', label: 'Profitability Center (Cash Flow & Variance)', group: 'Financials' },
-  { id: 'actual-cost', label: 'Actual Cost Ledger', group: 'Financials' },
-  { id: 'expense-ledger', label: 'Expense Ledger', group: 'Financials' },
-  { id: 'payroll-cost', label: 'Payroll Cost', group: 'Financials' },
-  { id: 'materials-control', label: 'Materials Control', group: 'Execution' },
-  { id: 'subcontracting', label: 'Subcontracting Control', group: 'Execution' },
-  { id: 'job-orders', label: 'Job Order Control', group: 'Execution' },
-  { id: 'accomplishment', label: 'Accomplishment & Earned Value', group: 'Billing' },
-  { id: 'billing', label: 'Billing & Collection', group: 'Billing' },
-  { id: 'variation-orders', label: 'Variation Orders', group: 'Management' },
-  { id: 'reports', label: 'Reports', group: 'Management' },
-  { id: 'audit-trail', label: 'Audit Trail', group: 'Management' },
-  { id: 'ai-assistant', label: 'AI Assistant', group: 'Management' },
-  { id: 'knowledge', label: 'Knowledge Base', group: 'Management' },
+const PROJECT_GROUPS = [
+  {
+    id: 'overview',
+    label: 'Overview',
+    defaultTab: 'summary',
+    tabs: [
+      { id: 'summary', label: 'Project Summary' },
+    ],
+  },
+  {
+    id: 'contract-boq',
+    label: 'Contract & BOQ',
+    defaultTab: 'awarded-boq',
+    tabs: [
+      { id: 'awarded-boq', label: 'Contract Value & BOQ' },
+      { id: 'benchmark', label: 'Procurement Benchmark' },
+      { id: 'consolidation', label: 'Master Materials List' },
+      { id: 'variation-orders', label: 'Variation Orders' },
+    ],
+  },
+  {
+    id: 'operations',
+    label: 'Operations',
+    defaultTab: 'materials-control',
+    tabs: [
+      { id: 'materials-control', label: 'Materials Control' },
+      { id: 'subcontracting', label: 'Subcontracting' },
+      { id: 'job-orders', label: 'Job Orders' },
+    ],
+  },
+  {
+    id: 'schedule-progress',
+    label: 'Schedule & Progress',
+    defaultTab: 'accomplishment',
+    tabs: [
+      { id: 'accomplishment', label: 'Accomplishments & Earned Value' },
+    ],
+  },
+  {
+    id: 'finance',
+    label: 'Finance',
+    defaultTab: 'profitability',
+    tabs: [
+      { id: 'profitability', label: 'Profitability & Cash Flow' },
+      { id: 'actual-cost', label: 'Actual Cost Ledger' },
+      { id: 'expense-ledger', label: 'Expense Ledger' },
+      { id: 'payroll-cost', label: 'Payroll Cost' },
+      { id: 'billing', label: 'Billing & Collection' },
+    ],
+  },
+  {
+    id: 'documents',
+    label: 'Documents',
+    defaultTab: 'documents',
+    tabs: [
+      { id: 'documents', label: 'Project Documents' },
+    ],
+  },
+  {
+    id: 'administration',
+    label: 'Administration',
+    defaultTab: 'team-access',
+    tabs: [
+      { id: 'team-access', label: 'Team Access' },
+      { id: 'reports', label: 'Reports' },
+      { id: 'audit-trail', label: 'Audit Trail' },
+      { id: 'ai-assistant', label: 'AI Assistant' },
+      { id: 'knowledge', label: 'Knowledge Base' },
+    ],
+  },
 ];
+
+const PROJECT_TABS = PROJECT_GROUPS.flatMap((g) =>
+  g.tabs.map((t) => ({ id: t.id, label: t.label, group: g.id }))
+);
 
 function escapeHtml(value: string | null | undefined): string {
   return String(value ?? '')
@@ -194,8 +248,33 @@ export default async function ProjectDetailsPage({
     );
   }
 
+  // Prioritize true priced Awarded BOQ documents over Program of Works (POW) summary sheets (§18)
+  const isPowSummaryDoc = (d: { fileName: string; metadataJson: unknown }) => {
+    if (/(?:^|[_\-\s])POW(?:$|[_\-\s.])/i.test(d.fileName)) return true;
+    const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[(d as any).id]);
+    const ver = m.awardedBoqVerification as { worksheetRoles?: Array<{ role?: string }> } | undefined;
+    return Boolean(
+      ver?.worksheetRoles &&
+        ver.worksheetRoles.length > 0 &&
+        ver.worksheetRoles.every((r) => r.role === 'PROGRAM_OF_WORKS' || r.role === 'DUPA_COST_ANALYSIS')
+    );
+  };
+  const pricedBoqDocs = (project.uboqSourceDocuments || []).filter((d) => {
+    if (isPowSummaryDoc(d)) return false;
+    const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+    const ver = m.awardedBoqVerification as { counts?: { payItems?: number } } | undefined;
+    return Number(ver?.counts?.payItems ?? 0) > 0;
+  });
+  const supportingPowDocs = (project.uboqSourceDocuments || []).filter((d) => isPowSummaryDoc(d));
+
   const latestBoqDoc =
+    pricedBoqDocs.find((d) => {
+      const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
+      return d.documentRole === 'CONTRACT_BOQ' || m.effectiveDocumentRole === 'CONTRACT_BOQ';
+    }) ??
+    pricedBoqDocs[0] ??
     project.uboqSourceDocuments?.find((d) => {
+      if (isPowSummaryDoc(d)) return false;
       const m = mergeDocumentMetadataWithOverlay(d.metadataJson, reprocessOverlays[d.id]);
       return d.documentRole === 'CONTRACT_BOQ' || m.effectiveDocumentRole === 'CONTRACT_BOQ';
     }) ??
@@ -479,30 +558,107 @@ export default async function ProjectDetailsPage({
         </div>
       </header>
 
-      {/* TABS NAVIGATION OVERHAUL */}
-      <div style={{ marginBottom: '30px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', paddingBottom: '15px', borderBottom: '1px solid var(--glass-border)' }}>
-          {PROJECT_TABS.map((t) => (
-            <Link 
-              key={t.id} 
-              href={`/projects/${project.id}?tab=${t.id}`} 
-              style={{ 
-                padding: '8px 14px', 
-                textDecoration: 'none', 
-                fontSize: '0.85rem',
-                borderRadius: '20px',
-                backgroundColor: tab === t.id ? 'var(--accent-color)' : 'rgba(255,255,255,0.05)',
-                color: tab === t.id ? '#000' : 'var(--text-secondary)', 
-                fontWeight: tab === t.id ? 'bold' : 'normal',
-                border: tab === t.id ? 'none' : '1px solid var(--glass-border)',
-                transition: 'all 0.2s'
-              }}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </div>
-      </div>
+      {/* 7 PERMANENT FUNCTIONAL GROUPS NAVIGATION (§7 — preserves all legacy ?tab= deep links) */}
+      {(() => {
+        const activeTabId = tab === 'overview' ? 'summary' : tab;
+        const activeGroup =
+          PROJECT_GROUPS.find((g) => g.tabs.some((t) => t.id === activeTabId)) || PROJECT_GROUPS[0];
+        return (
+          <div style={{ marginBottom: '18px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <nav aria-label="Project Command Center Groups" className="erp-tabs" data-testid="project-group-tabs">
+              {PROJECT_GROUPS.map((g) => {
+                const isActive = g.id === activeGroup.id;
+                return (
+                  <Link
+                    key={g.id}
+                    href={`/projects/${project.id}?tab=${g.defaultTab}`}
+                    className={`erp-tab ${isActive ? 'active' : ''}`}
+                    data-testid={`project-group-${g.id}`}
+                  >
+                    {g.label}
+                  </Link>
+                );
+              })}
+            </nav>
+            {(activeGroup.tabs.length > 1 || activeGroup.id === 'schedule-progress' || activeGroup.id === 'finance' || activeGroup.id === 'administration') && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }} data-testid="project-subtabs">
+                {activeGroup.tabs.map((t) => {
+                  const isActiveSub = t.id === activeTabId;
+                  return (
+                    <Link
+                      key={t.id}
+                      href={`/projects/${project.id}?tab=${t.id}`}
+                      style={{
+                        padding: '5px 12px',
+                        textDecoration: 'none',
+                        fontSize: '0.8rem',
+                        borderRadius: '999px',
+                        backgroundColor: isActiveSub ? 'rgba(0, 240, 255, 0.16)' : 'rgba(255,255,255,0.04)',
+                        color: isActiveSub ? '#67e8f9' : 'var(--text-secondary)',
+                        fontWeight: isActiveSub ? 700 : 500,
+                        border: isActiveSub ? '1px solid rgba(0, 240, 255, 0.45)' : '1px solid var(--glass-border)',
+                      }}
+                    >
+                      {t.label}
+                    </Link>
+                  );
+                })}
+                {activeGroup.id === 'schedule-progress' && (
+                  <Link
+                    href={`/projects/${project.id}/scheduling`}
+                    style={{
+                      padding: '5px 12px',
+                      textDecoration: 'none',
+                      fontSize: '0.8rem',
+                      borderRadius: '999px',
+                      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                      color: '#6ee7b7',
+                      fontWeight: 600,
+                      border: '1px solid rgba(16, 185, 129, 0.35)',
+                    }}
+                  >
+                    WBS / Gantt / PERT-CPM Scheduling →
+                  </Link>
+                )}
+                {activeGroup.id === 'finance' && (
+                  <Link
+                    href={`/collections`}
+                    style={{
+                      padding: '5px 12px',
+                      textDecoration: 'none',
+                      fontSize: '0.8rem',
+                      borderRadius: '999px',
+                      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                      color: '#6ee7b7',
+                      fontWeight: 600,
+                      border: '1px solid rgba(16, 185, 129, 0.35)',
+                    }}
+                  >
+                    Collections Register →
+                  </Link>
+                )}
+                {activeGroup.id === 'administration' && (
+                  <Link
+                    href={`/users`}
+                    style={{
+                      padding: '5px 12px',
+                      textDecoration: 'none',
+                      fontSize: '0.8rem',
+                      borderRadius: '999px',
+                      backgroundColor: 'rgba(139, 92, 246, 0.12)',
+                      color: '#c4b5fd',
+                      fontWeight: 600,
+                      border: '1px solid rgba(139, 92, 246, 0.35)',
+                    }}
+                  >
+                    User &amp; Access Center →
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {sourceReview && <aside style={{padding:16,marginBottom:16,border:'1px solid #64748b',borderRadius:10}}>
         <strong>{project.contractAmount && project.startDate ? 'Recorded project baseline' : 'Source review · Awaiting confirmation'}</strong>
@@ -783,6 +939,86 @@ export default async function ProjectDetailsPage({
 
       {tab === 'ai-assistant' && (
         <ProjectAIAssistantTab projectId={project.id} />
+      )}
+
+      {tab === 'documents' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', padding: '14px 16px', borderRadius: '10px', background: 'var(--bg-secondary)', border: '1px solid var(--glass-border)' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-primary)' }}>Centralized Project Document Vault</h3>
+              <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                Showing {projectSourceDocs.length} authorized encrypted vault record(s) linked to {project.name}.
+                {supportingPowDocs.length > 0 && ` Includes ${supportingPowDocs.length} Program of Works summary file(s) distinct from Approved BOQ.`}
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <Link href={`/projects/${project.id}/documents`} className="erp-btn erp-btn-primary erp-btn-sm">
+                Upload / Manage Intake
+              </Link>
+              <Link href="/documents" className="erp-btn erp-btn-secondary erp-btn-sm">
+                Open All Documents Center
+              </Link>
+            </div>
+          </div>
+          <div className="erp-table-wrap">
+            <div className="erp-table-scroll">
+              <table className="erp-table">
+                <thead>
+                  <tr>
+                    <th>Filename</th>
+                    <th>Role / Category</th>
+                    <th>Size</th>
+                    <th>Uploaded</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: 'right' }}>Download</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {projectSourceDocs.length === 0 ? (
+                    <tr><td colSpan={6} className="erp-table-empty">No vault documents uploaded for this project yet.</td></tr>
+                  ) : projectSourceDocs.map((d) => {
+                    const isPow = isPowSummaryDoc(d);
+                    return (
+                      <tr key={d.id}>
+                        <td style={{ fontWeight: 600 }}>{d.fileName}</td>
+                        <td>{isPow ? 'Program of Works (Summary)' : d.documentRole.replace(/_/g, ' ')}</td>
+                        <td>{Math.max(1, Math.round(d.byteSize / 1024))} KB</td>
+                        <td>{formatHumanDateUtc(d.createdAt)}</td>
+                        <td><span className="erp-badge" style={{ background: 'rgba(16,185,129,0.14)', borderColor: 'rgba(16,185,129,0.35)', color: '#6ee7b7', fontSize: '0.7rem', padding: '2px 7px' }}>Vaulted</span></td>
+                        <td style={{ textAlign: 'right' }}>
+                          <a href={`/api/projects/${project.id}/documents/${d.id}/download`} className="erp-btn erp-btn-ghost erp-btn-xs">
+                            Download
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(tab === 'summary' || tab === 'awarded-boq') && supportingPowDocs.length > 0 && (
+        <aside
+          data-testid="pow-summary-separation-note"
+          style={{
+            marginTop: '12px',
+            padding: '10px 14px',
+            borderRadius: '8px',
+            background: 'rgba(56, 189, 248, 0.08)',
+            border: '1px solid rgba(56, 189, 248, 0.3)',
+            color: '#bae6fd',
+            fontSize: '0.8rem',
+          }}
+        >
+          <strong>Source Classification Note:</strong> Supporting Program of Works file(s){' '}
+          <code>{supportingPowDocs.map((d) => d.fileName).join(', ')}</code> are classified as derived summary sheets and excluded from pay-item summation.
+          {latestBoqDoc && (
+            <> Active approved BOQ reconciliation uses <code>{latestBoqDoc.fileName}</code> ({boqVerification?.counts.payItems ?? 0} priced pay items).</>
+          )}
+        </aside>
       )}
 
       {(!tab || tab === 'overview' || tab === 'summary') && (

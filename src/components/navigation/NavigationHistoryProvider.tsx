@@ -7,7 +7,22 @@ const PUBLIC_AUTH_PREFIXES = ['/login', '/forgot-password', '/reset-password', '
 const TAB_ID_KEY = 'oserp_nav_tab_id_v1';
 const STACK_KEY_PREFIX = 'oserp_nav_stack_v1_';
 const SCROLL_KEY_PREFIX = 'oserp_nav_scroll_v1_';
+const SIDEBAR_SWITCH_FLAG = 'oserp_sidebar_switch_v1';
 const MAX_STACK = 40;
+
+/**
+ * Marks the next route transition as an explicit top-level sidebar module switch.
+ * Prevents unrelated preceding sidebar modules (e.g. Scheduling -> Payroll,
+ * Variation Orders -> Reports, Reports -> Documents) from becoming the Back destination (§5).
+ */
+export function markSidebarModuleSwitch() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(SIDEBAR_SWITCH_FLAG, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface NavEntry {
   url: string;
@@ -49,7 +64,7 @@ export function isSafeInternalUrl(url: string | null | undefined): boolean {
 }
 
 export function inferRouteLabel(pathname: string): string {
-  if (!pathname || pathname === '/') return 'Main ERP';
+  if (!pathname || pathname === '/') return 'Dashboard';
   if (pathname.startsWith('/executive/portfolio')) return 'Project Portfolio';
   if (pathname.startsWith('/executive/validation')) return 'AI Validation';
   if (pathname.startsWith('/executive/reports')) return 'AI Reports Library';
@@ -86,8 +101,8 @@ export function inferRouteLabel(pathname: string): string {
 }
 
 export function inferParentFallback(pathname: string): { href: string; label: string } {
-  if (!pathname || pathname === '/') return { href: '/', label: 'Main ERP' };
-  if (pathname.startsWith('/executive/home')) return { href: '/', label: 'Main ERP' };
+  if (!pathname || pathname === '/') return { href: '/', label: 'Dashboard' };
+  if (pathname.startsWith('/executive/home')) return { href: '/', label: 'Dashboard' };
   if (pathname.startsWith('/executive/')) return { href: '/executive/home', label: 'Executive Command Center' };
   if (/^\/procurement\/purchase-orders\/.+/.test(pathname)) return { href: '/procurement/purchase-orders', label: 'Purchase Orders' };
   if (/^\/procurement\/canvassing\/.+/.test(pathname)) return { href: '/procurement/canvassing', label: 'Canvassing' };
@@ -95,20 +110,32 @@ export function inferParentFallback(pathname: string): { href: string; label: st
   if (/^\/procurement\/.+/.test(pathname)) return { href: '/procurement', label: 'Procurement' };
   if (/^\/material-requests\/.+/.test(pathname)) return { href: '/material-requests', label: 'Material Requests' };
   if (/^\/deliveries\/.+/.test(pathname)) return { href: '/deliveries', label: 'Deliveries' };
+  if (/^\/inventory\/.+/.test(pathname)) return { href: '/inventory', label: 'Inventory' };
   if (/^\/supplier-payables\/.+/.test(pathname)) return { href: '/supplier-payables', label: 'Supplier Payables' };
   if (/^\/collections\/.+/.test(pathname)) return { href: '/collections', label: 'Collections' };
   if (/^\/petty-cash\/.+/.test(pathname)) return { href: '/petty-cash', label: 'Petty Cash' };
+  if (/^\/expenses\/.+/.test(pathname)) return { href: '/expenses', label: 'Expenses' };
+  if (/^\/finance\/.+/.test(pathname)) return { href: '/finance', label: 'Finance' };
+  if (/^\/subcontracting\/dashboard/.test(pathname)) return { href: '/', label: 'Dashboard' };
+  if (/^\/subcontracting\/.+/.test(pathname)) return { href: '/subcontracting/dashboard', label: 'Subcontracting' };
+  if (/^\/job-orders\/.+/.test(pathname)) return { href: '/job-orders', label: 'Job Orders' };
+  if (/^\/progress-billings\/.+/.test(pathname)) return { href: '/accomplishments', label: 'Accomplishments' };
+  if (/^\/accomplishments\/.+/.test(pathname)) return { href: '/accomplishments', label: 'Accomplishments' };
   if (/^\/payroll\/.+/.test(pathname)) return { href: '/payroll', label: 'Payroll' };
-  if (/^\/equipment\/.+/.test(pathname)) return { href: '/equipment', label: 'Equipment' };
+  if (/^\/payroll-payments\/.+/.test(pathname)) return { href: '/payroll', label: 'Payroll' };
+  if (/^\/workers\/.+/.test(pathname)) return { href: '/payroll', label: 'Payroll' };
+  if (/^\/equipment\/dashboard/.test(pathname)) return { href: '/', label: 'Dashboard' };
+  if (/^\/equipment\/.+/.test(pathname)) return { href: '/equipment/dashboard', label: 'Equipment' };
+  if (/^\/variation-orders\/.+/.test(pathname)) return { href: '/variation-orders', label: 'Variation Orders' };
   if (/^\/projects\/[^/]+\/.+/.test(pathname)) {
     const projectId = pathname.split('/')[2];
     return { href: `/projects/${projectId}`, label: 'Project Summary' };
   }
   if (/^\/projects\/.+/.test(pathname)) return { href: '/projects', label: 'Projects' };
-  if (/^\/users\/.+/.test(pathname)) return { href: '/users', label: 'Users' };
+  if (/^\/users\/.+/.test(pathname)) return { href: '/users', label: 'User Management' };
   if (/^\/admin\/.+/.test(pathname)) return { href: '/settings', label: 'Settings' };
   if (/^\/knowledge-center\/.+/.test(pathname)) return { href: '/knowledge-center', label: 'Knowledge Center' };
-  return { href: '/', label: 'Main ERP' };
+  return { href: '/', label: 'Dashboard' };
 }
 
 function getTabId(): string {
@@ -199,6 +226,18 @@ export function NavigationHistoryProvider({
 
     const stack = readStack();
 
+    // If user clicked a top-level sidebar module link, reset stack so unrelated preceding
+    // sidebar modules NEVER become the Back destination (§5).
+    let isSidebarSwitch = false;
+    try {
+      if (window.sessionStorage.getItem(SIDEBAR_SWITCH_FLAG) === '1') {
+        isSidebarSwitch = true;
+        window.sessionStorage.removeItem(SIDEBAR_SWITCH_FLAG);
+      }
+    } catch {
+      // ignore
+    }
+
     // Save scroll position of the previous top entry before pushing new route
     if (poppingRef.current) {
       poppingRef.current = false;
@@ -209,6 +248,19 @@ export function NavigationHistoryProvider({
           requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'auto' }));
         }
       }
+    } else if (isSidebarSwitch) {
+      if (pathname === '/') {
+        const homeStack: NavEntry[] = [{ url: '/', pathname: '/', label: 'Dashboard', scrollY: 0, ts: Date.now() }];
+        stack.length = 0;
+        stack.push(...homeStack);
+      } else {
+        stack.length = 0;
+        stack.push(
+          { url: '/', pathname: '/', label: 'Dashboard', scrollY: 0, ts: Date.now() },
+          { url: fullUrl, pathname, label: inferRouteLabel(pathname), scrollY: 0, ts: Date.now() }
+        );
+      }
+      writeStack(stack);
     } else {
       const top = stack[stack.length - 1];
       if (!top || top.url !== fullUrl) {

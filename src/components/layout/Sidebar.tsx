@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { logout } from '@/app/actions/auth';
+import { markSidebarModuleSwitch } from '@/components/navigation/NavigationHistoryProvider';
 
 const EXECUTIVE_ALLOWED_ROLES = new Set([
   'SYSTEM_ADMIN',
@@ -33,7 +34,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     if (isMobile) {
       document.documentElement.style.setProperty('--sidebar-width', '0px');
     } else {
-      document.documentElement.style.setProperty('--sidebar-width', isCollapsed ? '80px' : '280px');
+      document.documentElement.style.setProperty('--sidebar-width', isCollapsed ? '68px' : '232px');
       setMobileOpen(false);
     }
   }, [isCollapsed, isMobile]);
@@ -124,7 +125,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
       )}
 
       <aside style={{
-        width: isMobile ? '280px' : (isCollapsed ? '80px' : 'var(--sidebar-width)'),
+        width: isMobile ? '232px' : (isCollapsed ? '68px' : 'var(--sidebar-width)'),
         backgroundColor: 'var(--bg-secondary)',
         borderRight: '1px solid var(--glass-border)',
         position: 'fixed',
@@ -179,6 +180,7 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
             <div key={link.name}>
               <Link 
                 href={link.href} 
+                onClick={() => { markSidebarModuleSwitch(); if (isMobile) setMobileOpen(false); }}
                 style={{ 
                   display: 'flex',
                   alignItems: 'center',

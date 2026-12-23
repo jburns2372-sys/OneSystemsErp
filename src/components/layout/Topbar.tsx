@@ -67,8 +67,8 @@ export default async function Topbar() {
       display: 'flex',
       alignItems: 'center',
       flexWrap: 'wrap',
-      gap: '12px',
-      padding: '10px 24px',
+      gap: '10px',
+      padding: '8px 20px',
       position: 'sticky',
       top: 0,
       zIndex: 10

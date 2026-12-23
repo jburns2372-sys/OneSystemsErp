@@ -1,8 +1,18 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { deleteDocument } from '@/app/actions/documentActions';
+import {
+  ErpModuleShell,
+  ErpKpiStrip,
+  ErpFilterToolbar,
+  ErpDataTable,
+  ErpStatusBadge,
+  ErpDetailDrawer,
+  formatDateManila,
+  type ErpColumn,
+  type ErpTabItem,
+} from '@/components/erp';
 
 export type UnifiedDocumentItem = {
   id: string;
@@ -25,15 +35,14 @@ export type UnifiedDocumentItem = {
   canDownload?: boolean;
 };
 
+type DocTab = 'OVERVIEW' | 'ALL' | 'BY_PROJECT' | 'BY_MODULE' | 'VERIFICATION' | 'ARCHIVE';
+
 export default function DocumentDashboardClient({
   initialDocs,
   projects,
   activeProjectId,
-  isReadOnly = false,
   canViewVault = true,
-  canDownloadVault = true,
   canUploadVault = true,
-  actorRole = '',
 }: {
   initialDocs: UnifiedDocumentItem[];
   projects: Array<{ id: string; name: string; contractNumber?: string | null }>;
@@ -44,235 +53,299 @@ export default function DocumentDashboardClient({
   canUploadVault?: boolean;
   actorRole?: string;
 }) {
-  const [docs, setDocs] = useState<UnifiedDocumentItem[]>(initialDocs);
-  const [isPending, startTransition] = useTransition();
+  const [activeTab, setActiveTab] = useState<DocTab>('OVERVIEW');
   const [search, setSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [notice, setNotice] = useState<string | null>(null);
+  const [selectedDoc, setSelectedDoc] = useState<UnifiedDocumentItem | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
 
-  const handleDelete = async (id: string) => {
-    if (isReadOnly) return;
-    if (confirm('Are you sure you want to delete this legacy document?')) {
-      startTransition(async () => {
-        try {
-          await deleteDocument(id);
-          setDocs((prev) => prev.filter((d) => d.id !== id));
-          setNotice('Document deleted.');
-        } catch (err: any) {
-          setNotice(err?.message || 'Failed to delete document.');
-        }
-      });
-    }
-  };
+  const categories = useMemo(() => Array.from(new Set(initialDocs.map((d) => d.category))).sort(), [initialDocs]);
+  const modules = useMemo(
+    () => Array.from(new Set(initialDocs.map((d) => d.moduleName || d.category))).sort(),
+    [initialDocs]
+  );
 
-  const categories = Array.from(new Set(docs.map((d) => d.category))).sort();
+  const stats = useMemo(() => {
+    const vaultCount = initialDocs.filter((d) => d.source === 'VAULT').length;
+    const verifiedCount = initialDocs.filter((d) => d.isImmutable || Boolean(d.sha256Prefix)).length;
+    const archivedCount = initialDocs.filter((d) => /SUPERSEDED|ARCHIVE|REVISION/i.test(`${d.revisionLabel || ''} ${d.category}`)).length;
+    return { vaultCount, verifiedCount, archivedCount };
+  }, [initialDocs]);
 
-  const filteredDocs = docs.filter((d) => {
-    if (projectFilter !== 'ALL' && d.projectId !== projectFilter) return false;
-    if (categoryFilter !== 'ALL' && d.category !== categoryFilter) return false;
+  const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      d.title.toLowerCase().includes(q) ||
-      d.category.toLowerCase().includes(q) ||
-      d.projectName.toLowerCase().includes(q) ||
-      (d.documentRef || '').toLowerCase().includes(q) ||
-      (d.moduleName || '').toLowerCase().includes(q) ||
-      (d.transactionRef || '').toLowerCase().includes(q)
-    );
-  });
+    return initialDocs.filter((d) => {
+      if (activeTab === 'ARCHIVE' && !/SUPERSEDED|ARCHIVE|REVISION/i.test(`${d.revisionLabel || ''} ${d.category}`)) return false;
+      if (activeTab === 'VERIFICATION' && !d.sha256Prefix) return false;
+      if (projectFilter !== 'ALL' && d.projectId !== projectFilter) return false;
+      if (categoryFilter !== 'ALL' && d.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        d.title.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q) ||
+        d.projectName.toLowerCase().includes(q) ||
+        (d.documentRef || '').toLowerCase().includes(q) ||
+        (d.moduleName || '').toLowerCase().includes(q) ||
+        (d.transactionRef || '').toLowerCase().includes(q)
+      );
+    });
+  }, [initialDocs, activeTab, projectFilter, categoryFilter, search]);
 
   const formatSize = (bytes: number | null) => {
-    if (!bytes) return 'Unknown';
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / 1048576).toFixed(1) + ' MB';
+    if (!bytes) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1048576).toFixed(1)} MB`;
   };
 
   const uploadTargetProjectId =
     activeProjectId || (projectFilter !== 'ALL' ? projectFilter : projects[0]?.id || null);
 
+  const cols: ErpColumn<UnifiedDocumentItem>[] = [
+    {
+      key: 'title',
+      label: 'Document Title / Filename',
+      sortable: true,
+      render: (d) => (
+        <div>
+          <strong style={{ color: '#f8fafc' }}>{d.title}</strong>
+          {d.documentRef && <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Ref: {d.documentRef}</div>}
+        </div>
+      ),
+    },
+    { key: 'projectName', label: 'Project', sortable: true, render: (d) => d.projectName },
+    { key: 'category', label: 'Category / Type', sortable: true, render: (d) => d.category.replace(/_/g, ' ') },
+    { key: 'moduleName', label: 'Module / Tx Ref', render: (d) => d.transactionRef || d.moduleName || '—' },
+    { key: 'revisionLabel', label: 'Rev', align: 'center', render: (d) => d.revisionLabel || 'R0' },
+    { key: 'createdAt', label: 'Uploaded', sortable: true, sortValue: (d) => new Date(d.createdAt).getTime(), render: (d) => formatDateManila(d.createdAt) },
+    {
+      key: 'status',
+      label: 'Integrity',
+      render: (d) => (
+        <ErpStatusBadge label={d.sha256Prefix ? 'VAULT VERIFIED' : 'STORED'} tone={d.sha256Prefix ? 'success' : 'info'} size="xs" />
+      ),
+    },
+    {
+      key: 'actions',
+      label: 'Actions',
+      align: 'right',
+      render: (d) => (
+        <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+          <button type="button" className="erp-btn erp-btn-ghost erp-btn-xs" onClick={(e) => { e.stopPropagation(); setSelectedDoc(d); }}>
+            Details
+          </button>
+          {d.canDownload !== false && (
+            <a href={d.downloadUrl} className="erp-btn erp-btn-secondary erp-btn-xs" onClick={(e) => e.stopPropagation()}>
+              Download
+            </a>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const tabs: ErpTabItem[] = [
+    { id: 'OVERVIEW', label: 'Overview' },
+    { id: 'ALL', label: 'All Documents', badge: initialDocs.length },
+    { id: 'BY_PROJECT', label: 'By Project', badge: projects.length },
+    { id: 'BY_MODULE', label: 'By Module', badge: modules.length },
+    { id: 'VERIFICATION', label: 'Verification', badge: stats.verifiedCount },
+    { id: 'ARCHIVE', label: 'Archive', badge: stats.archivedCount },
+  ];
+
   return (
-    <div style={{ padding: '20px', color: 'var(--text-primary)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            type="text"
-            aria-label="Search documents"
-            placeholder="Search filename, ref, module, or transaction..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', width: '310px' }}
-          />
-          {projects.length > 1 && (
-            <select
-              aria-label="Filter by project"
-              value={projectFilter}
-              onChange={(e) => setProjectFilter(e.target.value)}
-              style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
-            >
-              <option value="ALL">All Authorized Projects ({projects.length})</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            aria-label="Filter by category"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
-          >
-            <option value="ALL">All Categories ({docs.length})</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-            Showing {filteredDocs.length} of {docs.length} document{docs.length === 1 ? '' : 's'}
-          </span>
-          {!isReadOnly && canUploadVault && uploadTargetProjectId && (
-            <Link
-              href={`/projects/${encodeURIComponent(uploadTargetProjectId)}/documents`}
-              style={{ padding: '10px 18px', backgroundColor: 'var(--accent-color)', color: '#000', borderRadius: '8px', textDecoration: 'none', fontWeight: 'bold', fontSize: '0.88rem' }}
-            >
-              + Upload to Project Vault
-            </Link>
-          )}
-        </div>
-      </div>
-
+    <ErpModuleShell
+      title="Document Management Center"
+      subtitle="Centralized encrypted private vault preserving document references, checksums, revisions, and bidirectional transaction links. Storage URLs and secrets are never exposed."
+      scopeLabel={activeProjectId ? projects.find((p) => p.id === activeProjectId)?.name || 'Selected Project' : `All Authorized Projects (${projects.length})`}
+      breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Documents' }]}
+      tabs={tabs}
+      activeTab={activeTab}
+      onTabChange={(id) => setActiveTab(id as DocTab)}
+      testId="documents-command-center"
+      actions={
+        canUploadVault && uploadTargetProjectId ? (
+          <Link href={`/projects/${uploadTargetProjectId}/documents`} className="erp-btn erp-btn-primary erp-btn-sm">
+            + Upload to Project Vault
+          </Link>
+        ) : undefined
+      }
+    >
       {!canViewVault && (
-        <div role="status" style={{ marginBottom: '14px', padding: '12px 14px', borderRadius: '8px', border: '1px solid rgba(245,158,11,0.45)', backgroundColor: 'rgba(245,158,11,0.12)', color: '#fde68a', fontSize: '0.88rem' }}>
-          Private project document vault access is restricted for role <strong>{actorRole || 'current role'}</strong> under the active <code>DOCUMENTS</code> RolePermission matrix.
+        <div className="erp-alert erp-alert-warning">
+          Encrypted vault access is restricted for your current role.
         </div>
       )}
 
-      {canViewVault && !canDownloadVault && (
-        <div role="status" style={{ marginBottom: '14px', padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(56,189,248,0.35)', backgroundColor: 'rgba(56,189,248,0.1)', color: '#bae6fd', fontSize: '0.85rem' }}>
-          View-only vault register: role <strong>{actorRole}</strong> holds <code>DOCUMENTS.canView</code> without <code>canDownloadAttachment</code>.
+      <ErpKpiStrip
+        items={[
+          { label: 'Authorized Documents', value: initialDocs.length, sublabel: `${stats.vaultCount} encrypted vault record(s)`, accent: 'cyan' },
+          { label: 'Authorized Projects', value: projects.length, accent: 'blue' },
+          { label: 'Document Categories', value: categories.length, accent: 'purple' },
+          { label: 'Checksum Verified', value: stats.verifiedCount, sublabel: 'SHA-256 recorded in vault', accent: 'green' },
+          { label: 'Superseded / Archived', value: stats.archivedCount, sublabel: 'Historical revisions retained', accent: 'neutral' },
+        ]}
+      />
+
+      {activeTab === 'BY_PROJECT' ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '12px' }}>
+          {projects.map((p) => {
+            const pDocs = initialDocs.filter((d) => d.projectId === p.id);
+            return (
+              <div key={p.id} className="erp-card">
+                <div className="erp-card-header">
+                  <h3 className="erp-section-title">{p.name}</h3>
+                  <ErpStatusBadge label={`${pDocs.length} DOCS`} tone="info" size="xs" />
+                </div>
+                <p className="erp-empty-inline">Click to filter all vault documents or open project intake.</p>
+                <div className="erp-quick-actions">
+                  <button type="button" className="erp-btn erp-btn-secondary erp-btn-xs" onClick={() => { setProjectFilter(p.id); setActiveTab('ALL'); }}>
+                    Filter Register
+                  </button>
+                  <Link href={`/projects/${p.id}/documents`} className="erp-btn erp-btn-primary erp-btn-xs">
+                    Open Vault Intake →
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
         </div>
+      ) : activeTab === 'BY_MODULE' ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: '12px' }}>
+          {modules.map((m) => {
+            const cnt = initialDocs.filter((d) => (d.moduleName || d.category) === m).length;
+            return (
+              <div key={m} className="erp-card">
+                <div className="erp-card-header">
+                  <strong style={{ fontSize: '0.88rem' }}>{m.replace(/_/g, ' ')}</strong>
+                  <ErpStatusBadge label={String(cnt)} tone="neutral" size="xs" />
+                </div>
+                <button type="button" className="erp-btn erp-btn-ghost erp-btn-xs" onClick={() => { setSearch(m); setActiveTab('ALL'); }}>
+                  View Documents →
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <>
+          <ErpFilterToolbar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search filename, ref, module, or transaction…"
+            filters={[
+              {
+                id: 'project',
+                label: 'Filter project',
+                value: projectFilter,
+                onChange: setProjectFilter,
+                options: [
+                  { value: 'ALL', label: `All Projects (${projects.length})` },
+                  ...projects.map((p) => ({ value: p.id, label: p.name })),
+                ],
+              },
+              {
+                id: 'category',
+                label: 'Filter category',
+                value: categoryFilter,
+                onChange: setCategoryFilter,
+                options: [
+                  { value: 'ALL', label: `All Categories (${categories.length})` },
+                  ...categories.map((c) => ({ value: c, label: c.replace(/_/g, ' ') })),
+                ],
+              },
+            ]}
+            resultCount={`${filteredDocs.length} document(s)`}
+            onReset={() => { setSearch(''); setProjectFilter('ALL'); setCategoryFilter('ALL'); }}
+          />
+          <ErpDataTable
+            columns={cols}
+            rows={filteredDocs}
+            onRowClick={(d) => setSelectedDoc(d)}
+            emptyMessage="No authorized documents match the current filters."
+            testId="documents-master-table"
+          />
+        </>
       )}
 
-      {notice && (
-        <div role="status" style={{ marginBottom: '14px', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--glass-border)', backgroundColor: 'rgba(56,189,248,0.12)', color: 'var(--text-primary)' }}>
-          {notice}
-        </div>
-      )}
+      <ErpDetailDrawer
+        open={Boolean(selectedDoc)}
+        title={selectedDoc?.title || ''}
+        subtitle={selectedDoc ? `${selectedDoc.projectName} · ${selectedDoc.category.replace(/_/g, ' ')}` : ''}
+        onClose={() => { setSelectedDoc(null); setShowPreview(false); }}
+        headerActions={
+          selectedDoc && selectedDoc.canDownload !== false && (
+            <a href={selectedDoc.downloadUrl} className="erp-btn erp-btn-primary erp-btn-xs">
+              Download
+            </a>
+          )
+        }
+        testId="document-detail-drawer"
+      >
+        {selectedDoc && (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.83rem' }}>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Uploaded By:</span> <strong>{selectedDoc.uploaderName}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Upload Date:</span> <strong>{formatDateManila(selectedDoc.createdAt, true)}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>File Size:</span> <strong>{formatSize(selectedDoc.fileSize)}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Revision:</span> <strong>{selectedDoc.revisionLabel || 'R0'}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Module:</span> <strong>{selectedDoc.moduleName || '—'}</strong></div>
+              <div><span style={{ color: 'var(--text-secondary)' }}>Transaction Ref:</span> <strong>{selectedDoc.transactionRef || '—'}</strong></div>
+            </div>
 
-      <div style={{ backgroundColor: 'var(--bg-secondary)', borderRadius: '12px', border: '1px solid var(--glass-border)', overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
-          <thead>
-            <tr style={{ backgroundColor: 'rgba(255,255,255,0.05)', borderBottom: '1px solid var(--glass-border)' }}>
-              <th style={{ padding: '13px 14px' }}>Document &amp; Reference</th>
-              <th style={{ padding: '13px 14px' }}>Project</th>
-              <th style={{ padding: '13px 14px' }}>Category &amp; Module</th>
-              <th style={{ padding: '13px 14px' }}>Size / Integrity</th>
-              <th style={{ padding: '13px 14px' }}>Uploaded</th>
-              <th style={{ padding: '13px 14px', textAlign: 'center' }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredDocs.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ padding: '30px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                  No documents match the current scope or filter.
-                </td>
-              </tr>
-            ) : (
-              filteredDocs.map((doc) => (
-                <tr key={`${doc.source}-${doc.id}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                  <td style={{ padding: '12px 14px' }}>
-                    <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {doc.title}
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                      {doc.documentRef ? `Ref: ${doc.documentRef}` : `ID: ${doc.id.slice(0, 12)}`}
-                      {doc.revisionLabel ? ` · ${doc.revisionLabel}` : ''}
-                      {doc.transactionRef ? ` · Tx: ${doc.transactionRef}` : ''}
-                    </div>
-                  </td>
-                  <td style={{ padding: '12px 14px', color: 'var(--text-primary)' }}>
-                    {doc.projectVaultUrl ? (
-                      <Link href={doc.projectVaultUrl} style={{ color: '#7dd3fc', textDecoration: 'none', fontWeight: 600 }}>
-                        {doc.projectName}
-                      </Link>
-                    ) : (
-                      doc.projectName
-                    )}
-                  </td>
-                  <td style={{ padding: '12px 14px' }}>
-                    <span style={{ display: 'inline-block', padding: '3px 8px', backgroundColor: 'rgba(0,240,255,0.1)', color: 'var(--accent-color)', borderRadius: '4px', fontSize: '0.78rem', fontWeight: 600 }}>
-                      {doc.category}
-                    </span>
-                    {doc.moduleName && (
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '3px' }}>
-                        Module: {doc.moduleName}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: '12px 14px', color: 'var(--text-secondary)' }}>
-                    <div>{formatSize(doc.fileSize)}</div>
-                    {doc.sha256Prefix && (
-                      <div style={{ fontSize: '0.74rem', fontFamily: 'monospace' }}>
-                        SHA {doc.sha256Prefix}…
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: '12px 14px', color: 'var(--text-secondary)' }}>
-                    <div suppressHydrationWarning>{new Date(doc.createdAt).toLocaleDateString('en-US', { timeZone: 'Asia/Manila' })}</div>
-                    <div style={{ fontSize: '0.76rem' }}>{doc.uploaderName}</div>
-                  </td>
-                  <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      {((doc.source === 'LEGACY' && !isReadOnly) || (doc.source === 'VAULT' && (doc.canDownload ?? canDownloadVault))) ? (
-                        <a
-                          href={doc.downloadUrl}
-                          style={{ padding: '6px 12px', backgroundColor: 'transparent', color: 'var(--accent-color)', border: '1px solid var(--accent-color)', borderRadius: '4px', textDecoration: 'none', fontSize: '0.82rem', fontWeight: 600 }}
-                        >
-                          Download
-                        </a>
-                      ) : (
-                        <span
-                          style={{ padding: '6px 10px', backgroundColor: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', border: '1px solid var(--glass-border)', borderRadius: '4px', fontSize: '0.78rem' }}
-                        >
-                          View Only
-                        </span>
-                      )}
-                      {doc.projectVaultUrl && (
-                        <Link
-                          href={doc.projectVaultUrl}
-                          style={{ padding: '6px 10px', backgroundColor: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--glass-border)', borderRadius: '4px', textDecoration: 'none', fontSize: '0.82rem' }}
-                        >
-                          Vault
-                        </Link>
-                      )}
-                      {!isReadOnly && doc.source === 'LEGACY' && !doc.isImmutable && (
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(doc.id)}
-                          disabled={isPending}
-                          style={{ padding: '6px 10px', backgroundColor: 'transparent', color: '#ef4444', border: '1px solid #ef4444', borderRadius: '4px', cursor: isPending ? 'not-allowed' : 'pointer', fontSize: '0.82rem' }}
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {selectedDoc.projectVaultUrl && (
+                <Link href={selectedDoc.projectVaultUrl} className="erp-btn erp-btn-secondary erp-btn-sm">
+                  Open in Project Vault →
+                </Link>
+              )}
+              {selectedDoc.canDownload !== false && /\.(png|jpe?g|webp|pdf)$/i.test(selectedDoc.title) && (
+                <button
+                  type="button"
+                  className="erp-btn erp-btn-primary erp-btn-sm"
+                  data-testid="btn-toggle-doc-preview"
+                  onClick={() => setShowPreview((v) => !v)}
+                >
+                  {showPreview ? 'Hide Preview' : 'Toggle In-App Preview'}
+                </button>
+              )}
+            </div>
+
+            {showPreview && selectedDoc.canDownload !== false && (
+              <div className="erp-card" style={{ padding: '10px' }} data-testid="doc-inline-preview">
+                {/\.(png|jpe?g|webp)$/i.test(selectedDoc.title) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={selectedDoc.downloadUrl}
+                    alt={selectedDoc.title}
+                    style={{ maxWidth: '100%', maxHeight: '420px', objectFit: 'contain', borderRadius: '6px' }}
+                  />
+                ) : (
+                  <iframe
+                    src={selectedDoc.downloadUrl}
+                    title={selectedDoc.title}
+                    style={{ width: '100%', height: '420px', border: '1px solid var(--glass-border)', borderRadius: '6px', background: '#0f172a' }}
+                  />
+                )}
+              </div>
             )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+
+            <details className="erp-card" style={{ padding: '12px' }}>
+              <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem', color: '#67e8f9' }}>
+                Technical Provenance &amp; Integrity Details
+              </summary>
+              <div style={{ marginTop: '10px', fontSize: '0.78rem', color: '#94a3b8', display: 'grid', gap: '4px' }}>
+                <div>Document ID: <code>{selectedDoc.id}</code></div>
+                <div>Storage Source: <code>{selectedDoc.source === 'VAULT' ? 'Encrypted Private Vault' : 'Legacy Record'}</code></div>
+                <div>SHA-256 Prefix: <code>{selectedDoc.sha256Prefix || 'N/A'}</code></div>
+                <div>Immutable Lock: <code>{selectedDoc.isImmutable ? 'YES' : 'NO'}</code></div>
+                <div style={{ color: '#64748b' }}>Private storage URLs and encryption keys are never exposed to the browser.</div>
+              </div>
+            </details>
+          </>
+        )}
+      </ErpDetailDrawer>
+    </ErpModuleShell>
   );
 }

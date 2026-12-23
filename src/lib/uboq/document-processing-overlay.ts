@@ -1,4 +1,5 @@
 import {
+  isAuthoritativeContractSourceDoc,
   reconcileProjectContractDocuments,
   type CrossDocumentReconciliationReport,
   type ExtractedContractDocument,
@@ -12,9 +13,18 @@ export interface MinimalSourceDocumentForOverlay {
   readonly metadataJson: unknown;
 }
 
+export interface OperationalDateEvidenceItem {
+  readonly id: string;
+  readonly fileName: string;
+  readonly documentRole: string;
+  readonly extractedDate: string | null;
+  readonly detectedKind: string;
+}
+
 export interface ProjectContractExtractionSummary {
   readonly overlaysByDocId: Record<string, Record<string, unknown>>;
   readonly reconciliation: CrossDocumentReconciliationReport | null;
+  readonly operationalDateEvidence: ReadonlyArray<OperationalDateEvidenceItem>;
   readonly needsConfirmationDocs: ReadonlyArray<{
     readonly id: string;
     readonly fileName: string;
@@ -90,6 +100,7 @@ export function buildProjectContractExtractionSummary(
   explicitBoqRecalculatedTotal?: number | null
 ): ProjectContractExtractionSummary {
   const extractedContractDocs: ExtractedContractDocument[] = [];
+  const operationalDateEvidence: OperationalDateEvidenceItem[] = [];
   const needsConfirmationDocs: Array<{
     id: string;
     fileName: string;
@@ -105,7 +116,32 @@ export function buildProjectContractExtractionSummary(
   for (const doc of documents) {
     const meta = mergeDocumentMetadataWithOverlay(doc.metadataJson, overlaysByDocId[doc.id]);
     if (meta.contractExtraction && typeof meta.contractExtraction === 'object') {
-      extractedContractDocs.push(meta.contractExtraction as ExtractedContractDocument);
+      const ce = meta.contractExtraction as ExtractedContractDocument;
+      const effectiveRole =
+        typeof meta.effectiveDocumentRole === 'string' ? meta.effectiveDocumentRole : doc.documentRole;
+      if (
+        isAuthoritativeContractSourceDoc({
+          fileName: doc.fileName,
+          documentRole: doc.documentRole,
+          effectiveRole,
+          extractedKind: ce.detectedKind,
+        })
+      ) {
+        extractedContractDocs.push(ce);
+      } else {
+        const opDate =
+          ce.fields?.awardDate?.value ||
+          ce.fields?.commencementDate?.value ||
+          ce.fields?.completionDate?.value ||
+          null;
+        operationalDateEvidence.push({
+          id: doc.id,
+          fileName: doc.fileName,
+          documentRole: effectiveRole,
+          extractedDate: opDate,
+          detectedKind: ce.detectedKind || 'OPERATIONAL',
+        });
+      }
     }
     if (meta.projectRelevance && typeof meta.projectRelevance === 'object') {
       const rel = meta.projectRelevance as DocumentRelevanceAssessment;
@@ -115,11 +151,17 @@ export function buildProjectContractExtractionSummary(
     }
     if (
       boqRecalculatedTotal === null &&
+      !/(?:^|[_\-\s])POW(?:$|[_\-\s.])/i.test(doc.fileName) &&
       meta.awardedBoqVerification &&
       typeof meta.awardedBoqVerification === 'object'
     ) {
-      const rt = (meta.awardedBoqVerification as { recalculatedTotal?: unknown }).recalculatedTotal;
-      if (typeof rt === 'number' && Number.isFinite(rt) && rt > 0) {
+      const ver = meta.awardedBoqVerification as {
+        recalculatedTotal?: unknown;
+        counts?: { payItems?: unknown };
+      };
+      const rt = ver.recalculatedTotal;
+      const payItems = Number(ver.counts?.payItems ?? 0);
+      if (typeof rt === 'number' && Number.isFinite(rt) && rt > 0 && payItems > 0) {
         boqRecalculatedTotal = rt;
       }
     }
@@ -133,6 +175,7 @@ export function buildProjectContractExtractionSummary(
   return {
     overlaysByDocId,
     reconciliation,
+    operationalDateEvidence,
     needsConfirmationDocs,
     boqRecalculatedTotal,
   };

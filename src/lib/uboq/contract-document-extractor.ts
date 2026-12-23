@@ -1277,3 +1277,45 @@ export function reconcileProjectContractDocuments(
     documents,
   };
 }
+
+const OPERATIONAL_NON_CONTRACT_ROLES = new Set([
+  'PROCUREMENT',
+  'FINANCIAL_EVIDENCE',
+  'PROGRESS_EVIDENCE',
+  'SCHEDULE',
+  'DUPA',
+  'AGENCY_ESTIMATE',
+  'TECHNICAL_SPEC',
+]);
+
+const OPERATIONAL_NON_CONTRACT_FILENAME_RX =
+  /(?:^|[_\-\s])(DR[-_A-Z0-9]*|POD|Delivery|Invoice|Receipt|Quote|Quotation|Payroll|PettyCash|Accomplishment|Inspection|Progress_Photo|Subcontract|Retention|VO[-_]|POW|AgencyDirectEstimate|Gantt|SCurve)(?:$|[_\-\s.])/i;
+
+const AUTHORITATIVE_CONTRACT_KINDS = new Set<ContractDocumentKind>([
+  'CONTRACT_AGREEMENT',
+  'NOTICE_OF_AWARD',
+  'NOTICE_TO_PROCEED',
+  'AWARDED_BOQ',
+]);
+
+/**
+ * Determines whether a stored document is an authoritative contract/notice source eligible
+ * to establish or conflict with contract dates, references, or awarded amounts (§18).
+ * Delivery receipts, POD photos, invoices, quotes, payroll, and POW summaries are preserved
+ * as operational evidence and must NEVER overwrite or falsely conflict with contract dates.
+ */
+export function isAuthoritativeContractSourceDoc(doc: {
+  fileName: string;
+  documentRole: string;
+  effectiveRole?: string | null;
+  extractedKind?: ContractDocumentKind | string | null;
+}): boolean {
+  const role = String(doc.effectiveRole || doc.documentRole || '').trim().toUpperCase();
+  if (role.includes(':REVIEW_REVISION:')) return false;
+  if (OPERATIONAL_NON_CONTRACT_ROLES.has(role)) return false;
+  if (OPERATIONAL_NON_CONTRACT_FILENAME_RX.test(String(doc.fileName || ''))) return false;
+  if (doc.extractedKind && !AUTHORITATIVE_CONTRACT_KINDS.has(doc.extractedKind as ContractDocumentKind)) {
+    return false;
+  }
+  return ['CONTRACT', 'CONTRACT_BOQ', 'NOA', 'NTP', 'AWARDED_BOQ'].includes(role) || AUTHORITATIVE_CONTRACT_KINDS.has(doc.extractedKind as ContractDocumentKind);
+}

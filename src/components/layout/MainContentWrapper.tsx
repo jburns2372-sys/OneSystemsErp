@@ -33,36 +33,49 @@ export default function MainContentWrapper({
   const isSecurity = pathname.startsWith('/admin/security');
   const isRootDashboard = pathname === '/';
 
-  // Show main sidebar everywhere except inside the executive command center (and we keep sidebar for security, but hide topbar)
   const showMainSidebar = !isExecutive;
   const showTopbar = showMainSidebar && !isSecurity;
   const sidebarWidthVar = showMainSidebar ? 'var(--sidebar-width)' : '0px';
   const removePadding = isExecutive || isSecurity;
-  // Automatic universal Back navigation bar on every non-root, non-executive authenticated page (including SOC)
   const showUniversalBackBar = !isExecutive && !isRootDashboard;
 
   return (
     <Suspense fallback={null}>
       <NavigationHistoryProvider userId={user?.id || null}>
         {showMainSidebar && <Sidebar permissions={permissions} user={user} />}
-        <div style={{ marginLeft: sidebarWidthVar, display: 'flex', flexDirection: 'column', minHeight: '100vh', transition: 'margin-left 0.3s ease' }}>
+        <div
+          className="erp-shell-content"
+          style={{
+            marginLeft: sidebarWidthVar,
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: '100vh',
+            minWidth: 0,
+            overflowX: 'clip',
+            transition: 'margin-left 0.25s ease',
+          }}
+        >
           {showTopbar && topbar}
-          <main style={{ padding: removePadding ? '0px' : '30px', flex: 1, backgroundColor: 'var(--bg-primary)' }}>
+          <main
+            className={removePadding ? 'erp-main-flush' : 'erp-main-content'}
+            style={{ flex: 1, backgroundColor: 'var(--bg-primary)', minWidth: 0 }}
+          >
             {showUniversalBackBar && (
               <div
                 data-testid="universal-nav-bar"
-                className="no-print-nav"
+                className="no-print-nav erp-back-strip"
                 style={{
                   position: 'sticky',
-                  top: showTopbar ? 'calc(var(--header-height) + 4px)' : '8px',
+                  top: showTopbar ? 'var(--header-height)' : '0px',
                   zIndex: 9,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'flex-start',
-                  gap: '12px',
-                  marginBottom: isSecurity ? '0px' : '16px',
-                  padding: isSecurity ? '12px 20px' : '4px 0',
-                  backgroundColor: isSecurity ? 'rgba(6, 6, 12, 0.92)' : 'transparent',
+                  gap: '10px',
+                  marginBottom: isSecurity ? '0px' : '12px',
+                  padding: isSecurity ? '10px 20px' : '4px 0 6px',
+                  backgroundColor: isSecurity ? 'rgba(6, 6, 12, 0.94)' : 'rgba(6, 6, 12, 0.88)',
+                  backdropFilter: 'blur(8px)',
                 }}
               >
                 <UniversalBackButton variant="dark" />

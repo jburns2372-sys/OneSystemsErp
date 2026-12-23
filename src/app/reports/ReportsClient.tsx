@@ -1,152 +1,378 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import {
+  ErpModuleShell,
+  ErpKpiStrip,
+  ErpFilterToolbar,
+  ErpStatusBadge,
+  formatPhp,
+  formatDateManila,
+  formatRoleLabel,
+  formatPayrollPeriodType,
+  type ErpTabItem,
+} from '@/components/erp';
 
-export default function ReportsClient({ financialData, projectData, inventoryData }: { financialData: any, projectData: any, inventoryData: any }) {
-  const [activeTab, setActiveTab] = useState('FINANCIAL');
+type ReportGroup = 'executive' | 'financial' | 'operational' | 'progress' | 'resource' | 'compliance';
 
-  const handlePrint = () => {
-    window.print();
+export default function ReportsClient({
+  financialData,
+  projectData = [],
+  inventoryData = [],
+  scopeLabel = 'All Authorized Projects',
+  scopeMode = 'Portfolio',
+  activeProjectId = null,
+  authorizedProjects = [],
+  access = { isAdmin: false, canViewPayroll: false, canViewEquipment: false },
+  extraData = {},
+}: {
+  financialData: any;
+  projectData: any[];
+  inventoryData: any[];
+  scopeLabel?: string;
+  scopeMode?: string;
+  activeProjectId?: string | null;
+  authorizedProjects?: Array<{ id: string; name: string }>;
+  access?: { isAdmin: boolean; canViewPayroll: boolean; canViewEquipment: boolean };
+  extraData?: Record<string, any[]>;
+}) {
+  const searchParams = useSearchParams();
+  const initialParam = (searchParams?.get('group') || 'financial').toLowerCase() as ReportGroup;
+  const validGroups: ReportGroup[] = ['executive', 'financial', 'operational', 'progress', 'resource', 'compliance'];
+  const [group, setGroup] = useState<ReportGroup>(validGroups.includes(initialParam) ? initialParam : 'financial');
+  const [search, setSearch] = useState('');
+  const [opView, setOpView] = useState<'PROCUREMENT' | 'INVENTORY' | 'ISSUANCE' | 'SUBCONTRACT'>('PROCUREMENT');
+  const [compView, setCompView] = useState<'DOCUMENTS' | 'USERS' | 'ASSIGNMENTS' | 'AUDIT'>('DOCUMENTS');
+
+  const finRows: any[] = Array.isArray(financialData?.projectFinancials) ? financialData.projectFinancials : [];
+  const totalRevised = finRows.reduce((s, r) => s + Number(r.revisedContract ?? r.budget ?? 0), 0);
+  const totalActual = finRows.reduce((s, r) => s + Number(r.actualCostConsumedAccrual ?? r.expenses ?? 0), 0);
+  const totalLedger = finRows.reduce((s, r) => s + Number(r.deliveredLedgerTotal ?? 0), 0);
+  const totalBilled = finRows.reduce((s, r) => s + Number(r.totalBilled ?? 0), 0);
+  const totalCollected = finRows.reduce((s, r) => s + Number(r.totalCollected ?? 0), 0);
+  const totalReceivables = finRows.reduce((s, r) => s + Number(r.receivables ?? 0), 0);
+  const totalPayables = Number(financialData?.globalOutstandingPayables || 0);
+  const supplierPayables = Number(financialData?.globalSupplierPayables || 0);
+  const subcontractPayables = Number(financialData?.globalSubcontractPayables || 0);
+
+  const exportCsv = (filename: string, headers: string[], rows: Array<Array<string | number>>) => {
+    const metaHeader = [
+      [`OneSystemsERP Report: ${filename}`],
+      [`Scope: ${scopeLabel} (${scopeMode})`],
+      [`Generated (Asia/Manila): ${new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}`],
+      [`Currency: PHP`],
+      [],
+    ];
+    const body = [headers, ...rows];
+    const csv = [...metaHeader, ...body]
+      .map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${filename.replace(/\s+/g, '_')}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
-  const formatCurrency = (val: number) => `₱ ${val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const tabs: ErpTabItem[] = [
+    { id: 'executive', label: '1. Executive Reports' },
+    { id: 'financial', label: '2. Financial Reports' },
+    { id: 'operational', label: '3. Operational Reports' },
+    { id: 'progress', label: '4. Progress & Scheduling' },
+    { id: 'resource', label: '5. Resource Reports' },
+    { id: 'compliance', label: '6. Compliance & Admin' },
+  ];
+
+  const q = search.trim().toLowerCase();
+  const matchQ = (obj: any) => !q || JSON.stringify(obj).toLowerCase().includes(q);
+  const exportTargetPid = activeProjectId || authorizedProjects[0]?.id || '';
+
+  const filteredFin = useMemo(() => finRows.filter(matchQ), [finRows, q]);
+  const filteredProj = useMemo(() => (projectData || []).filter(matchQ), [projectData, q]);
+  const filteredInv = useMemo(() => (inventoryData || []).filter(matchQ), [inventoryData, q]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      
-      {/* Hide controls when printing */}
-      <style dangerouslySetInnerHTML={{__html: `
-        @media print {
-          .no-print { display: none !important; }
-          .print-area { background: #fff !important; color: #000 !important; }
-          .print-area table { border-collapse: collapse; width: 100%; color: #000 !important; }
-          .print-area th, .print-area td { border: 1px solid #000 !important; padding: 8px !important; color: #000 !important; }
-          body { background: #fff !important; }
-        }
-      `}} />
+    <ErpModuleShell
+      title="Analytics & Reports Center"
+      subtitle="Six authoritative report groups reconciled with live ERP records. Print to PDF or export CSV/Excel/PDF matching on-screen scope and filters."
+      scopeLabel={scopeLabel}
+      scopeMode={scopeMode}
+      breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Reports' }]}
+      tabs={tabs}
+      activeTab={group}
+      onTabChange={(id) => { setGroup(id as ReportGroup); setSearch(''); }}
+      testId="reports-command-center"
+      actions={
+        <>
+          <a
+            href={`/api/reports/export?group=${encodeURIComponent(group === 'operational' ? 'operational' : group === 'compliance' ? 'compliance' : 'financial')}`}
+            className="erp-btn erp-btn-secondary erp-btn-sm no-print-nav"
+            data-testid="btn-export-reports-xlsx"
+          >
+            Export Excel (.xlsx)
+          </a>
+          <button
+            type="button"
+            className="erp-btn erp-btn-secondary erp-btn-sm no-print-nav"
+            onClick={() =>
+              exportCsv(
+                `OneSystemsERP_${group}_report`,
+                group === 'financial' || group === 'executive'
+                  ? ['Project', 'Status', 'Original Contract', 'Approved VOs', 'Revised Contract', 'Actual Cost (Accrual)', 'Delivered Ledger Basis', 'Billed', 'Collected', 'Receivables', 'Subcon Payables']
+                  : ['Project', 'Status', 'Accomplishment %'],
+                group === 'financial' || group === 'executive'
+                  ? filteredFin.map((r) => [r.projectName, r.status, r.originalContract ?? r.budget, r.approvedVariations ?? 0, r.revisedContract ?? r.budget, r.actualCostConsumedAccrual ?? r.expenses, r.deliveredLedgerTotal ?? 0, r.totalBilled ?? 0, r.totalCollected ?? 0, r.receivables ?? 0, r.subcontractPayables ?? 0])
+                  : filteredProj.map((p) => [p.projectName, p.status, Number(p.accomplishment || 0).toFixed(2)])
+              )
+            }
+          >
+            Export CSV
+          </button>
+          <button type="button" className="erp-btn erp-btn-primary erp-btn-sm no-print-nav" onClick={() => window.print()}>
+            Print to PDF
+          </button>
+        </>
+      }
+    >
+      <style dangerouslySetInnerHTML={{
+        __html: `
+          @media print {
+            .no-print-nav, .erp-tabs, .erp-toolbar { display: none !important; }
+            .erp-table-wrap, .erp-card, .erp-kpi-card { background: #fff !important; color: #000 !important; border-color: #cbd5e1 !important; }
+            .erp-table th, .erp-table td { color: #000 !important; border-color: #cbd5e1 !important; }
+          }
+        `,
+      }} />
 
-      <div className="no-print" style={{ display: 'flex', gap: '10px', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '10px', background: 'rgba(0,0,0,0.2)', padding: '5px', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
-          <button 
-            onClick={() => setActiveTab('FINANCIAL')}
-            style={{ background: activeTab === 'FINANCIAL' ? 'var(--accent-color)' : 'transparent', color: activeTab === 'FINANCIAL' ? '#000' : 'var(--text-secondary)', border: 'none', padding: '10px 24px', borderRadius: '8px', cursor: 'pointer', fontWeight: activeTab === 'FINANCIAL' ? 'bold' : 'normal', transition: 'all 0.2s' }}
-          >
-            Financial Overview
-          </button>
-          <button 
-            onClick={() => setActiveTab('PROJECTS')}
-            style={{ background: activeTab === 'PROJECTS' ? 'var(--accent-color)' : 'transparent', color: activeTab === 'PROJECTS' ? '#000' : 'var(--text-secondary)', border: 'none', padding: '10px 24px', borderRadius: '8px', cursor: 'pointer', fontWeight: activeTab === 'PROJECTS' ? 'bold' : 'normal', transition: 'all 0.2s' }}
-          >
-            Project Accomplishments
-          </button>
-          <button 
-            onClick={() => setActiveTab('INVENTORY')}
-            style={{ background: activeTab === 'INVENTORY' ? 'var(--accent-color)' : 'transparent', color: activeTab === 'INVENTORY' ? '#000' : 'var(--text-secondary)', border: 'none', padding: '10px 24px', borderRadius: '8px', cursor: 'pointer', fontWeight: activeTab === 'INVENTORY' ? 'bold' : 'normal', transition: 'all 0.2s' }}
-          >
-            Inventory Valuation
-          </button>
-        </div>
-        
-        <button 
-          onClick={handlePrint}
-          style={{ padding: '12px 24px', background: 'var(--bg-dark)', color: '#fff', border: '1px solid var(--glass-border)', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}
-        >
-          🖨️ Print to PDF
-        </button>
-      </div>
+      <ErpKpiStrip
+        items={[
+          { label: 'Revised Contract', value: formatPhp(totalRevised), sublabel: 'Original + approved VOs', accent: 'cyan' },
+          { label: 'Actual Cost (Accrual)', value: formatPhp(totalActual), sublabel: 'Matches Project Summary', accent: 'red' },
+          { label: 'Delivered Ledger Basis', value: formatPhp(totalLedger), sublabel: 'Distinct from consumed cost', accent: 'neutral' },
+          { label: 'Billed / Collected', value: formatPhp(totalBilled), sublabel: `Collected: ${formatPhp(totalCollected)}`, accent: 'green' },
+          { label: 'Receivables (AR)', value: formatPhp(totalReceivables), accent: totalReceivables > 0 ? 'amber' : 'green' },
+          { label: 'Outstanding Payables', value: formatPhp(totalPayables), sublabel: `Supplier ${formatPhp(supplierPayables)} · Subcon ${formatPhp(subcontractPayables)}`, accent: totalPayables > 0 ? 'amber' : 'green', testId: 'reports-outstanding-payables' },
+        ]}
+      />
 
-      <div className="print-area" style={{ background: 'var(--bg-secondary)', borderRadius: '16px', border: '1px solid var(--glass-border)', padding: '30px' }}>
-        
-        {activeTab === 'FINANCIAL' && (
-          <div>
-            <h2 style={{ marginBottom: '20px', color: 'var(--text-primary)' }}>Financial Overview Report</h2>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '30px' }}>
-              <strong>Global Outstanding Payables:</strong> <span style={{ color: '#ff6b6b', fontWeight: 'bold' }}>{formatCurrency(financialData.globalOutstandingPayables)}</span>
-            </p>
-            <table style={{ width: '100%', borderCollapse: 'collapse', color: '#fff' }}>
+      <ErpFilterToolbar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={`Filter ${group} reports by project, number, or keyword…`}
+      />
+
+      {/* GROUP 1 & 2: EXECUTIVE & FINANCIAL */}
+      {(group === 'executive' || group === 'financial') && (
+        <div className="erp-table-wrap" data-testid="reports-financial-table">
+          <div className="erp-table-scroll">
+            <table className="erp-table">
               <thead>
-                <tr style={{ borderBottom: '1px solid var(--glass-border)', textAlign: 'left', background: 'rgba(0,0,0,0.2)' }}>
-                  <th style={{ padding: '15px' }}>Project Name</th>
-                  <th style={{ padding: '15px' }}>Status</th>
-                  <th style={{ padding: '15px', textAlign: 'right' }}>Contract Budget</th>
-                  <th style={{ padding: '15px', textAlign: 'right' }}>Logged Expenses</th>
-                  <th style={{ padding: '15px', textAlign: 'right' }}>Remaining Budget</th>
+                <tr>
+                  <th>Project</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: 'right' }}>Original Contract</th>
+                  <th style={{ textAlign: 'right' }}>Approved VOs</th>
+                  <th style={{ textAlign: 'right' }}>Revised Contract</th>
+                  <th style={{ textAlign: 'right' }}>Cost Target (BAC)</th>
+                  <th style={{ textAlign: 'right' }}>Actual Cost (Accrual)</th>
+                  <th style={{ textAlign: 'right' }}>Delivered Ledger Basis</th>
+                  <th style={{ textAlign: 'right' }}>Receivables</th>
+                  <th style={{ textAlign: 'right' }}>Payables (AP)</th>
                 </tr>
               </thead>
               <tbody>
-                {financialData.projectFinancials.map((p: any) => (
-                  <tr key={p.projectId} style={{ borderBottom: '1px solid var(--glass-border)' }}>
-                    <td style={{ padding: '15px', fontWeight: 'bold' }}>{p.projectName}</td>
-                    <td style={{ padding: '15px' }}>{p.status}</td>
-                    <td style={{ padding: '15px', textAlign: 'right' }}>{formatCurrency(p.budget)}</td>
-                    <td style={{ padding: '15px', textAlign: 'right', color: '#ff6b6b' }}>{formatCurrency(p.expenses)}</td>
-                    <td style={{ padding: '15px', textAlign: 'right', color: p.balance < 0 ? '#ff6b6b' : '#00ffa3' }}>{formatCurrency(p.balance)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {activeTab === 'PROJECTS' && (
-          <div>
-            <h2 style={{ marginBottom: '30px', color: 'var(--text-primary)' }}>Project Accomplishment Report</h2>
-            <table style={{ width: '100%', borderCollapse: 'collapse', color: '#fff' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--glass-border)', textAlign: 'left', background: 'rgba(0,0,0,0.2)' }}>
-                  <th style={{ padding: '15px' }}>Project Name</th>
-                  <th style={{ padding: '15px' }}>Status</th>
-                  <th style={{ padding: '15px' }}>Start Date</th>
-                  <th style={{ padding: '15px' }}>End Date</th>
-                  <th style={{ padding: '15px', textAlign: 'right' }}>Overall % Accomplished</th>
-                </tr>
-              </thead>
-              <tbody>
-                {projectData.map((p: any) => (
-                  <tr key={p.projectId} style={{ borderBottom: '1px solid var(--glass-border)' }}>
-                    <td style={{ padding: '15px', fontWeight: 'bold' }}>{p.projectName}</td>
-                    <td style={{ padding: '15px' }}>{p.status}</td>
-                    <td style={{ padding: '15px', color: '#ccc' }}>{p.startDate ? new Date(p.startDate).toLocaleDateString() : 'N/A'}</td>
-                    <td style={{ padding: '15px', color: '#ccc' }}>{p.endDate ? new Date(p.endDate).toLocaleDateString() : 'N/A'}</td>
-                    <td style={{ padding: '15px', textAlign: 'right', fontWeight: 'bold', color: 'var(--accent-color)' }}>
-                      {p.accomplishment.toFixed(2)} %
+                {filteredFin.length === 0 ? (
+                  <tr><td colSpan={10} className="erp-table-empty">No project financial rows match your filter.</td></tr>
+                ) : filteredFin.map((r) => (
+                  <tr key={r.projectId}>
+                    <td><Link href={`/projects/${r.projectId}`} style={{ color: '#67e8f9', fontWeight: 600 }}>{r.projectName}</Link></td>
+                    <td><ErpStatusBadge label={r.status} size="xs" /></td>
+                    <td style={{ textAlign: 'right' }}>{formatPhp(r.originalContract ?? r.budget)}</td>
+                    <td style={{ textAlign: 'right', color: '#a78bfa' }}>{formatPhp(r.approvedVariations ?? 0, { signed: true })}</td>
+                    <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatPhp(r.revisedContract ?? r.budget)}</td>
+                    <td style={{ textAlign: 'right', color: '#94a3b8' }}>{r.approvedCostTarget != null ? formatPhp(r.approvedCostTarget) : 'Not Set'}</td>
+                    <td style={{ textAlign: 'right', color: '#fca5a5', fontWeight: 700 }}>{formatPhp(r.actualCostConsumedAccrual ?? r.expenses)}</td>
+                    <td style={{ textAlign: 'right', color: '#94a3b8' }}>{formatPhp(r.deliveredLedgerTotal ?? 0)}</td>
+                    <td style={{ textAlign: 'right', color: '#fbbf24' }}>{formatPhp(r.receivables ?? 0)}</td>
+                    <td style={{ textAlign: 'right', color: Number(r.totalOutstandingLiabilities ?? r.subcontractPayables ?? 0) > 0 ? '#fbbf24' : '#34d399' }}>
+                      {formatPhp(r.totalOutstandingLiabilities ?? r.subcontractPayables ?? 0)}
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
-        )}
-
-        {activeTab === 'INVENTORY' && (
-          <div>
-            <h2 style={{ marginBottom: '30px', color: 'var(--text-primary)' }}>Inventory Stock & Valuation Report</h2>
-            <table style={{ width: '100%', borderCollapse: 'collapse', color: '#fff' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--glass-border)', textAlign: 'left', background: 'rgba(0,0,0,0.2)' }}>
-                  <th style={{ padding: '15px' }}>Category</th>
-                  <th style={{ padding: '15px' }}>Item Description</th>
-                  <th style={{ padding: '15px', textAlign: 'right' }}>Qty On Hand</th>
-                  <th style={{ padding: '15px', textAlign: 'right' }}>Est. Unit Cost</th>
-                  <th style={{ padding: '15px', textAlign: 'right' }}>Total Est. Value</th>
+              <tfoot>
+                <tr>
+                  <td colSpan={2}>Totals ({filteredFin.length} projects · PHP)</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.originalContract ?? r.budget ?? 0), 0))}</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.approvedVariations ?? 0), 0), { signed: true })}</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.revisedContract ?? r.budget ?? 0), 0))}</td>
+                  <td style={{ textAlign: 'right' }}>—</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.actualCostConsumedAccrual ?? r.expenses ?? 0), 0))}</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.deliveredLedgerTotal ?? 0), 0))}</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.receivables ?? 0), 0))}</td>
+                  <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.totalOutstandingLiabilities ?? r.subcontractPayables ?? 0), 0))}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {inventoryData.map((inv: any) => (
-                  <tr key={inv.stockId} style={{ borderBottom: '1px solid var(--glass-border)' }}>
-                    <td style={{ padding: '15px' }}>{inv.category}</td>
-                    <td style={{ padding: '15px', fontWeight: 'bold' }}>{inv.description}</td>
-                    <td style={{ padding: '15px', textAlign: 'right' }}>{inv.quantityOnHand}</td>
-                    <td style={{ padding: '15px', textAlign: 'right', color: '#ccc' }}>{formatCurrency(inv.estimatedUnitCost)}</td>
-                    <td style={{ padding: '15px', textAlign: 'right', fontWeight: 'bold', color: '#00ffa3' }}>{formatCurrency(inv.totalEstimatedValue)}</td>
-                  </tr>
-                ))}
-              </tbody>
+              </tfoot>
             </table>
           </div>
-        )}
+        </div>
+      )}
 
-      </div>
-    </div>
+      {/* GROUP 3: OPERATIONAL REPORTS */}
+      {group === 'operational' && (
+        <>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {(['PROCUREMENT', 'INVENTORY', 'ISSUANCE', 'SUBCONTRACT'] as const).map((v) => (
+              <button key={v} type="button" onClick={() => setOpView(v)} className={`erp-btn erp-btn-sm ${opView === v ? 'erp-btn-primary' : 'erp-btn-secondary'}`}>
+                {v === 'PROCUREMENT' ? `POs & MRFs (${(extraData.pos || []).length})` : v === 'INVENTORY' ? `Inventory Valuation (${filteredInv.length})` : v === 'ISSUANCE' ? `Material Issuances (${(extraData.issuances || []).length})` : `Subcontract Statements (${(extraData.subcontracts || []).length})`}
+              </button>
+            ))}
+          </div>
+
+          {opView === 'PROCUREMENT' && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>PO Number</th><th>Project</th><th>Supplier</th><th style={{ textAlign: 'right' }}>Total Amount</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>{(extraData.pos || []).filter(matchQ).map((po: any) => (
+                <tr key={po.id}><td><strong>{po.poNumber}</strong></td><td>{po.mr?.project?.name || '—'}</td><td>{po.supplier?.name || '—'}</td><td style={{ textAlign: 'right' }}>{formatPhp(po.totalAmount)}</td><td><ErpStatusBadge label={po.status} size="xs" /></td><td>{formatDateManila(po.createdAt)}</td></tr>
+              ))}</tbody>
+            </table></div></div>
+          )}
+
+          {opView === 'INVENTORY' && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>Code</th><th>Description</th><th>UOM</th><th style={{ textAlign: 'right' }}>On Hand</th><th style={{ textAlign: 'right' }}>Unit Cost</th><th style={{ textAlign: 'right' }}>Total Value</th></tr></thead>
+              <tbody>{filteredInv.map((it: any) => (
+                <tr key={it.stockId || it.itemCode}><td><strong>{it.itemCode}</strong></td><td>{it.description}</td><td>{it.unit}</td><td style={{ textAlign: 'right' }}>{Number(it.quantityOnHand || 0).toLocaleString('en-PH')}</td><td style={{ textAlign: 'right' }}>{formatPhp(it.unitCost)}</td><td style={{ textAlign: 'right' }}>{formatPhp(it.totalValue)}</td></tr>
+              ))}</tbody>
+              <tfoot><tr><td colSpan={5}>Total Inventory Valuation (Mixed UOMs — Qty not summed)</td><td style={{ textAlign: 'right' }}>{formatPhp(filteredInv.reduce((s, i) => s + Number(i.totalValue || 0), 0))}</td></tr></tfoot>
+            </table></div></div>
+          )}
+
+          {opView === 'ISSUANCE' && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>Slip No.</th><th>Project</th><th style={{ textAlign: 'center' }}>Lines</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>{(extraData.issuances || []).filter(matchQ).map((iss: any) => (
+                <tr key={iss.id}><td><strong>{iss.misNumber}</strong></td><td>{iss.project?.name || '—'}</td><td style={{ textAlign: 'center' }}>{iss._count?.items || 0}</td><td><ErpStatusBadge label={iss.status} size="xs" /></td><td>{formatDateManila(iss.createdAt)}</td></tr>
+              ))}</tbody>
+            </table></div></div>
+          )}
+
+          {opView === 'SUBCONTRACT' && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>Billing No.</th><th>Project</th><th style={{ textAlign: 'right' }}>Gross</th><th style={{ textAlign: 'right' }}>Retention</th><th style={{ textAlign: 'right' }}>Net Payable</th><th style={{ textAlign: 'right' }}>Balance</th><th>Status</th></tr></thead>
+              <tbody>{(extraData.subcontracts || []).filter(matchQ).map((sb: any) => (
+                <tr key={sb.id}><td><strong>{sb.billingNumber}</strong></td><td>{sb.project?.name || '—'}</td><td style={{ textAlign: 'right' }}>{formatPhp(sb.currentGross)}</td><td style={{ textAlign: 'right' }}>{formatPhp(sb.retentionDeduction || 0)}</td><td style={{ textAlign: 'right' }}>{formatPhp(sb.netPayable)}</td><td style={{ textAlign: 'right', fontWeight: 700, color: Number(sb.remainingBalance || 0) > 0 ? '#fbbf24' : '#34d399' }}>{formatPhp(sb.remainingBalance ?? 0)}</td><td><ErpStatusBadge label={sb.paymentStatus || sb.status} size="xs" /></td></tr>
+              ))}</tbody>
+            </table></div></div>
+          )}
+        </>
+      )}
+
+      {/* GROUP 4: PROGRESS & SCHEDULING (LINKS TO 16 ACCOMPLISHMENT + 24 SCHEDULING EXPORTS) */}
+      {group === 'progress' && (
+        <>
+          <div className="erp-card">
+            <h3 className="erp-section-title">Authoritative Excel (.xlsx) &amp; PDF (.pdf) Progress / EVM Exports</h3>
+            <p className="erp-empty-inline">Download directly from the verified Accomplishment &amp; Scheduling report engines (respecting RBAC &amp; project scope).</p>
+            {exportTargetPid && (
+              <div className="erp-quick-actions">
+                {(['SWA', 'PAR', 'PPR', 'PBS', 'VOAS', 'EVM', 'CSF'] as const).map((code) => (
+                  <span key={code} style={{ display: 'inline-flex', gap: '4px' }}>
+                    <a href={`/api/accomplishments/export?projectId=${encodeURIComponent(exportTargetPid)}&report=${code}&format=xlsx`} className="erp-btn erp-btn-secondary erp-btn-xs">{code} .xlsx</a>
+                    <a href={`/api/accomplishments/export?projectId=${encodeURIComponent(exportTargetPid)}&report=${code}&format=pdf`} className="erp-btn erp-btn-ghost erp-btn-xs">{code} .pdf</a>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+            <thead><tr><th>Project</th><th>Status</th><th>Start Date</th><th>End Date</th><th style={{ textAlign: 'right' }}>Physical %</th></tr></thead>
+            <tbody>{filteredProj.map((p: any) => (
+              <tr key={p.projectId}><td><strong>{p.projectName}</strong></td><td><ErpStatusBadge label={p.status} size="xs" /></td><td>{formatDateManila(p.startDate)}</td><td>{formatDateManila(p.endDate)}</td><td style={{ textAlign: 'right', fontWeight: 700, color: '#22d3ee' }}>{Number(p.accomplishment || 0).toFixed(2)}%</td></tr>
+            ))}</tbody>
+          </table></div></div>
+        </>
+      )}
+
+      {/* GROUP 5: RESOURCE REPORTS (STRICT RBAC GATED) */}
+      {group === 'resource' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {access.canViewPayroll ? (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>Payroll Batch</th><th>Type</th><th>Cutoff Start</th><th>Cutoff End</th><th style={{ textAlign: 'center' }}>Payrolls / DTRs</th><th>Status</th></tr></thead>
+              <tbody>{(extraData.payrollPeriods || []).filter(matchQ).map((pp: any) => (
+                <tr key={pp.id}><td><strong>{pp.payrollBatchNumber || pp.id}</strong></td><td>{formatPayrollPeriodType(pp.periodType)}</td><td>{formatDateManila(pp.startDate)}</td><td>{formatDateManila(pp.endDate)}</td><td style={{ textAlign: 'center' }}>{pp._count?.payrolls || 0} / {pp._count?.dtrs || 0}</td><td><ErpStatusBadge label={pp.status} size="xs" /></td></tr>
+              ))}</tbody>
+            </table></div></div>
+          ) : (
+            <div className="erp-alert erp-alert-warning">Payroll reports are restricted to authorized HR, Payroll, Finance, and Administrative roles.</div>
+          )}
+          {access.canViewEquipment && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>Asset Code</th><th>Name</th><th>Category</th><th>Ownership</th><th>Status</th></tr></thead>
+              <tbody>{(extraData.equipments || []).filter(matchQ).map((eq: any) => (
+                <tr key={eq.id}><td><strong>{eq.code || eq.equipmentCode || '—'}</strong></td><td>{eq.name}</td><td>{eq.category || '—'}</td><td>{eq.ownershipType || 'OWNED'}</td><td><ErpStatusBadge label={eq.status} size="xs" /></td></tr>
+              ))}</tbody>
+            </table></div></div>
+          )}
+        </div>
+      )}
+
+      {/* GROUP 6: COMPLIANCE & ADMINISTRATIVE REPORTS */}
+      {group === 'compliance' && (
+        <>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button type="button" onClick={() => setCompView('DOCUMENTS')} className={`erp-btn erp-btn-sm ${compView === 'DOCUMENTS' ? 'erp-btn-primary' : 'erp-btn-secondary'}`}>Document Register ({(extraData.vaultDocs || []).length})</button>
+            {access.isAdmin && (
+              <>
+                <button type="button" onClick={() => setCompView('USERS')} className={`erp-btn erp-btn-sm ${compView === 'USERS' ? 'erp-btn-primary' : 'erp-btn-secondary'}`}>User Directory ({(extraData.adminUsers || []).length})</button>
+                <button type="button" onClick={() => setCompView('ASSIGNMENTS')} className={`erp-btn erp-btn-sm ${compView === 'ASSIGNMENTS' ? 'erp-btn-primary' : 'erp-btn-secondary'}`}>Project Assignments ({(extraData.adminAssignments || []).length})</button>
+                <button type="button" onClick={() => setCompView('AUDIT')} className={`erp-btn erp-btn-sm ${compView === 'AUDIT' ? 'erp-btn-primary' : 'erp-btn-secondary'}`}>Audit History ({(extraData.recentAudits || []).length})</button>
+                <Link href="/admin/security" className="erp-btn erp-btn-secondary erp-btn-sm">Security (SOC) →</Link>
+              </>
+            )}
+          </div>
+
+          {compView === 'DOCUMENTS' && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>Filename</th><th>Project</th><th>Role</th><th>Size</th><th>SHA-256 Prefix</th><th>Uploaded</th></tr></thead>
+              <tbody>{(extraData.vaultDocs || []).filter(matchQ).map((d: any) => (
+                <tr key={d.id}><td><strong>{d.fileName}</strong></td><td>{d.project?.name || '—'}</td><td>{d.documentRole}</td><td>{Math.max(1, Math.round(Number(d.byteSize || 0) / 1024))} KB</td><td><code>{d.sha256Prefix}</code></td><td>{formatDateManila(d.createdAt)}</td></tr>
+              ))}</tbody>
+            </table></div></div>
+          )}
+          {compView === 'USERS' && access.isAdmin && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login</th></tr></thead>
+              <tbody>{(extraData.adminUsers || []).filter(matchQ).map((u: any) => (
+                <tr key={u.id}><td><strong>{u.name}</strong></td><td>{u.email}</td><td>{formatRoleLabel(u.role)}</td><td><ErpStatusBadge label={u.status || 'ACTIVE'} size="xs" /></td><td>{formatDateManila(u.lastLoginAt, true)}</td></tr>
+              ))}</tbody>
+            </table></div></div>
+          )}
+          {compView === 'ASSIGNMENTS' && access.isAdmin && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>User</th><th>Project</th><th>Project Role</th><th>Access Level</th><th>Status</th></tr></thead>
+              <tbody>{(extraData.adminAssignments || []).filter(matchQ).map((a: any) => (
+                <tr key={a.id}><td><strong>{a.user?.name || a.user?.email}</strong></td><td>{a.project?.name}</td><td>{formatRoleLabel(a.projectRole)}</td><td>{a.accessLevel}</td><td><ErpStatusBadge label={a.assignmentStatus} size="xs" /></td></tr>
+              ))}</tbody>
+            </table></div></div>
+          )}
+          {compView === 'AUDIT' && access.isAdmin && (
+            <div className="erp-table-wrap"><div className="erp-table-scroll"><table className="erp-table">
+              <thead><tr><th>Timestamp</th><th>Module</th><th>Action</th><th>Actor ID</th></tr></thead>
+              <tbody>{(extraData.recentAudits || []).filter(matchQ).map((l: any) => (
+                <tr key={l.id}><td>{formatDateManila(l.createdAt, true)}</td><td><strong>{l.moduleName}</strong></td><td>{l.actionType}</td><td><code>{l.userId || '—'}</code></td></tr>
+              ))}</tbody>
+            </table></div></div>
+          )}
+        </>
+      )}
+    </ErpModuleShell>
   );
 }

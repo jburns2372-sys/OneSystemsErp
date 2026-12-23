@@ -544,3 +544,119 @@ export async function changePersonalPassword(oldPasswordRaw: string, newPassword
   // Call signOut OUTSIDE of the try-catch because it throws NEXT_REDIRECT
   await signOut({ redirectTo: '/login' });
 }
+
+/**
+ * Governed account lifecycle action (Section 62.18.9 V3.0 — §19.4).
+ * Prefers deactivation/suspension over deletion to preserve historical audit ownership.
+ * Prevents self-deactivation and prevents disabling the last active Super Administrator.
+ */
+export async function updateUserAccountStatusAction(
+  targetUserId: string,
+  nextStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED'
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const authCheck = await requireVerifiedAdmin();
+    if (!authCheck.allowed) return { success: false, error: authCheck.error };
+
+    if (!targetUserId) return { success: false, error: 'Target user ID is required.' };
+    if (!['ACTIVE', 'INACTIVE', 'SUSPENDED'].includes(nextStatus)) {
+      return { success: false, error: 'Invalid target account status.' };
+    }
+    if (targetUserId === authCheck.actor.id && nextStatus !== 'ACTIVE') {
+      return { success: false, error: 'You cannot suspend or deactivate your own active administrator account.' };
+    }
+
+    const target = await prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, email: true, role: true, status: true },
+    });
+    if (!target) return { success: false, error: 'User account not found.' };
+
+    const isTargetSuperAdmin = ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(String(target.role || '').toUpperCase());
+    if (isTargetSuperAdmin && nextStatus !== 'ACTIVE') {
+      const otherActiveAdmins = await prisma.user.count({
+        where: {
+          id: { not: targetUserId },
+          role: { in: ['SUPER_ADMIN', 'SYSTEM_ADMIN'] },
+          status: 'ACTIVE',
+        },
+      });
+      if (otherActiveAdmins === 0) {
+        return {
+          success: false,
+          error: 'Safety guard: cannot disable or suspend the last active Super Administrator account.',
+        };
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: targetUserId },
+        data: {
+          status: nextStatus,
+          ...(nextStatus !== 'ACTIVE' ? { sessionVersion: { increment: 1 } } : {}),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: authCheck.actor.id,
+          userRole: authCheck.actor.role,
+          moduleName: 'USER_MANAGEMENT',
+          actionType: `USER_STATUS_${nextStatus}`,
+          transactionId: targetUserId,
+          oldValue: JSON.stringify({ status: target.status }),
+          newValue: JSON.stringify({ status: nextStatus }),
+          remarks: `Administrator updated account status for ${target.email} from ${target.status} to ${nextStatus}.`,
+        },
+      });
+    });
+
+    revalidatePath('/users');
+    revalidatePath(`/users/${targetUserId}`);
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to update account status.' };
+  }
+}
+
+/**
+ * Revokes all active sessions for a user by incrementing sessionVersion (Section 62.18.9 V3.0 — §19.4).
+ */
+export async function revokeUserSessionsAction(
+  targetUserId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const authCheck = await requireVerifiedAdmin();
+    if (!authCheck.allowed) return { success: false, error: authCheck.error };
+
+    if (!targetUserId) return { success: false, error: 'Target user ID is required.' };
+    const target = await prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, email: true, sessionVersion: true },
+    });
+    if (!target) return { success: false, error: 'User account not found.' };
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: targetUserId },
+        data: { sessionVersion: { increment: 1 } },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: authCheck.actor.id,
+          userRole: authCheck.actor.role,
+          moduleName: 'SECURITY',
+          actionType: 'ADMIN_USER_SESSIONS_REVOKED',
+          transactionId: targetUserId,
+          remarks: `Administrator revoked active sessions for ${target.email} via sessionVersion increment.`,
+        },
+      });
+    });
+
+    revalidatePath('/users');
+    revalidatePath(`/users/${targetUserId}`);
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to revoke user sessions.' };
+  }
+}
