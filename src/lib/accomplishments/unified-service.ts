@@ -731,6 +731,11 @@ export async function loadProjectAccomplishmentSnapshot(
         ? round2((approvedAccomplishmentValue / revisedContractAmount) * 100)
         : 0;
 
+    const billedFinancialProgressPct =
+      revisedContractAmount > 0
+        ? round2((grossBilledAmount / revisedContractAmount) * 100)
+        : 0;
+
     // Schedule & Cost-Based Earned Value Management (NEVER uses client selling price for EV!)
     const activeSchedule = schedules[0] || null;
     const now = new Date();
@@ -805,14 +810,17 @@ export async function loadProjectAccomplishmentSnapshot(
     const actualIncurredCost = round2(payrollCostTotal + equipmentCostTotal + directExpensesTotal + subApprovedTotal);
 
     const bacCost = targetTotalCostBudget > 0 ? targetTotalCostBudget : targetDirectCostBudget;
-    const evmAvailable = bacCost > 0 && plannedPhysicalProgressPct !== null;
-    const pv = evmAvailable ? round2(bacCost * (plannedPhysicalProgressPct! / 100)) : null;
-    const ev = evmAvailable ? round2(bacCost * (actualVerifiedPhysicalProgressPct / 100)) : null;
-    const ac = evmAvailable ? actualIncurredCost : null;
+    const costEvmAvailable = bacCost > 0;
+    const scheduleEvmAvailable = bacCost > 0 && plannedPhysicalProgressPct !== null;
+    const evmAvailable = costEvmAvailable;
+    const pv = scheduleEvmAvailable ? round2(bacCost * (plannedPhysicalProgressPct! / 100)) : null;
+    const ev = costEvmAvailable ? round2(bacCost * (actualVerifiedPhysicalProgressPct / 100)) : null;
+    const ac = costEvmAvailable ? actualIncurredCost : null;
     const sv = ev !== null && pv !== null ? round2(ev - pv) : null;
     const cv = ev !== null && ac !== null ? round2(ev - ac) : null;
     const spi = ev !== null && pv !== null && pv > 0 ? round2(ev / pv) : null;
     const cpi = ev !== null && ac !== null && ac > 0 ? round2(ev / ac) : null;
+    const eac = costEvmAvailable && cpi !== null && cpi > 0 ? round2(bacCost / cpi) : null;
 
     const pendingInspectionsCount = mappedAccomplishments.filter(
       (a) => ['DRAFT', 'SUBMITTED'].includes(String(a.status).toUpperCase()) && !a.allItemsInspected
@@ -933,6 +941,7 @@ export async function loadProjectAccomplishmentSnapshot(
         plannedPhysicalProgressPct,
         actualVerifiedPhysicalProgressPct,
         approvedFinancialProgressPct,
+        billedFinancialProgressPct,
         scheduleVariancePct,
         approvedAccomplishmentValue,
         approvedUnbilledAmount,
@@ -964,13 +973,18 @@ export async function loadProjectAccomplishmentSnapshot(
         totalActivitiesCount,
         criticalDelayedCount,
         evmAvailable: capabilities.canViewCostingAndEvm && evmAvailable,
+        costEvmAvailable: capabilities.canViewCostingAndEvm && costEvmAvailable,
+        scheduleEvmAvailable: capabilities.canViewCostingAndEvm && scheduleEvmAvailable,
         evmStatusLabel: !capabilities.canViewCostingAndEvm
           ? 'Restricted to Authorized Cost/Management Roles'
-          : evmAvailable
-          ? 'Cost-Loaded Baseline Active'
+          : scheduleEvmAvailable
+          ? 'Cost-Loaded & Schedule Baseline Active'
+          : costEvmAvailable
+          ? 'Cost Baseline Active (Schedule Baseline Pending)'
           : 'Insufficient baseline data',
         basisNote:
           'Cost-based EVM uses approved Contractor Target Cost Budget (BAC) and eligible actual incurred costs — never client selling price or gross billing.',
+        bac: capabilities.canViewCostingAndEvm && costEvmAvailable ? bacCost : null,
         pv: capabilities.canViewCostingAndEvm ? pv : null,
         ev: capabilities.canViewCostingAndEvm ? ev : null,
         ac: capabilities.canViewCostingAndEvm ? ac : null,
@@ -978,6 +992,7 @@ export async function loadProjectAccomplishmentSnapshot(
         cv: capabilities.canViewCostingAndEvm ? cv : null,
         spi: capabilities.canViewCostingAndEvm ? spi : null,
         cpi: capabilities.canViewCostingAndEvm ? cpi : null,
+        eac: capabilities.canViewCostingAndEvm ? eac : null,
         targetDirectCostBudget: capabilities.canViewCostingAndEvm ? targetDirectCostBudget : null,
         targetTotalCostBudget: capabilities.canViewCostingAndEvm ? targetTotalCostBudget : null,
         committedCost: capabilities.canViewCostingAndEvm ? committedCost : null,

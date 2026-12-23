@@ -525,7 +525,7 @@ export default function AccomplishmentDashboardClient({
                 {pct(kpis.actualVerifiedPhysicalProgressPct)}
               </div>
               <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '4px' }}>
-                Financial Progress: {pct(kpis.approvedFinancialProgressPct)} · Planned: {pct(kpis.plannedPhysicalProgressPct)}
+                Approved Financial: {pct(kpis.approvedFinancialProgressPct)} · Billed Financial: {pct(kpis.billedFinancialProgressPct)} · Planned: {pct(kpis.plannedPhysicalProgressPct)}
               </div>
             </div>
 
@@ -610,17 +610,19 @@ export default function AccomplishmentDashboardClient({
                     <span style={{ fontSize: '0.72rem', color: '#64748b' }}>{evmSchedule.basisNote}</span>
                   </div>
                   {evmSchedule.evmAvailable ? (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', fontSize: '0.84rem' }}>
-                      <div>PV: <strong>{php(evmSchedule.pv)}</strong></div>
-                      <div>EV: <strong>{php(evmSchedule.ev)}</strong></div>
-                      <div>AC: <strong>{php(evmSchedule.ac)}</strong></div>
-                      <div>SV: <strong>{php(evmSchedule.sv)}</strong></div>
-                      <div>CV: <strong>{php(evmSchedule.cv)}</strong></div>
-                      <div>SPI: <strong>{evmSchedule.spi !== null ? evmSchedule.spi.toFixed(2) : 'N/A'}</strong></div>
-                      <div>CPI: <strong>{evmSchedule.cpi !== null ? evmSchedule.cpi.toFixed(2) : 'N/A'}</strong></div>
+                    <div data-testid="evm-metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', fontSize: '0.84rem' }}>
+                      <div data-testid="evm-bac">BAC: <strong>{php(evmSchedule.bac)}</strong></div>
+                      <div data-testid="evm-pv">PV: <strong>{evmSchedule.pv !== null ? php(evmSchedule.pv) : 'Insufficient baseline data'}</strong></div>
+                      <div data-testid="evm-ev">EV: <strong>{php(evmSchedule.ev)}</strong></div>
+                      <div data-testid="evm-ac">AC: <strong>{php(evmSchedule.ac)}</strong></div>
+                      <div data-testid="evm-sv">SV: <strong>{evmSchedule.sv !== null ? php(evmSchedule.sv) : 'N/A'}</strong></div>
+                      <div data-testid="evm-cv">CV: <strong>{evmSchedule.cv !== null ? php(evmSchedule.cv) : 'N/A'}</strong></div>
+                      <div data-testid="evm-spi">SPI: <strong>{evmSchedule.spi !== null ? evmSchedule.spi.toFixed(2) : 'N/A'}</strong></div>
+                      <div data-testid="evm-cpi">CPI: <strong>{evmSchedule.cpi !== null ? evmSchedule.cpi.toFixed(2) : 'N/A'}</strong></div>
+                      <div data-testid="evm-eac">EAC: <strong>{evmSchedule.eac !== null ? php(evmSchedule.eac) : 'N/A'}</strong></div>
                     </div>
                   ) : (
-                    <div style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
+                    <div data-testid="evm-insufficient-baseline" style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
                       {evmSchedule.evmStatusLabel}. Target Direct Cost Budget: {php(evmSchedule.targetDirectCostBudget)} · Committed: {php(evmSchedule.committedCost)} · Actual Incurred Cost: {php(evmSchedule.actualIncurredCost)}.
                     </div>
                   )}
@@ -973,10 +975,11 @@ export default function AccomplishmentDashboardClient({
                   const isExpanded = expandedAccId === acc.id;
                   return (
                     <React.Fragment key={acc.id}>
-                      <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                      <tr data-testid={`inspection-acc-row-${acc.id}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                         <td style={{ padding: '14px 16px' }}>
                           <button
                             type="button"
+                            data-testid={`btn-toggle-acc-items-${acc.id}`}
                             onClick={() => setExpandedAccId(isExpanded ? null : acc.id)}
                             style={{ background: 'none', border: 'none', color: '#f8fafc', fontWeight: 700, cursor: 'pointer', padding: 0, textAlign: 'left' }}
                           >
@@ -989,6 +992,7 @@ export default function AccomplishmentDashboardClient({
                         <td style={{ padding: '14px 16px', color: '#cbd5e1' }}>{shortDate(acc.accomplishmentDate)}</td>
                         <td style={{ padding: '14px 16px' }}>
                           <span
+                            data-testid={`acc-inspect-badge-${acc.id}`}
                             style={{
                               padding: '3px 9px',
                               borderRadius: '999px',
@@ -1003,10 +1007,10 @@ export default function AccomplishmentDashboardClient({
                               : `PENDING (${acc.verifiedItemCount}/${acc.itemCount})`}
                           </span>
                         </td>
-                        <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: 700, color: '#34d399' }}>
+                        <td data-testid={`acc-row-amount-${acc.id}`} style={{ padding: '14px 16px', textAlign: 'right', fontWeight: 700, color: '#34d399' }}>
                           {php(acc.approvedAmount ?? acc.claimedAmount)}
                         </td>
-                        <td style={{ padding: '14px 16px' }}>
+                        <td data-testid={`acc-row-status-${acc.id}`} style={{ padding: '14px 16px' }}>
                           <StatusPill status={acc.status} />
                           <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '3px' }}>{acc.canonicalStageLabel}</div>
                         </td>
@@ -1014,6 +1018,7 @@ export default function AccomplishmentDashboardClient({
                           <ProjectAccomplishmentRowActions
                             projectId={project.id}
                             accomplishmentId={acc.id}
+                            billingPeriod={acc.billingPeriod}
                             status={acc.status}
                             allItemsInspected={acc.allItemsInspected}
                             canInspect={caps.canInspect}
@@ -1021,6 +1026,14 @@ export default function AccomplishmentDashboardClient({
                             canApprove={caps.canApproveAccomplishment}
                             isSelfPreparer={Boolean(acc.preparedById && acc.preparedById === workspace.actorUserId)}
                             hasEndorsement={Boolean(acc.endorsedById)}
+                            items={acc.items.map((l) => ({
+                              id: l.id,
+                              itemCode: l.itemCode,
+                              description: l.description,
+                              unit: l.unit,
+                              claimedQuantity: l.claimedQuantity,
+                              verifiedQuantity: l.verifiedQuantity,
+                            }))}
                           />
                           {acc.status === 'APPROVED' && caps.canGenerateBilling && (
                             <Link

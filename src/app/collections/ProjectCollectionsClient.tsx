@@ -107,9 +107,11 @@ export default function ProjectCollectionsClient({
   const [editRetCond, setEditRetCond] = useState('');
   const [editRetDate, setEditRetDate] = useState('');
 
-  // Tab 3A: Collection Register Filters
+  // Tab 3A: Collection Register Filters & Reversal Modal
   const [regSearch, setRegSearch] = useState('');
   const [regStatus, setRegStatus] = useState('ALL');
+  const [reverseTarget, setReverseTarget] = useState<{ id: string; projectId: string; label: string } | null>(null);
+  const [reverseReason, setReverseReason] = useState('');
 
   // Tab 3B: New Collection 3-Step Form State
   const defaultProjectId = workspace.selectedProjectId || workspace.projects[0]?.id || '';
@@ -1330,7 +1332,7 @@ export default function ProjectCollectionsClient({
                       </tr>
                     ) : (
                       filteredPayments.map((p) => (
-                        <tr key={p.id}>
+                        <tr key={p.id} data-testid={`collection-row-${p.id}`}>
                           <td style={{ fontWeight: 700, color: 'var(--accent-color)' }}>
                             {p.receiptReference || p.paymentReferenceNumber || p.orNumber || p.id.slice(0, 10)}
                           </td>
@@ -1362,6 +1364,7 @@ export default function ProjectCollectionsClient({
                               {workspace.actor.canVerifyCollection && ['DRAFT', 'FOR_VERIFICATION'].includes(p.approvalStatus) && (
                                 <button
                                   type="button"
+                                  data-testid={`btn-verify-payment-${p.id}`}
                                   disabled={busy}
                                   onClick={() =>
                                     postAction(
@@ -1378,16 +1381,15 @@ export default function ProjectCollectionsClient({
                               {workspace.actor.canVerifyCollection && p.approvalStatus !== 'REVERSED' && (
                                 <button
                                   type="button"
+                                  data-testid={`btn-reverse-payment-${p.id}`}
                                   disabled={busy}
                                   onClick={() => {
-                                    const reason = window.prompt('Enter mandatory audit reason for reversal / bounced check:');
-                                    if (reason && reason.trim()) {
-                                      postAction(
-                                        'REVERSE_COLLECTION',
-                                        { projectId: p.projectId, paymentId: p.id, mode: 'REVERSED', reason: reason.trim() },
-                                        `Reversed collection ${p.paymentReferenceNumber || p.id} with immutable audit trail.`
-                                      );
-                                    }
+                                    setReverseTarget({
+                                      id: p.id,
+                                      projectId: p.projectId,
+                                      label: p.paymentReferenceNumber || p.orNumber || p.id,
+                                    });
+                                    setReverseReason('');
                                   }}
                                   className={styles.btnDanger}
                                 >
@@ -1402,6 +1404,58 @@ export default function ProjectCollectionsClient({
                   </tbody>
                 </table>
               </div>
+
+              {reverseTarget && (
+                <div className={styles.drawer} data-testid="modal-reverse-payment" style={{ marginTop: '14px' }}>
+                  <div className={styles.cardHeader}>
+                    <div>
+                      <h3 className={styles.cardTitle}>Reverse Collection — {reverseTarget.label}</h3>
+                      <p className={styles.cardSubtitle}>
+                        Provide mandatory audit reason. Outstanding receivable and billing status will recalculate automatically.
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => setReverseTarget(null)} className={styles.btnGhost}>
+                      Cancel
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                    <label className={styles.field} style={{ flex: '1 1 320px' }}>
+                      <span className={styles.fieldLabel}>Mandatory Reversal / Bounced Check Reason *</span>
+                      <input
+                        type="text"
+                        data-testid="input-reverse-reason"
+                        value={reverseReason}
+                        onChange={(e) => setReverseReason(e.target.value)}
+                        placeholder="e.g. Check returned NSF / erroneous posting reference"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="btn-confirm-reverse-payment"
+                      disabled={busy || !reverseReason.trim()}
+                      onClick={async () => {
+                        const res = await postAction(
+                          'REVERSE_COLLECTION',
+                          {
+                            projectId: reverseTarget.projectId,
+                            paymentId: reverseTarget.id,
+                            mode: 'REVERSED',
+                            reason: reverseReason.trim(),
+                          },
+                          `Reversed collection ${reverseTarget.label} with immutable audit trail.`
+                        );
+                        if (res) {
+                          setReverseTarget(null);
+                          setReverseReason('');
+                        }
+                      }}
+                      className={styles.btnDanger}
+                    >
+                      Confirm Reversal
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1453,7 +1507,7 @@ export default function ProjectCollectionsClient({
                   <div className={styles.formGrid2}>
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>Approved Project</span>
-                      <select value={recProjectId} onChange={(e) => setRecProjectId(e.target.value)}>
+                      <select data-testid="select-collection-project" value={recProjectId} onChange={(e) => setRecProjectId(e.target.value)}>
                         {workspace.projects.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.name} — {p.client}
@@ -1477,6 +1531,7 @@ export default function ProjectCollectionsClient({
                           <label className={styles.field}>
                             <span className={styles.fieldLabel}>Approved Billing Reference</span>
                             <select
+                              data-testid={`select-collection-billing-${idx}`}
                               value={alloc.billingId}
                               onChange={(e) => {
                                 const bid = e.target.value;
@@ -1558,7 +1613,7 @@ export default function ProjectCollectionsClient({
                     >
                       + Allocate Across Multiple Approved Billings
                     </button>
-                    <button type="button" onClick={() => setWizardStep(2)} className={styles.btnPrimary}>
+                    <button type="button" data-testid="btn-wizard-next-2" onClick={() => setWizardStep(2)} className={styles.btnPrimary}>
                       Continue to Record Payment →
                     </button>
                   </div>
@@ -1583,6 +1638,7 @@ export default function ProjectCollectionsClient({
                             <span className={styles.fieldLabel}>Actual Cash Received (PHP) *</span>
                             <input
                               type="number"
+                              data-testid={`input-collection-amount-${idx}`}
                               step="0.01"
                               min="0.01"
                               value={alloc.amountPaid}
@@ -1655,7 +1711,7 @@ export default function ProjectCollectionsClient({
                     </label>
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>Bank / ADA / Payment Ref</span>
-                      <input type="text" value={paymentReferenceNumber} onChange={(e) => setPaymentReferenceNumber(e.target.value)} placeholder="e.g. LDDAP-2026-001" />
+                      <input type="text" data-testid="input-collection-ref" value={paymentReferenceNumber} onChange={(e) => setPaymentReferenceNumber(e.target.value)} placeholder="e.g. LDDAP-2026-001" />
                     </label>
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>Check / Account No.</span>
@@ -1664,7 +1720,7 @@ export default function ProjectCollectionsClient({
 
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>Official Receipt (OR) No.</span>
-                      <input type="text" value={orNumber} onChange={(e) => setOrNumber(e.target.value)} placeholder="e.g. OR-10025" />
+                      <input type="text" data-testid="input-collection-or" value={orNumber} onChange={(e) => setOrNumber(e.target.value)} placeholder="e.g. OR-10025" />
                     </label>
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>Payment Clearance Status</span>
@@ -1703,7 +1759,7 @@ export default function ProjectCollectionsClient({
                     <button type="button" onClick={() => setWizardStep(1)} className={styles.btnGhost}>
                       ← Back to Step 1
                     </button>
-                    <button type="button" onClick={() => setWizardStep(3)} className={styles.btnPrimary}>
+                    <button type="button" data-testid="btn-wizard-next-3" onClick={() => setWizardStep(3)} className={styles.btnPrimary}>
                       Review &amp; Reconcile →
                     </button>
                   </div>
@@ -1765,6 +1821,7 @@ export default function ProjectCollectionsClient({
                     </button>
                     <button
                       type="button"
+                      data-testid="btn-confirm-post-collection"
                       disabled={busy || !workspace.actor.canRecordCollection}
                       onClick={async () => {
                         const res = await postAction(

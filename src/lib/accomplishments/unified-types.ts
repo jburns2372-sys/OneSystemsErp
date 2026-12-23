@@ -160,8 +160,11 @@ export interface UnifiedEvmScheduleSummary {
   readonly totalActivitiesCount: number;
   readonly criticalDelayedCount: number;
   readonly evmAvailable: boolean;
+  readonly costEvmAvailable: boolean;
+  readonly scheduleEvmAvailable: boolean;
   readonly evmStatusLabel: string;
   readonly basisNote: string;
+  readonly bac: number | null;
   readonly pv: number | null;
   readonly ev: number | null;
   readonly ac: number | null;
@@ -169,6 +172,7 @@ export interface UnifiedEvmScheduleSummary {
   readonly cv: number | null;
   readonly spi: number | null;
   readonly cpi: number | null;
+  readonly eac: number | null;
   readonly targetDirectCostBudget: number | null;
   readonly targetTotalCostBudget: number | null;
   readonly committedCost: number | null;
@@ -237,6 +241,7 @@ export interface UnifiedProjectAccomplishmentSnapshot {
     readonly plannedPhysicalProgressPct: number | null;
     readonly actualVerifiedPhysicalProgressPct: number;
     readonly approvedFinancialProgressPct: number;
+    readonly billedFinancialProgressPct: number;
     readonly scheduleVariancePct: number | null;
     readonly approvedAccomplishmentValue: number;
     readonly approvedUnbilledAmount: number;
