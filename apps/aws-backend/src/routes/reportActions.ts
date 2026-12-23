@@ -36,7 +36,7 @@ function runInProjectRls<T>(user: any, pid: string, fn: () => Promise<T>): Promi
   const sv = typeof user?.sessionVersion === 'number' ? user.sessionVersion : 0;
   return backendRlsStorage.run(
     { userId: user.id, sessionVersion: sv, projectId: pid, inInteractiveTx: false },
-    fn
+    async () => await fn()
   );
 }
 
@@ -383,8 +383,8 @@ router.post('/getProjectReport', async (req, res) => {
 
     const perProject = await Promise.all(
       targetProjectIds.map((pid) =>
-        runInProjectRls(user, pid, () =>
-          prisma.project.findUnique({
+        runInProjectRls(user, pid, async () =>
+          await prisma.project.findUnique({
             where: { id: pid },
             select: {
               id: true,
@@ -440,8 +440,8 @@ router.post('/getInventoryReport', async (req, res) => {
 
     const perProjectItems = await Promise.all(
       targetProjectIds.map((pid) =>
-        runInProjectRls(user, pid, () =>
-          prisma.consolidatedBOQItem.findMany({
+        runInProjectRls(user, pid, async () =>
+          await prisma.consolidatedBOQItem.findMany({
             where: { projectId: pid },
             include: {
               uboqCanonicalAccounts: true,

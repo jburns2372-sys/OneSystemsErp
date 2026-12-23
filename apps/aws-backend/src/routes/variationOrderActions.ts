@@ -1,8 +1,14 @@
 // @ts-nocheck
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { backendPrisma } from '../lib/prismaRls';
+import { backendPrisma, backendPrismaRaw, backendRlsStorage, mintBackendSignedRlsProof } from '../lib/prismaRls';
 const prisma = backendPrisma;
+const CONSOLIDATED_VO_SCOPE_TOKENS = new Set(['', 'ALL', 'ALL_COMPANY', 'ALL_ASSIGNED']);
+function normalizeConcreteVoProjectId(raw: unknown): string | null {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s || CONSOLIDATED_VO_SCOPE_TOKENS.has(s.toUpperCase())) return null;
+  return s;
+}
 
 // ---------------------------------------------------------------------------
 // Variation Order authorization, allowlist & workflow helpers
@@ -87,6 +93,7 @@ class VoAccessError extends Error {
 interface VerifiedVoActor {
   readonly userId: string;
   readonly role: string;
+  readonly sessionVersion: number;
   readonly isSimulating: boolean;
   readonly isGlobalAdmin: boolean;
 }
@@ -104,16 +111,61 @@ function requireVerifiedVoActor(req: any, opts: { requireWrite?: boolean } = {})
   return {
     userId,
     role: effectiveRole,
+    sessionVersion: typeof req?.user?.sessionVersion === 'number' ? req.user.sessionVersion : 0,
     isSimulating,
     isGlobalAdmin: GLOBAL_VO_ADMIN_ROLES.has(effectiveRole) && !isSimulating,
   };
+}
+
+async function resolveAuthorizedVoProjectIds(
+  actor: VerifiedVoActor,
+  requestedProjectId?: string | null
+): Promise<string[]> {
+  const concretePid = normalizeConcreteVoProjectId(requestedProjectId);
+  if (concretePid) {
+    await assertBackendProjectAccess(prisma, actor.userId, actor.role, concretePid);
+    return [concretePid];
+  }
+  const discoveryProof = mintBackendSignedRlsProof({
+    projectId: '__PROJECT_DISCOVERY__',
+    userId: actor.userId,
+    sessionVersion: actor.sessionVersion,
+  });
+  if (discoveryProof) {
+    try {
+      const rows = (await backendPrismaRaw.$queryRaw`
+        SELECT project_id
+        FROM public.phase9_list_authorized_project_ids(
+          ${actor.userId}::text,
+          ${String(actor.sessionVersion)}::text,
+          ${discoveryProof}::text
+        )
+      `) as Array<{ project_id: string | null }>;
+      return rows.map((r) => r.project_id).filter((id): id is string => Boolean(id));
+    } catch (err) {
+      console.error('variationOrderActions discovery RPC failed:', err);
+      return [];
+    }
+  }
+  if (actor.isGlobalAdmin) {
+    const all = await prisma.project.findMany({ select: { id: true } });
+    return all.map((p) => p.id);
+  }
+  const [managed, assigned] = await Promise.all([
+    prisma.project.findMany({ where: { managerId: actor.userId }, select: { id: true } }),
+    prisma.projectUserAssignment.findMany({
+      where: { userId: actor.userId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+      select: { projectId: true },
+    }),
+  ]);
+  return Array.from(new Set([...managed.map((p) => p.id), ...assigned.map((a) => a.projectId)]));
 }
 
 async function resolveAuthorizedProjectScopeForRead(
   actor: VerifiedVoActor,
   requestedProjectId?: string | null
 ): Promise<Record<string, unknown>> {
-  const pid = typeof requestedProjectId === 'string' && requestedProjectId.trim() ? requestedProjectId.trim() : null;
+  const pid = normalizeConcreteVoProjectId(requestedProjectId);
   if (pid) {
     await assertBackendProjectAccess(prisma, actor.userId, actor.role, pid);
     return { projectId: pid };
@@ -702,23 +754,34 @@ router.post('/getAllClientVariationOrders', async (req, res) => {
   try {
     const actor = requireVerifiedVoActor(req);
     const { activeProjectId } = req.body ?? {};
-    const scope = await resolveAuthorizedProjectScopeForRead(actor, activeProjectId);
-    const vos = await prisma.variationOrder.findMany({
-      where: {
-        ...scope,
-        OR: [
-          { variationCategory: null },
-          { variationCategory: '' },
-          { variationCategory: 'MAIN_CONTRACT' },
-          { variationCategory: 'CLIENT' }
-        ]
-      },
-      include: {
-        items: true,
-        project: true
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    const projectIds = await resolveAuthorizedVoProjectIds(actor, activeProjectId);
+    const groups = await Promise.all(
+      projectIds.map((pid) =>
+        backendRlsStorage.run(
+          { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: pid, inInteractiveTx: false },
+          async () =>
+            await prisma.variationOrder.findMany({
+              where: {
+                projectId: pid,
+                OR: [
+                  { variationCategory: null },
+                  { variationCategory: '' },
+                  { variationCategory: 'MAIN_CONTRACT' },
+                  { variationCategory: 'CLIENT' },
+                ],
+              },
+              include: {
+                items: true,
+                project: true,
+              },
+              orderBy: { createdAt: 'desc' },
+            })
+        )
+      )
+    );
+    const vos = groups
+      .flat()
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     res.json({ success: true, data: vos });
   } catch (error: any) {
     res.status(voErrorStatus(error)).json({ success: false, error: error.message });
@@ -729,18 +792,29 @@ router.post('/getAllSubcontractorVariationOrders', async (req, res) => {
   try {
     const actor = requireVerifiedVoActor(req);
     const { projectId, activeProjectId } = req.body ?? {};
-    const scope = await resolveAuthorizedProjectScopeForRead(actor, projectId || activeProjectId);
-    const vos = await prisma.variationOrder.findMany({
-      where: {
-        variationCategory: 'SUBCONTRACTOR',
-        ...scope
-      },
-      include: {
-        items: true,
-        project: true
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    const projectIds = await resolveAuthorizedVoProjectIds(actor, projectId || activeProjectId);
+    const groups = await Promise.all(
+      projectIds.map((pid) =>
+        backendRlsStorage.run(
+          { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: pid, inInteractiveTx: false },
+          async () =>
+            await prisma.variationOrder.findMany({
+              where: {
+                variationCategory: 'SUBCONTRACTOR',
+                projectId: pid,
+              },
+              include: {
+                items: true,
+                project: true,
+              },
+              orderBy: { createdAt: 'desc' },
+            })
+        )
+      )
+    );
+    const vos = groups
+      .flat()
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     res.json({ success: true, data: vos });
   } catch (error: any) {
     res.status(voErrorStatus(error)).json({ success: false, error: error.message });
