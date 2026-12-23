@@ -1,4 +1,4 @@
-import { prisma } from '@/lib/prisma';
+import { prisma, transactionContext } from '@/lib/prisma';
 import { Prisma, ProjectScheduleWorkflowStatus } from '@prisma/client';
 import { toMoney } from '@/lib/scheduling/moneyUtils';
 import crypto from 'crypto';
@@ -734,4 +734,99 @@ export async function activateScheduleBaseline({
     maxWait: 50000,
     timeout: 50000
   });
+}
+
+/**
+ * Gate 9D-authorized progress synchronization invoked exclusively upon approved
+ * accomplishment commit. Updates ONLY actual progress fields (`actualProgressPercent`,
+ * `actualQuantity`, `actualStartDate`, `actualFinishDate`, `status`) on linked
+ * `ScheduleActivity` rows while strictly preserving immutable baseline fields
+ * (`baselineStartDate`, `baselineFinishDate`, `plannedStartDate`, `plannedFinishDate`,
+ * `plannedWeight`, and `ProjectSchedule.baselineRevision`).
+ */
+export async function syncLinkedScheduleActivitiesFromApprovedAccomplishment(
+  tx: {
+    scheduleBOQAllocation?: typeof prisma.scheduleBOQAllocation;
+    scheduleActivity?: typeof prisma.scheduleActivity;
+  },
+  awardedBoqItemIds: string[]
+): Promise<{ updatedActivityIds: string[] }> {
+  if (!awardedBoqItemIds.length || typeof tx.scheduleBOQAllocation?.findMany !== 'function') {
+    return { updatedActivityIds: [] };
+  }
+
+  const linkedAllocs = await tx.scheduleBOQAllocation.findMany({
+    where: { awardedBoqItemId: { in: awardedBoqItemIds } },
+    select: { activityId: true },
+  });
+  const activityIds = [...new Set(linkedAllocs.map((a) => a.activityId).filter(Boolean))];
+  if (activityIds.length === 0 || typeof tx.scheduleActivity?.findUnique !== 'function') {
+    return { updatedActivityIds: [] };
+  }
+
+  const updatedActivityIds: string[] = [];
+
+  await transactionContext.run({ sourceProvenance: 'GATE9_WORKFLOW_ENGINE' }, async () => {
+    for (const activityId of activityIds) {
+      const actAllocs = await tx.scheduleBOQAllocation!.findMany({
+        where: { activityId },
+        include: {
+          awardedBoqItem: {
+            select: {
+              quantity: true,
+              revisedContractQuantity: true,
+              totalCost: true,
+              revisedContractAmount: true,
+              totalQuantityAccomplished: true,
+              percentageAccomplished: true,
+            },
+          },
+        },
+      });
+      if (actAllocs.length === 0) continue;
+
+      let weightSum = 0;
+      let weightedPct = 0;
+      let totalActQty = 0;
+      for (const al of actAllocs) {
+        const boqRow = al.awardedBoqItem;
+        if (!boqRow) continue;
+        const boqPct = Math.min(100, Math.max(0, Number(boqRow.percentageAccomplished || 0)));
+        const weight =
+          Number(al.allocatedAmount || 0) ||
+          Number(al.mappedWeight || 0) ||
+          Number(boqRow.revisedContractAmount || boqRow.totalCost || 0) ||
+          1;
+        weightSum += weight;
+        weightedPct += weight * boqPct;
+        totalActQty += Number(boqRow.totalQuantityAccomplished || 0);
+      }
+
+      if (weightSum <= 0) continue;
+
+      const newActPct = Number(Math.min(100, weightedPct / weightSum).toFixed(2));
+      const existingAct = await tx.scheduleActivity!.findUnique({
+        where: { id: activityId },
+        select: { id: true, status: true, actualStartDate: true, actualFinishDate: true },
+      });
+      if (!existingAct) continue;
+
+      const nextStatus =
+        newActPct >= 99.99 ? 'COMPLETED' : newActPct > 0 ? 'IN_PROGRESS' : existingAct.status;
+
+      await tx.scheduleActivity!.update({
+        where: { id: activityId },
+        data: {
+          actualProgressPercent: newActPct,
+          actualQuantity: Number(totalActQty.toFixed(4)),
+          status: nextStatus,
+          ...(newActPct > 0 && !existingAct.actualStartDate ? { actualStartDate: new Date() } : {}),
+          ...(newActPct >= 99.99 && !existingAct.actualFinishDate ? { actualFinishDate: new Date() } : {}),
+        },
+      });
+      updatedActivityIds.push(activityId);
+    }
+  });
+
+  return { updatedActivityIds };
 }

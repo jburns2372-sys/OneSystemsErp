@@ -3,6 +3,7 @@
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { notifyProjectScheduleImpact } from '@/lib/scheduling/live-sync-orchestrator';
+import { syncLinkedScheduleActivitiesFromApprovedAccomplishment } from '@/lib/scheduling/scheduleWorkflow';
 import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import {
@@ -1041,70 +1042,15 @@ export async function approveProjectAccomplishmentAction(
           });
         }
 
-        // Synchronize linked ScheduleActivity actual progress from updated AwardedBOQItems
+        // Synchronize linked ScheduleActivity actual progress via Gate 9D scheduleWorkflow engine
         // STRICTLY preserves baselineStartDate, baselineFinishDate, planned dates/weights, and baselineRevision.
-        if (typeof tx.scheduleBOQAllocation?.findMany === 'function') {
-          const linkedAllocs = await tx.scheduleBOQAllocation.findMany({
-            where: { awardedBoqItemId: { in: sortedBoqIds } },
-            select: { activityId: true },
-          });
-          const activityIds = [...new Set(linkedAllocs.map((a) => a.activityId).filter(Boolean))];
-          for (const activityId of activityIds) {
-            const actAllocs = await tx.scheduleBOQAllocation.findMany({
-              where: { activityId },
-              include: {
-                awardedBoqItem: {
-                  select: {
-                    quantity: true,
-                    revisedContractQuantity: true,
-                    totalCost: true,
-                    revisedContractAmount: true,
-                    totalQuantityAccomplished: true,
-                    percentageAccomplished: true,
-                  },
-                },
-              },
-            });
-            if (actAllocs.length === 0) continue;
-            let weightSum = 0;
-            let weightedPct = 0;
-            let totalActQty = 0;
-            for (const al of actAllocs) {
-              const boqRow = al.awardedBoqItem;
-              if (!boqRow) continue;
-              const boqPct = Math.min(100, Math.max(0, Number(boqRow.percentageAccomplished || 0)));
-              const weight =
-                Number(al.allocatedAmount || 0) ||
-                Number(al.mappedWeight || 0) ||
-                Number(boqRow.revisedContractAmount || boqRow.totalCost || 0) ||
-                1;
-              weightSum += weight;
-              weightedPct += weight * boqPct;
-              totalActQty += Number(boqRow.totalQuantityAccomplished || 0);
-            }
-            if (weightSum > 0 && typeof tx.scheduleActivity?.findUnique === 'function') {
-              const newActPct = Number(Math.min(100, weightedPct / weightSum).toFixed(2));
-              const existingAct = await tx.scheduleActivity.findUnique({
-                where: { id: activityId },
-                select: { id: true, status: true, actualStartDate: true, actualFinishDate: true },
-              });
-              if (existingAct) {
-                const nextStatus =
-                  newActPct >= 99.99 ? 'COMPLETED' : newActPct > 0 ? 'IN_PROGRESS' : existingAct.status;
-                await tx.scheduleActivity.update({
-                  where: { id: activityId },
-                  data: {
-                    actualProgressPercent: newActPct,
-                    actualQuantity: Number(totalActQty.toFixed(4)),
-                    status: nextStatus,
-                    ...(newActPct > 0 && !existingAct.actualStartDate ? { actualStartDate: new Date() } : {}),
-                    ...(newActPct >= 99.99 && !existingAct.actualFinishDate ? { actualFinishDate: new Date() } : {}),
-                  },
-                });
-              }
-            }
-          }
-        }
+        await syncLinkedScheduleActivitiesFromApprovedAccomplishment(
+          tx as unknown as {
+            scheduleBOQAllocation?: typeof prisma.scheduleBOQAllocation;
+            scheduleActivity?: typeof prisma.scheduleActivity;
+          },
+          sortedBoqIds
+        );
 
         await tx.accomplishment.update({
           where: { id: accomplishmentId },
