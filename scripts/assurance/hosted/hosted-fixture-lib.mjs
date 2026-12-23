@@ -123,14 +123,15 @@ export function getNeonOwnerUrl(projectId, branchId, dbName = 'neondb') {
 }
 
 async function connectWithRetry(cfg) {
-  for (let attempt = 1; attempt <= 4; attempt++) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
     const client = new Client({ ...cfg, connectionTimeoutMillis: 25000 });
+    client.on('error', () => {});
     try {
       await client.connect();
       return client;
     } catch (err) {
       try { await client.end(); } catch {}
-      if (attempt === 4) throw err;
+      if (attempt === 5) throw err;
       await new Promise((r) => setTimeout(r, 2500 * attempt));
     }
   }

@@ -417,7 +417,12 @@ export async function loadProjectAccomplishmentSnapshot(
         _sum: { cost: true },
       }).catch(() => ({ _sum: { cost: 0 } })),
       prisma.expense.aggregate({
-        where: { projectId, status: { in: ['APPROVED', 'PAID', 'POSTED'] } },
+        where: {
+          projectId,
+          status: { in: ['APPROVED', 'PAID', 'POSTED'] },
+          // Exclude auto-posted subcontract & payroll disbursement expenses so EVM AC never double-counts them
+          category: { notIn: ['SUBCONTRACT_PAYMENT', 'PAYROLL', 'PAYROLL_DISBURSEMENT'] },
+        },
         _sum: { amount: true },
       }).catch(() => ({ _sum: { amount: 0 } })),
       prisma.commitmentLedger.aggregate({
