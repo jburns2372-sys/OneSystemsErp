@@ -224,12 +224,11 @@ export default function AccomplishmentForm({
           ? `Draft saved (${result.itemCount} item(s)). You may safely reload or resume later.`
           : `Accomplishment submitted for independent inspection (${result.itemCount} item(s)).`
       );
-      router.push(
+      const nextUrl =
         mode === 'DRAFT'
           ? `/accomplishments/${projectId}/new?draftId=${result.accomplishmentId}`
-          : `/accomplishments?projectId=${projectId}&tab=inspection`
-      );
-      router.refresh();
+          : `/accomplishments?projectId=${projectId}&tab=inspection`;
+      router.push(nextUrl);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to save accomplishment.');
     } finally {

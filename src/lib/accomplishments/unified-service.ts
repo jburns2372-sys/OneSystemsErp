@@ -402,7 +402,14 @@ export async function loadProjectAccomplishmentSnapshot(
       }).catch(() => 0),
       prisma.materialIssuance.count({ where: { projectId } }).catch(() => 0),
       prisma.payroll.aggregate({
-        where: { projectId },
+        where: {
+          payrollPeriod: { status: { in: ['APPROVED', 'LOCKED', 'POSTED', 'PAID'] } },
+          OR: [
+            { projectId },
+            { payrollPeriod: { projectId } },
+            { projectId: null, payrollPeriod: { projectId: null }, worker: { projectId } },
+          ],
+        },
         _sum: { grossPay: true },
       }).catch(() => ({ _sum: { grossPay: 0 } })),
       prisma.equipmentMaintenance.aggregate({

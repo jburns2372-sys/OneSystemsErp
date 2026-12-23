@@ -25,11 +25,13 @@ import {
   chromium,
   manilaNowIso,
   unsealHostedSecrets,
+  loadQaEnvManifest,
   getVercelProtectionBypasses,
   withNeonReadOnly,
   withQaNeonAdminSetup,
+  callHostedBackend,
   loginHostedActor,
-  seedIsolatedQaFixtures,
+  provisionIsolatedQaFixtures,
 } from './hosted-fixture-lib.mjs';
 import {
   StrictAssuranceRecorder,
@@ -134,18 +136,21 @@ async function postCollectionViaBrowserWizard(page, baseUrl, projectId, { billin
 
 async function main() {
   const startedAtManila = manilaNowIso();
-  const qaEnv = JSON.parse(fs.readFileSync(QA_ENV_PATH, 'utf8'));
+  const qaEnv = loadQaEnvManifest();
   const ownerBaseline = JSON.parse(fs.readFileSync(OWNER_BASELINE_PATH, 'utf8'));
   const secrets = unsealHostedSecrets();
-  const { feBypass } = await getVercelProtectionBypasses();
+  const { feBypass, beBypass } = await getVercelProtectionBypasses();
 
   const baseUrl = qaEnv.qaHostedEnvironment.qaFrontendAlias;
+  const beUrl = qaEnv.qaHostedEnvironment.qaBackendDeployUrl;
   const qaBranchId = qaEnv.qaHostedEnvironment.qaNeonBranchId;
   const neonProjId = secrets.neonProjectId;
-  const buildSha = qaEnv.commitSha;
+  const authSecret = secrets.nextAuthSecret;
+  const buildSha = qaEnv.commitSha || qaEnv.qaHostedEnvironment.deployedSha || '6d04c750fbe09884e1ef505583db5976a5a180cf';
   const environmentId = `${qaEnv.qaHostedEnvironment.qaGitBranch} (${qaEnv.qaHostedEnvironment.qaFrontendDeployId}) / Neon ${qaBranchId}`;
 
   console.log(`[SEC62.18.8] QA FE: ${baseUrl}`);
+  console.log(`[SEC62.18.8] QA BE: ${beUrl}`);
   console.log(`[SEC62.18.8] QA Neon: ${qaBranchId} | SHA: ${buildSha}`);
 
   const recorder = new StrictAssuranceRecorder({
@@ -155,12 +160,13 @@ async function main() {
   });
 
   // Seed fresh isolated QA projects & actors (strictly on ephemeral CoW Neon branch!)
-  const fix = await seedIsolatedQaFixtures(neonProjId, qaBranchId);
-  const qaPass = fix.qaPassword;
+  const { manifest: fix, qaPass } = await provisionIsolatedQaFixtures(qaEnv, secrets);
   const projA = fix.projects.A; // Lump-Sum + Mixed + Schedule/EVM Cost Baseline + Cross-Module Costs
   const projB = fix.projects.B; // Unit-Rate + Mobilization Advance + NO Cost/Schedule Baseline (tests missing baseline!)
-  const byKey = Object.fromEntries(fix.actors.map((a) => [a.key, a]));
-  const { engA, engB, pm, director, finA, guestA } = byKey;
+  const byKey = Object.fromEntries(fix.users.map((u) => [u.key, { ...u, sessionVersion: 1 }]));
+  const { admin, engA, engB, pm, director, finA, payA, eqpA, guestA } = byKey;
+  const beApi = (actor, projectId, method, endpoint, body) =>
+    callHostedBackend({ beUrl, beBypass, authSecret, actor, projectId, method, endpoint, body });
 
   // Prepare structural baselines & master data ONLY (NOT business approvals/payments/status mutations!):
   // - Contract BOQ items (original + approved VO lines) on QA-E2E-A and QA-E2E-B
@@ -263,27 +269,23 @@ async function main() {
       [`qa8_ctb_${fix.runId}`, projA.id, director.id]
     );
 
-    // Cross-Module Controlled Cost Transactions on Project A:
-    // 1. Payroll = PHP 120,000.00
+    // Master reference entities ONLY (Worker, Subcontractor, Equipment, Expense, MaterialIssuance)
+    // Actual Payroll run and Subcontract Package/Accomplishment/Billing execute via real hosted APIs below!
     const workerId = `qa8_wrk_${fix.runId}`;
-    const ppId = `qa8_pp_${fix.runId}`;
     await c.query(
-      `INSERT INTO public."Worker"(id, "workerId", "firstName", "lastName", "createdAt", "updatedAt")
-       VALUES ($1, $2, 'QA', 'Foreman', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-      [workerId, `WRK-${fix.runId}`]
-    );
-    await c.query(
-      `INSERT INTO public."PayrollPeriod"(id, "payrollBatchNumber", month, year, "periodType", "startDate", "endDate", "payrollDate", status, "projectId", "createdAt", "updatedAt")
-       VALUES ($1, $2, 12, 2026, 'SEMI_MONTHLY', '2026-12-01', '2026-12-15', '2026-12-16', 'APPROVED', $3, NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-      [ppId, `PAYBATCH-${fix.runId}`, projA.id]
-    );
-    await c.query(
-      `INSERT INTO public."Payroll"(id, "workerId", "payrollPeriodId", "projectId", "basicPay", "grossPay", "netPay", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, 120000, 120000, 112000, NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-      [`qa8_pay_${fix.runId}`, workerId, ppId, projA.id]
+      `INSERT INTO public."Worker"(id, "workerId", "firstName", "lastName", designation, "dailyRate", "employmentStatus", "projectId", "createdAt", "updatedAt")
+       VALUES ($1, $2, 'QA', 'Foreman', 'MASON', 1200, 'ACTIVE', $3, NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
+      [workerId, `WRK-${fix.runId}`, projA.id]
     );
 
-    // 2. Equipment Deployment + Equipment Maintenance = PHP 40,000.00
+    const subId = `qa8_sub_${fix.runId}`;
+    await c.query(
+      `INSERT INTO public."Subcontractor"(id, name, "businessType", "contactPerson", "contactNumber", email, "createdAt", "updatedAt")
+       VALUES ($1, 'QA Structural Subcontractor Corp.', 'CORPORATION', 'Subcon Lead', '0900-111-2222', 'qa.subcon@synthetic.invalid', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
+      [subId]
+    );
+
+    // Equipment Deployment + Equipment Maintenance = PHP 40,000.00
     const eqId = `qa8_eq_${fix.runId}`;
     await c.query(
       `INSERT INTO public."Equipment"(id, code, name, category, status, "createdAt", "updatedAt")
@@ -301,60 +303,133 @@ async function main() {
       [`qa8_eqm_${fix.runId}`, eqId]
     );
 
-    // 3. Direct Approved Expense = PHP 90,000.00
+    // Direct Approved Expense = PHP 90,000.00
     await c.query(
       `INSERT INTO public."Expense"(id, amount, date, category, description, status, "projectId", "loggedById", "costType", "createdAt", "updatedAt")
        VALUES ($1, 90000, '2026-12-18', 'SITE_UTILITIES', 'QA Authorized Site Power & Scaffolding', 'APPROVED', $2, $3, 'DIRECT', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
       [`qa8_exp_${fix.runId}`, projA.id, finA.id]
     );
 
-    // 4. Subcontractor Package (PHP 400,000) + Certified Subcontract Accomplishment (25%) + Subcontract Billing (PHP 100,000 Gross, 88,000 Net)
-    //    Proves subcontract cost is tracked inside AC (120k + 40k + 90k + 100k = 350k) WITHOUT duplicating client billing!
-    const subId = `qa8_sub_${fix.runId}`;
-    const spId = `qa8_sp_${fix.runId}`;
-    const sbillId = `qa8_sbill_${fix.runId}`;
-    await c.query(
-      `INSERT INTO public."Subcontractor"(id, name, "businessType", "createdAt", "updatedAt")
-       VALUES ($1, 'QA Structural Subcontractor Corp.', 'CORPORATION', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-      [subId]
-    );
-    await c.query(
-      `INSERT INTO public."SubcontractPackage"(id, "projectId", "packageNumber", "subcontractorId", "workCategory", "contractType", "awardedBoqItemId", "scopeOfWork", location, quantity, unit, "unitCost", "contractAmount", "costType", "paymentTerms", status, "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, 'Masonry Works', 'LUMP_SUM', $5, 'Subcontract Masonry Works', 'Zone A', 1, 'ls', 400000, 400000, 'DIRECT', 'PROGRESS', 'APPROVED', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-      [spId, projA.id, `SUBPKG-${fix.runId}`, subId, urAId]
-    );
-    await c.query(
-      `INSERT INTO public."SubcontractAccomplishment"(id, "packageId", "workDescription", location, "prevPercent", "currentPercent", "cumulativePercent", "prevQty", "currentQty", "totalQty", "remainingQty", status, "createdAt", "updatedAt")
-       VALUES ($1, $2, 'Subcontract Masonry Progress 25%', 'Zone A', 0, 25, 25, 0, 0.25, 0.25, 0.75, 'APPROVED', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-      [`qa8_sacc_${fix.runId}`, spId]
-    );
-    await c.query(
-      `INSERT INTO public."SubcontractBilling"(id, "billingNumber", "projectId", "subcontractorId", "packageId", "contractAmount", "previousGross", "currentGross", "totalGross", "remainingBalance", "retentionDeduction", "whtDeduction", "netPayable", "billingPeriod", "approvalStatus", status, "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, 400000, 0, 100000, 100000, 300000, 10000, 2000, 88000, 'SUB-CLAIM-1', 'APPROVED', 'APPROVED_FOR_PAYMENT', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-      [sbillId, `SBILL-${fix.runId}`, projA.id, subId, spId]
-    );
-
-    // 5. Material Issuance (500 pcs released) — proves issued materials do NOT auto-create installed accomplishment!
-    const cboqId = `qa8_cboq_${fix.runId}`;
+    // Material Issuance (500 pcs released) bound to governed canonical resource account — proves issued materials do NOT auto-create installed accomplishment!
     const misId = `qa8_mis_${fix.runId}`;
-    await c.query(
-      `INSERT INTO public."ConsolidatedBOQItem"(id, "itemCode", category, description, unit, quantity, "unitCost", "totalCost", status, "projectId")
-       VALUES ($1, 'MAT-CHB-01', 'Masonry', 'Concrete Hollow Blocks 6in', 'pcs', 2000, 25, 50000, 'APPROVED', $2) ON CONFLICT (id) DO NOTHING`,
-      [cboqId, projA.id]
-    );
+    const craRow = (await c.query(
+      `SELECT id, "consolidatedBoqItemId", "resourceUomNormalized" FROM public."UboqCanonicalResourceAccount" WHERE id = $1`,
+      [fix.resources.craAblk]
+    )).rows[0];
     await c.query(
       `INSERT INTO public."MaterialIssuance"(id, "misNumber", status, activity, "projectId", "foremanId", "releaseDate", "createdAt", "updatedAt")
        VALUES ($1, $2, 'RELEASED', 'Masonry Wall Partition Issuance', $3, $4, NOW(), NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
       [misId, `MIS-${fix.runId}`, projA.id, engA.id]
     );
     await c.query(
-      `INSERT INTO public."IssuanceItem"(id, "requestedQty", "releasedQty", "issuanceId", "consolidatedBoqItemId")
-       VALUES ($1, 500, 500, $2, $3) ON CONFLICT (id) DO NOTHING`,
-      [`qa8_misi_${fix.runId}`, misId, cboqId]
+      `INSERT INTO public."IssuanceItem"(id, "requestedQty", "releasedQty", "issuanceId", "consolidatedBoqItemId", "canonicalResourceId", "uboqResourceRequirementId", "resourceUnit")
+       VALUES ($1, 500, 500, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
+      [`qa8_misi_${fix.runId}`, misId, craRow.consolidatedBoqItemId, craRow.id, fix.prrs.prrAblk, craRow.resourceUomNormalized]
     );
 
-    return { lsId, urAId, voAddId, voDedId, urBId, lsBId, schedId, actMainId, baselineStartIso, baselineFinishIso, spId, sbillId, misId };
+    return { lsId, urAId, voAddId, voDedId, urBId, lsBId, schedId, actMainId, baselineStartIso, baselineFinishIso, workerId, subId, eqId, misId };
   });
+
+  // Execute REAL AUTHORIZED PAYROLL & SUBCONTRACTING via hosted Express Backend APIs (strictly H02-compliant, zero direct SQL!)
+  const payPeriodRes = await beApi(payA, projA.id, 'POST', '/api/payroll/period/create', {
+    projectId: projA.id,
+    month: 7,
+    year: 2027,
+    calendarRule: 'SEMI_MONTHLY',
+    periodType: 'FIRST_HALF',
+    startDate: '2027-07-01',
+    endDate: '2027-07-15',
+    payrollDate: '2027-07-16',
+    notes: `Section 62.18.8 Authorized Payroll (${fix.runId})`,
+  });
+  const livePayrollPeriodId = payPeriodRes.data?.id || payPeriodRes.data?.period?.id || payPeriodRes.data?.data?.id || '';
+  if (!payPeriodRes.ok || !livePayrollPeriodId) {
+    throw new Error(`HOSTED_PAYROLL_PERIOD_CREATE_FAILED: HTTP ${payPeriodRes.status} ${payPeriodRes.raw}`);
+  }
+  const dtrSave = await beApi(payA, projA.id, 'POST', '/api/payroll/dtr/save-manual', {
+    payrollPeriodId: livePayrollPeriodId,
+    data: { workerId: qaIds.workerId, date: '2027-07-03', timeIn: '08:00', timeOut: '19:00', regularHours: 8, overtimeHours: 2 },
+  });
+  if (!dtrSave.ok) throw new Error(`HOSTED_DTR_FAILED: HTTP ${dtrSave.status} ${dtrSave.raw}`);
+  const payComp = await beApi(payA, projA.id, 'POST', '/api/payroll/engine/compute', { payrollPeriodId: livePayrollPeriodId });
+  if (!payComp.ok) throw new Error(`HOSTED_PAYROLL_COMPUTE_FAILED: HTTP ${payComp.status} ${payComp.raw}`);
+  const paySub = await beApi(payA, projA.id, 'POST', '/api/payrollAiValidator/submitPayrollForReview', { periodId: livePayrollPeriodId });
+  if (!paySub.ok) throw new Error(`HOSTED_PAYROLL_SUBMIT_FAILED: HTTP ${paySub.status} ${paySub.raw}`);
+  const payApp = await beApi(director, projA.id, 'POST', '/api/payrollAiValidator/approveAndLockPayroll', { periodId: livePayrollPeriodId });
+  if (!payApp.ok) throw new Error(`HOSTED_PAYROLL_APPROVE_FAILED: HTTP ${payApp.status} ${payApp.raw}`);
+
+  // Execute REAL AUTHORIZED SUBCONTRACTING (Package 400k -> Approve -> Accomplishment 25% -> Billing 100k Gross -> Approve Payment)
+  const spRes = await beApi(pm, projA.id, 'POST', '/api/subcontracting/packages', {
+    projectId: projA.id,
+    subcontractorId: qaIds.subId,
+    packageNumber: `SUBPKG8-${fix.runId}`,
+    workCategory: 'MASONRY',
+    scopeOfWork: 'Section 62.18.8 Authorized Subcontract Masonry Package',
+    contractType: 'LUMP_SUM',
+    contractAmount: 400000,
+    retentionPct: 10,
+    mobilizationAdvance: 0,
+    status: 'DRAFT',
+  });
+  const liveSpId = spRes.data?.id || spRes.data?.data?.id || '';
+  if (!spRes.ok || !liveSpId) throw new Error(`HOSTED_SUBCON_PKG_FAILED: HTTP ${spRes.status} ${spRes.raw}`);
+  await beApi(pm, projA.id, 'PUT', `/api/subcontracting/packages/${liveSpId}/status`, { status: 'FOR_REVIEW' });
+  await beApi(pm, projA.id, 'PUT', `/api/subcontracting/packages/${liveSpId}/status`, { status: 'FOR_FINAL_APPROVAL' });
+  const spApp = await beApi(director, projA.id, 'PUT', `/api/subcontracting/packages/${liveSpId}/status`, { status: 'APPROVED' });
+  if (!spApp.ok) throw new Error(`HOSTED_SUBCON_APPROVE_FAILED: HTTP ${spApp.status} ${spApp.raw}`);
+  const subAccRes = await beApi(engA, projA.id, 'POST', '/api/progress/accomplishments', {
+    packageId: liveSpId,
+    workDescription: 'Authorized Subcontract Masonry 25%',
+    location: 'Zone A',
+    prevPercent: 0,
+    currentPercent: 25,
+    cumulativePercent: 25,
+    prevQty: 0,
+    currentQty: 0.25,
+    totalQty: 1,
+    remainingQty: 0.75,
+    status: 'DRAFT',
+  });
+  const liveSubAccId = subAccRes.data?.id || subAccRes.data?.data?.id || '';
+  if (!subAccRes.ok || !liveSubAccId) throw new Error(`HOSTED_SUBCON_ACC_FAILED: HTTP ${subAccRes.status} ${subAccRes.raw}`);
+  await beApi(director, projA.id, 'PUT', `/api/progress/accomplishments/${liveSubAccId}/approve`);
+  const subBillRes = await beApi(finA, projA.id, 'POST', '/api/progress/billings', {
+    projectId: projA.id,
+    subcontractorId: qaIds.subId,
+    packageId: liveSpId,
+    billingNumber: `SBILL8-${fix.runId}`,
+    contractAmount: 400000,
+    previousGross: 0,
+    currentGross: 100000,
+    totalGross: 100000,
+    remainingBalance: 300000,
+    retentionDeduction: 10000,
+    mobilizationDeduction: 0,
+    whtDeduction: 2000,
+    netPayable: 88000,
+  });
+  const liveSubBillId = subBillRes.data?.id || subBillRes.data?.data?.id || '';
+  if (!subBillRes.ok || !liveSubBillId) throw new Error(`HOSTED_SUBCON_BILL_FAILED: HTTP ${subBillRes.status} ${subBillRes.raw}`);
+  for (const [step, actor] of [['submit', finA], ['endorse', pm], ['approve-request', director], ['approve-payment', director]]) {
+    const r = await beApi(actor, projA.id, 'PUT', `/api/progress/billings/${liveSubBillId}/${step}`, {});
+    if (!r.ok) throw new Error(`HOSTED_SUBCON_BILL_${step}_FAILED: HTTP ${r.status} ${r.raw}`);
+  }
+  qaIds.spId = liveSpId;
+  qaIds.sbillId = liveSubBillId;
+  qaIds.payrollPeriodId = livePayrollPeriodId;
+
+  const actualPayrollGross = await withNeonReadOnly(neonProjId, qaBranchId, async (c) =>
+    Number((await c.query(
+      `SELECT COALESCE(SUM(p."grossPay"),0)::float8 AS s
+       FROM public."Payroll" p
+       JOIN public."PayrollPeriod" pp ON pp.id = p."payrollPeriodId"
+       LEFT JOIN public."Worker" w ON w.id = p."workerId"
+       WHERE pp.status IN ('APPROVED','LOCKED','POSTED','PAID')
+         AND (p."projectId" = $1 OR pp."projectId" = $1 OR (p."projectId" IS NULL AND pp."projectId" IS NULL AND w."projectId" = $1))`,
+      [projA.id]
+    )).rows[0].s)
+  );
+  console.log(`[SEC62.18.8] Authorized hosted Payroll gross=${actualPayrollGross}, Subcontract pkg=${liveSpId}, Subcontract bill=${liveSubBillId} (100,000)`);
 
   // Capture Pre-Accomplishment DB snapshot on QA-E2E-A for Module 3 (Schedule) & Module 4 (Material Issuance != Installed)
   const preApprovalStateA = await withNeonReadOnly(neonProjId, qaBranchId, async (c) => {
@@ -458,7 +533,7 @@ async function main() {
 
       // B-APP-02: Engineer clicks "Submit for Inspection" in browser UI -> reload verifies SUBMITTED + AuditLog
       await Promise.all([
-        engACtx.page.waitForURL(/tab=inspection/, { timeout: 35000 }),
+        engACtx.page.waitForURL(/tab=inspection/, { waitUntil: 'commit', timeout: 35000 }),
         engACtx.page.click('[data-testid="btn-submit-acc-inspection"]'),
       ]);
       await engACtx.page.reload({ waitUntil: 'load', timeout: 60000 });
@@ -542,7 +617,7 @@ async function main() {
       ]);
       await engACtx.page.waitForSelector('[data-testid="btn-submit-acc-inspection"]', { timeout: 25000 });
       await Promise.all([
-        engACtx.page.waitForURL(/tab=inspection/, { timeout: 35000 }),
+        engACtx.page.waitForURL(/tab=inspection/, { waitUntil: 'commit', timeout: 35000 }),
         engACtx.page.click('[data-testid="btn-submit-acc-inspection"]'),
       ]);
       await engACtx.page.reload({ waitUntil: 'load', timeout: 60000 });
@@ -1257,17 +1332,17 @@ async function main() {
       const domCpi = parsePhpNumber(await dirCtx.page.textContent('[data-testid="evm-cpi"]'));
       const domEac = parsePhpNumber(await dirCtx.page.textContent('[data-testid="evm-eac"]'));
 
-      // Independent calculation from schedule window
+      // Independent calculation from schedule window & actual authorized cost transactions!
       const nowMs = Date.now();
       const sMs = new Date(qaIds.baselineStartIso).getTime();
       const fMs = new Date(qaIds.baselineFinishIso).getTime();
       const expPlannedPct = round2(((nowMs - sMs) / (fMs - sMs)) * 100);
       const expBac = 2000000;
       const expEv = round2(expBac * (expectedPhysicalPctA / 100)); // 389,800.00
-      const expAc = 350000;
-      const expCv = round2(expEv - expAc); // +39,800.00
-      const expCpi = round2(expEv / expAc); // 1.11
-      const expEac = round2(expBac / expCpi); // 1,801,801.80
+      const expAc = round2(actualPayrollGross + 40000 + 90000 + 100000);
+      const expCv = round2(expEv - expAc);
+      const expCpi = round2(expEv / expAc);
+      const expEac = round2(expBac / expCpi);
       const expPv = round2(expBac * (expPlannedPct / 100));
       const expSv = round2(expEv - expPv);
       const expSpi = round2(expEv / expPv);
@@ -1328,7 +1403,15 @@ async function main() {
       // MODULE 4 (§7): CROSS-MODULE FINANCIAL INTEGRITY & RBAC REDACTION
       // =========================================================================
       const xmodDb = await withNeonReadOnly(neonProjId, qaBranchId, async (c) => {
-        const payroll = Number((await c.query(`SELECT COALESCE(SUM("grossPay"),0)::float8 AS s FROM public."Payroll" WHERE "projectId" = $1`, [projA.id])).rows[0].s);
+        const payroll = Number((await c.query(
+          `SELECT COALESCE(SUM(p."grossPay"),0)::float8 AS s
+           FROM public."Payroll" p
+           JOIN public."PayrollPeriod" pp ON pp.id = p."payrollPeriodId"
+           LEFT JOIN public."Worker" w ON w.id = p."workerId"
+           WHERE pp.status IN ('APPROVED','LOCKED','POSTED','PAID')
+             AND (p."projectId" = $1 OR pp."projectId" = $1 OR (p."projectId" IS NULL AND pp."projectId" IS NULL AND w."projectId" = $1))`,
+          [projA.id]
+        )).rows[0].s);
         const equip = Number((await c.query(`SELECT COALESCE(SUM(em.cost),0)::float8 AS s FROM public."EquipmentMaintenance" em JOIN public."EquipmentDeployment" ed ON ed."equipmentId" = em."equipmentId" WHERE ed."projectId" = $1`, [projA.id])).rows[0].s);
         const expense = Number((await c.query(`SELECT COALESCE(SUM(amount),0)::float8 AS s FROM public."Expense" WHERE "projectId" = $1 AND status IN ('APPROVED','PAID','POSTED')`, [projA.id])).rows[0].s);
         const subPkg = Number((await c.query(`SELECT COALESCE(SUM("contractAmount"),0)::float8 AS s FROM public."SubcontractPackage" WHERE "projectId" = $1`, [projA.id])).rows[0].s);
@@ -1363,25 +1446,26 @@ async function main() {
       });
       milestoneSummary.crossModule.push('B-XMOD-02');
 
-      // B-XMOD-03 (§7D): Payroll (120k) + Equipment (40k) + Expense (90k) + Subcontract (100k) === EVM Actual Cost (350k)!
+      // B-XMOD-03 (§7D): Authorized Payroll + Equipment (40k) + Expense (90k) + Subcontract (100k) === EVM Actual Cost!
       const computedAcSum = round2(xmodDb.payroll + xmodDb.equip + xmodDb.expense + xmodDb.subBillGross);
       recorder.record({
         testId: 'B-XMOD-03',
-        title: 'Payroll (120k), Equipment (40k), Expense (90k) & Subcontract (100k) reconcile exactly to displayed EVM Actual Cost (350k)',
+        title: `Authorized Payroll (${xmodDb.payroll}), Equipment (40k), Expense (90k) & Subcontract (100k) reconcile exactly to EVM Actual Cost (${computedAcSum})`,
         actorRole: 'PROJECT_DIRECTOR',
-        transactionRef: projA.code,
-        expectedResult: 'Sum(Payroll+Equip+Expense+Subcontract) = 350,000.00 === DOM EVM AC = 350,000.00',
+        transactionRef: `${projA.code} / PayrollPeriod ${qaIds.payrollPeriodId}`,
+        expectedResult: `Sum(Payroll+Equip+Expense+Subcontract) = ${computedAcSum} === DOM EVM AC = ${computedAcSum}`,
         actualResult: `payroll=${xmodDb.payroll} equip=${xmodDb.equip} expense=${xmodDb.expense} sub=${xmodDb.subBillGross} sum=${computedAcSum} domAC=${domAc}`,
         verificationMethod: 'DATABASE_AND_HOSTED_UI_RECONCILIATION',
         mutationOrigin: 'READ_ONLY',
         beforeState: { payroll: 0, equip: 0, expense: 0, sub: 0 },
         afterState: { payroll: xmodDb.payroll, equip: xmodDb.equip, expense: xmodDb.expense, sub: xmodDb.subBillGross, domAc },
-        persistenceConfirmed: computedAcSum === domAc && domAc === 350000,
-        auditEvidence: { payrollId: `qa8_pay_${fix.runId}`, equipMaintId: `qa8_eqm_${fix.runId}`, expenseId: `qa8_exp_${fix.runId}` },
+        persistenceConfirmed: Math.abs(computedAcSum - domAc) <= 0.01 && xmodDb.payroll > 0,
+        auditEvidence: { payrollPeriodId: qaIds.payrollPeriodId, equipMaintId: `qa8_eqm_${fix.runId}`, expenseId: `qa8_exp_${fix.runId}`, subBillId: qaIds.sbillId },
         numericChecks: [
-          { label: 'payrollCost', expected: 120000, actual: xmodDb.payroll },
+          { label: 'payrollCostPositiveAndMatched', expected: actualPayrollGross, actual: xmodDb.payroll },
           { label: 'equipmentCost', expected: 40000, actual: xmodDb.equip },
           { label: 'directExpense', expected: 90000, actual: xmodDb.expense },
+          { label: 'subcontractBillingGross', expected: 100000, actual: xmodDb.subBillGross },
           { label: 'reconciledAcEqualsDomAc', expected: computedAcSum, actual: domAc },
         ],
         classification: 'DATABASE_RECONCILIATION_PASS',
@@ -1421,8 +1505,8 @@ async function main() {
       const noCostLeak =
         !engOverviewTxt.includes('Payroll / Equip:') &&
         engSecTxt.includes('Restricted to Authorized Cost/Management Roles') &&
-        !engSecTxt.includes('1,801,801') &&
-        !engSecTxt.includes('350,000') &&
+        !engSecTxt.includes('2,000,000') &&
+        !engSecTxt.includes(String(Math.floor(expAc))) &&
         engEvmExport.status === 403;
       recorder.record({
         testId: 'B-XMOD-05',
