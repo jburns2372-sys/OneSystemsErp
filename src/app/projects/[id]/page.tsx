@@ -45,48 +45,44 @@ import ProjectReportsTab from './ProjectReportsTab';
 import ProjectAuditTrailTab from './ProjectAuditTrailTab';
 import ProjectAIAssistantTab from './ProjectAIAssistantTab';
 import ProjectStatusOverride from './ProjectStatusOverride';
+import { ErpActionMenu, ErpSetupStepper, type SetupStepItem } from '@/components/erp';
 
+// V5.0 Consolidated 5-Group Project Workspace Navigation (replaces 7 groups + 4 noisy header pills)
+// Preserves 100% of legacy ?tab= deep links!
 const PROJECT_GROUPS = [
   {
     id: 'overview',
-    label: 'Overview',
+    label: '1. Overview',
     defaultTab: 'summary',
     tabs: [
       { id: 'summary', label: 'Project Summary' },
     ],
   },
   {
-    id: 'contract-boq',
-    label: 'Contract & BOQ',
+    id: 'project-setup',
+    label: '2. Project Setup',
     defaultTab: 'awarded-boq',
     tabs: [
-      { id: 'awarded-boq', label: 'Contract Value & BOQ' },
-      { id: 'benchmark', label: 'Procurement Benchmark' },
-      { id: 'consolidation', label: 'Master Materials List' },
-      { id: 'variation-orders', label: 'Variation Orders' },
+      { id: 'awarded-boq', label: '1. Awarded BOQ' },
+      { id: 'benchmark', label: '2. Direct Cost & Benchmark' },
+      { id: 'consolidation', label: '3. Master Materials List' },
+      { id: 'variation-orders', label: '4. Variation Orders' },
     ],
   },
   {
-    id: 'operations',
-    label: 'Operations',
+    id: 'execution',
+    label: '3. Execution',
     defaultTab: 'materials-control',
     tabs: [
-      { id: 'materials-control', label: 'Materials Control' },
+      { id: 'materials-control', label: 'Materials & Issuance' },
       { id: 'subcontracting', label: 'Subcontracting' },
       { id: 'job-orders', label: 'Job Orders' },
-    ],
-  },
-  {
-    id: 'schedule-progress',
-    label: 'Schedule & Progress',
-    defaultTab: 'accomplishment',
-    tabs: [
       { id: 'accomplishment', label: 'Accomplishments & Earned Value' },
     ],
   },
   {
     id: 'finance',
-    label: 'Finance',
+    label: '4. Finance',
     defaultTab: 'profitability',
     tabs: [
       { id: 'profitability', label: 'Profitability & Cash Flow' },
@@ -97,18 +93,11 @@ const PROJECT_GROUPS = [
     ],
   },
   {
-    id: 'documents',
-    label: 'Documents',
+    id: 'records-admin',
+    label: '5. Records & Admin',
     defaultTab: 'documents',
     tabs: [
       { id: 'documents', label: 'Project Documents' },
-    ],
-  },
-  {
-    id: 'administration',
-    label: 'Administration',
-    defaultTab: 'team-access',
-    tabs: [
       { id: 'team-access', label: 'Team Access' },
       { id: 'reports', label: 'Reports' },
       { id: 'audit-trail', label: 'Audit Trail' },
@@ -160,8 +149,8 @@ export default async function ProjectDetailsPage({
   const accessContext = resolveEffectiveHeaderAccessContext(actor.role, rawSimulatedRole);
   const rlsCtx = { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: id };
 
-  const [project, currentUser, canPopulateWorkspaceBoq, canReprocessDocs, projectSourceDocs, reprocessOverlays] = await withUboqRlsContext(rlsCtx, async () => {
-    const [proj, user, canPop, canReproc, allDocs] = await Promise.all([
+  const [project, currentUser, canPopulateWorkspaceBoq, canReprocessDocs, projectSourceDocs, reprocessOverlays, benchmarkAuditLogs, setupReadinessCounts] = await withUboqRlsContext(rlsCtx, async () => {
+    const [proj, user, canPop, canReproc, allDocs, bmAudits, mmlCount, schedCount] = await Promise.all([
       prisma.project.findUnique({
         where: { id },
         include: {
@@ -226,13 +215,26 @@ export default async function ProjectDetailsPage({
           },
         })
         .catch(() => []),
+      prisma.auditLog
+        .findMany({
+          where: {
+            transactionId: id,
+            moduleName: { in: ['PROCUREMENT_BENCHMARK', 'MASTER_MATERIALS'] },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          select: { id: true, actionType: true, userRole: true, remarks: true, createdAt: true },
+        })
+        .catch(() => []),
+      prisma.uboqCanonicalResourceAccount.count({ where: { projectId: id } }).catch(() => 0),
+      prisma.projectSchedule.count({ where: { projectId: id } }).catch(() => 0),
     ]);
     const overlays: Record<string, Record<string, unknown>> = await loadProjectDocumentProcessingOverlays(
       prisma,
       id,
       allDocs.map((d) => d.id)
     ).catch(() => ({} as Record<string, Record<string, unknown>>));
-    return [proj, user, canPop, canReproc, allDocs, overlays] as const;
+    return [proj, user, canPop, canReproc, allDocs, overlays, bmAudits, { mmlCount, schedCount }] as const;
   });
 
   const storedBenchmarkDocs = projectSourceDocs.filter((d) =>
@@ -472,100 +474,157 @@ export default async function ProjectDetailsPage({
     consolidatedHtmlTable = consHtml;
   }
 
+  const effectiveProjectManager =
+    project.manager ||
+    (project.userAssignments || []).find(
+      (a: any) =>
+        String(a.assignmentStatus || '').toUpperCase() === 'ACTIVE' &&
+        String(a.projectRole || '').toUpperCase() === 'PROJECT_MANAGER'
+    )?.user ||
+    null;
+
+  const cleanDescription = (project.description?.replace(/BOQ File Uploaded: .*/, '') || '').trim();
+  const activeAssignmentCount = (project.userAssignments || []).filter(
+    (a: any) => String(a.assignmentStatus || '').toUpperCase() === 'ACTIVE'
+  ).length;
+  const hasMmlReady = setupReadinessCounts.mmlCount > 0 || project.consolidatedBOQLocked;
+  const setupSteps: SetupStepItem[] = [
+    {
+      id: 'profile',
+      stepNumber: 1,
+      label: 'Profile & Contract Docs',
+      detail: projectSourceDocs.length > 0 ? `${projectSourceDocs.length} vaulted file(s)` : 'Upload NOA/NTP/Contract',
+      status: projectSourceDocs.length > 0 && (project.contractAmount || 0) > 0 ? 'COMPLETED' : 'IN_PROGRESS',
+      href: `/projects/${project.id}/documents`,
+    },
+    {
+      id: 'awarded-boq',
+      stepNumber: 2,
+      label: 'Awarded BOQ',
+      detail: hasBOQ ? `${project.awardedBoqItems.length} BOQ line(s)${project.boqLocked ? ' · Locked' : ''}` : 'Upload & validate BOQ',
+      status: hasBOQ ? 'COMPLETED' : 'PENDING',
+      href: `/projects/${project.id}?tab=awarded-boq`,
+    },
+    {
+      id: 'direct-cost',
+      stepNumber: 3,
+      label: 'Contractor Direct Cost',
+      detail: project.procurementBenchmarkItems.length > 0 ? `${project.procurementBenchmarkItems.length} material line(s)` : 'Upload direct cost estimate',
+      status: project.procurementBenchmarkItems.length > 0 ? 'COMPLETED' : hasBOQ ? 'IN_PROGRESS' : 'PENDING',
+      href: `/projects/${project.id}?tab=benchmark`,
+    },
+    {
+      id: 'benchmark-lock',
+      stepNumber: 4,
+      label: 'Locked Benchmark',
+      detail: project.procurementBenchmarkLocked ? 'Approved & locked' : 'Validate & approve benchmark',
+      status: project.procurementBenchmarkLocked ? 'COMPLETED' : project.procurementBenchmarkItems.length > 0 ? 'IN_PROGRESS' : 'PENDING',
+      href: `/projects/${project.id}?tab=benchmark`,
+    },
+    {
+      id: 'mml',
+      stepNumber: 5,
+      label: 'Master Materials List',
+      detail: hasMmlReady ? `${setupReadinessCounts.mmlCount || 'Locked'} physical material(s)` : 'Auto-generated on lock',
+      status: hasMmlReady ? 'COMPLETED' : project.procurementBenchmarkLocked ? 'IN_PROGRESS' : 'PENDING',
+      href: `/projects/${project.id}?tab=consolidation`,
+    },
+    {
+      id: 'schedule',
+      stepNumber: 6,
+      label: 'Project Schedule',
+      detail: setupReadinessCounts.schedCount > 0 ? 'Baseline active (BL-001)' : 'Initialize schedule baseline',
+      status: setupReadinessCounts.schedCount > 0 ? 'COMPLETED' : 'PENDING',
+      href: `/projects/${project.id}/scheduling`,
+    },
+    {
+      id: 'team',
+      stepNumber: 7,
+      label: 'Project Personnel',
+      detail: activeAssignmentCount > 0 ? `${activeAssignmentCount} active member(s)` : 'Assign authorized team',
+      status: activeAssignmentCount > 0 ? 'COMPLETED' : 'PENDING',
+      href: `/projects/${project.id}?tab=team-access`,
+    },
+  ];
+
   return (
-    <div className={styles.pageContainer}>
-      <header className={styles.header}>
-        <div className={styles.headerTitle}>
-          <div style={{ display: 'flex', gap: '14px', alignItems: 'center', marginBottom: '10px' }}>
-            <Link href="/projects" style={{ color: 'var(--accent-color)', textDecoration: 'none', display: 'inline-block' }}>&larr; Back to Projects</Link>
-            <Link
-              href={`/projects/${project.id}/documents`}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '14px',
-                background: 'rgba(34, 211, 238, 0.15)',
-                border: '1px solid rgba(34, 211, 238, 0.45)',
-                color: 'var(--accent-color)',
-                textDecoration: 'none',
-                fontSize: '0.85rem',
-                fontWeight: 'bold',
-              }}
-            >
-              Documents &amp; Intake
-            </Link>
-            <Link
-              href={`/projects/${project.id}/uboq`}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '14px',
-                background: 'rgba(56, 189, 248, 0.14)',
-                border: '1px solid rgba(56, 189, 248, 0.4)',
-                color: 'var(--accent-color)',
-                textDecoration: 'none',
-                fontSize: '0.82rem',
-                fontWeight: 'bold',
-              }}
-            >
-              BOQ Verification Details
-            </Link>
-            <Link
-              href={`/projects/${project.id}/uboq/templates`}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '14px',
-                background: 'rgba(139, 92, 246, 0.14)',
-                border: '1px solid rgba(167, 139, 250, 0.4)',
-                color: '#ddd6fe',
-                textDecoration: 'none',
-                fontSize: '0.82rem',
-                fontWeight: 'bold',
-              }}
-            >
-              BOQ Templates (T0–T12)
-            </Link>
-            <Link
-              href={`/projects/${project.id}/scheduling`}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '14px',
-                background: 'rgba(16, 185, 129, 0.14)',
-                border: '1px solid rgba(16, 185, 129, 0.4)',
-                color: '#6ee7b7',
-                textDecoration: 'none',
-                fontSize: '0.82rem',
-                fontWeight: 'bold',
-              }}
-            >
-              Scheduling &rarr;
-            </Link>
+    <div className="erp-page" data-testid="project-workspace-page">
+      {/* Compact Single-Row Project Workspace Header (removes duplicate Back button & 4 loud header pills) */}
+      <header
+        data-testid="project-workspace-compact-header"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          flexWrap: 'wrap',
+          gap: '12px',
+          paddingBottom: '12px',
+          borderBottom: '1px solid var(--glass-border)',
+        }}
+      >
+        <div style={{ minWidth: 0, flex: '1 1 360px' }}>
+          <nav aria-label="Breadcrumb" className="erp-breadcrumbs" style={{ marginBottom: '4px' }}>
+            <Link href="/" className="erp-breadcrumb-link">Dashboard</Link>
+            <span className="erp-breadcrumb-sep">/</span>
+            <Link href="/projects" className="erp-breadcrumb-link">Projects</Link>
+            <span className="erp-breadcrumb-sep">/</span>
+            <span className="erp-breadcrumb-current">{project.contractNumber || project.name}</span>
+          </nav>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <h1 className="erp-page-title" style={{ margin: 0 }}>{project.name}</h1>
+            <ProjectStatusOverride projectId={project.id} currentStatus={project.status} />
           </div>
-          <h1>{project.name}</h1>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{project.description?.replace(/BOQ File Uploaded: .*/, '') || contractReconciliation?.consensus.projectName || 'No description provided.'}</p>
-          
-        </div>
-        <div style={{ textAlign: 'right', minWidth: 'max-content', marginLeft: '20px' }}>
-          <div style={{ fontSize: '1.15rem', color: 'var(--accent-color)', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
-            {project.contractAmount ? '₱ ' + project.contractAmount.toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2}) : 'Contract pending'}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', marginTop: '5px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <span><strong>PM:</strong> {effectiveProjectManager?.name || 'Unassigned'}</span>
+            {project.location && <span><strong>Site:</strong> {project.location}</span>}
+            {project.startDate && (
+              <span>
+                <strong>Timeline:</strong> {formatHumanDateUtc(project.startDate)} – {formatHumanDateUtc(project.revisedCompletionDate || project.originalCompletionDate)}
+              </span>
+            )}
           </div>
-          <ProjectStatusOverride projectId={project.id} currentStatus={project.status} />
-          <div style={{ color: 'var(--text-secondary)' }}>Project Manager: {project.manager?.name || 'Unassigned'}</div>
-          <div style={{ color: 'var(--text-secondary)' }}>Location: {project.location || 'N/A'}</div>
-          {project.startDate && <div style={{ color: 'var(--text-secondary)' }}>Date Started: {formatHumanDateUtc(project.startDate)}</div>}
-          {project.originalCompletionDate && <div style={{ color: 'var(--text-secondary)' }}>Original Completion: {formatHumanDateUtc(project.originalCompletionDate)}</div>}
-          {project.revisedCompletionDate && formatHumanDateUtc(project.revisedCompletionDate) !== formatHumanDateUtc(project.originalCompletionDate) && (
-            <div style={{ color: '#fbbf24' }}>Revised Completion: {formatHumanDateUtc(project.revisedCompletionDate)}</div>
+          {cleanDescription && (
+            <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>{cleanDescription}</p>
           )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              {approvedAdditive !== 0 || approvedDeductive !== 0 ? 'Revised Contract' : 'Awarded Contract'}
+            </div>
+            <div style={{ fontSize: '1.15rem', color: 'var(--accent-color)', fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+              {revisedContractAmount > 0
+                ? '₱ ' + revisedContractAmount.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                : 'Contract pending'}
+            </div>
+          </div>
+
+          <ErpActionMenu
+            label="Project Tools"
+            variant="secondary"
+            size="sm"
+            testId="project-tools-menu"
+            items={[
+              { id: 'scheduling', label: 'WBS / Gantt / PERT-CPM Schedule', href: `/projects/${project.id}/scheduling` },
+              { id: 'doc-intake', label: 'Document Vault & Intake', href: `/projects/${project.id}/documents`, badge: `${projectSourceDocs.length}` },
+              { id: 'uboq-workbench', label: 'BOQ Verification Workbench', href: `/projects/${project.id}/uboq`, dividerBefore: true },
+              { id: 'uboq-templates', label: 'Universal BOQ Reports (T0–T12)', href: `/projects/${project.id}/uboq/templates` },
+              { id: 'mrf-create', label: 'Create Material Request (MRF)', href: `/material-requests/create?projectId=${encodeURIComponent(project.id)}`, dividerBefore: true },
+              { id: 'collections', label: 'Project Collections (AR)', href: `/collections?projectId=${encodeURIComponent(project.id)}` },
+            ]}
+          />
         </div>
       </header>
 
-      {/* 7 PERMANENT FUNCTIONAL GROUPS NAVIGATION (§7 — preserves all legacy ?tab= deep links) */}
+      {/* 5 CONSOLIDATED FUNCTIONAL GROUPS (preserves 100% of legacy ?tab= deep links) */}
       {(() => {
         const activeTabId = tab === 'overview' ? 'summary' : tab;
         const activeGroup =
           PROJECT_GROUPS.find((g) => g.tabs.some((t) => t.id === activeTabId)) || PROJECT_GROUPS[0];
         return (
-          <div style={{ marginBottom: '18px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <nav aria-label="Project Command Center Groups" className="erp-tabs" data-testid="project-group-tabs">
+          <div style={{ marginBottom: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <nav aria-label="Project Workspace Groups" className="erp-tabs" data-testid="project-group-tabs">
               {PROJECT_GROUPS.map((g) => {
                 const isActive = g.id === activeGroup.id;
                 return (
@@ -580,7 +639,7 @@ export default async function ProjectDetailsPage({
                 );
               })}
             </nav>
-            {(activeGroup.tabs.length > 1 || activeGroup.id === 'schedule-progress' || activeGroup.id === 'finance' || activeGroup.id === 'administration') && (
+            {(activeGroup.tabs.length > 1 || activeGroup.id === 'execution' || activeGroup.id === 'finance' || activeGroup.id === 'records-admin') && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }} data-testid="project-subtabs">
                 {activeGroup.tabs.map((t) => {
                   const isActiveSub = t.id === activeTabId;
@@ -603,7 +662,7 @@ export default async function ProjectDetailsPage({
                     </Link>
                   );
                 })}
-                {activeGroup.id === 'schedule-progress' && (
+                {activeGroup.id === 'execution' && (
                   <Link
                     href={`/projects/${project.id}/scheduling`}
                     style={{
@@ -622,7 +681,7 @@ export default async function ProjectDetailsPage({
                 )}
                 {activeGroup.id === 'finance' && (
                   <Link
-                    href={`/collections`}
+                    href={`/collections?projectId=${encodeURIComponent(project.id)}`}
                     style={{
                       padding: '5px 12px',
                       textDecoration: 'none',
@@ -637,7 +696,7 @@ export default async function ProjectDetailsPage({
                     Collections Register →
                   </Link>
                 )}
-                {activeGroup.id === 'administration' && (
+                {activeGroup.id === 'records-admin' && ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PROJECT_DIRECTOR'].includes(actor.role.toUpperCase()) && (
                   <Link
                     href={`/users`}
                     style={{
@@ -651,7 +710,7 @@ export default async function ProjectDetailsPage({
                       border: '1px solid rgba(139, 92, 246, 0.35)',
                     }}
                   >
-                    User &amp; Access Center →
+                    {actor.role.toUpperCase() === 'PROJECT_DIRECTOR' ? 'Project Team Directory →' : 'User & Access Center →'}
                   </Link>
                 )}
               </div>
@@ -659,6 +718,13 @@ export default async function ProjectDetailsPage({
           </div>
         );
       })()}
+
+      {/* Guided Project Setup Readiness Strip (auto-recognizes completed steps on TRN-A & TRN-B!) */}
+      {(tab === 'summary' || tab === 'awarded-boq' || tab === 'benchmark') && (
+        <div style={{ marginBottom: '14px' }}>
+          <ErpSetupStepper steps={setupSteps} defaultCollapsedWhenComplete={true} />
+        </div>
+      )}
 
       {sourceReview && <aside style={{padding:16,marginBottom:16,border:'1px solid #64748b',borderRadius:10}}>
         <strong>{project.contractAmount && project.startDate ? 'Recorded project baseline' : 'Source review · Awaiting confirmation'}</strong>
@@ -821,13 +887,22 @@ export default async function ProjectDetailsPage({
 
       {tab === 'benchmark' && (
         <ProcurementBenchmarkTab
-          canUnlock={!accessContext.isSimulating && ['SUPER_ADMIN','SYSTEM_ADMIN'].includes(actor.role)}
+          canUnlock={!accessContext.isSimulating && ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(actor.role)}
+          canApprove={!accessContext.isSimulating && canPopulateWorkspaceBoq}
+          hasMasterMaterials={hasMmlReady}
           comparison={project.procurementBenchmarkItems.length && !accessContext.isSimulating ? await compareRegisteredBenchmark(project.id) : undefined}
-          projectId={project.id} 
+          projectId={project.id}
           isLocked={project.procurementBenchmarkLocked}
           items={project.procurementBenchmarkItems || []}
           totalItems={(project.procurementBenchmarkItems || []).length}
           totalAmount={(project.procurementBenchmarkItems || []).reduce((acc: number, cur: { totalCost: number }) => acc + cur.totalCost, 0)}
+          approvalHistory={(benchmarkAuditLogs || []).map((l) => ({
+            id: l.id,
+            actionType: l.actionType,
+            userRole: l.userRole,
+            remarks: l.remarks,
+            createdAt: l.createdAt.toISOString(),
+          }))}
           storedDocuments={(storedBenchmarkDocs || [])
             .filter((d) => /\.(xlsx|xls|csv)$/i.test(d.fileName))
             .map((d) => {

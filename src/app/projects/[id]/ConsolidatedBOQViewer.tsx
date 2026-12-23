@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useTransition, useMemo } from 'react';
 import LockConsolidatedBOQButton from './LockConsolidatedBOQButton';
 import GenerateMRFModal from './GenerateMRFModal';
 import AddManualMaterialModal from './AddManualMaterialModal';
+import { ErpActionMenu } from '@/components/erp';
 import { autoConsolidateBOQ, deleteMasterMaterialsList, downloadMasterMaterialsTemplate } from '@/app/actions/consolidation';
 import type { MasterMaterialsSummary, MasterMaterialRow } from '@/lib/uboq/cost-integrity-engine';
 
@@ -49,7 +50,9 @@ export default function ConsolidatedBOQViewer({
   const [isAddManualModalOpen, setIsAddManualModalOpen] = useState(false);
   const [showRevised, setShowRevised] = useState(true);
   const [costBasis, setCostBasis] = useState<'TARGET' | 'AGENCY'>('TARGET');
-  const [showDetailedCols, setShowDetailedCols] = useState(false);
+  const [viewMode, setViewMode] = useState<'MATERIALS' | 'PROCUREMENT' | 'STOCK'>('MATERIALS');
+  const [showAdminUnlock, setShowAdminUnlock] = useState(false);
+  const showDetailedCols = viewMode !== 'MATERIALS';
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'VO_IMPACTED' | 'IN_PROGRESS' | 'OVERCOMMITTED' | 'NOT_STARTED'>('ALL');
   const [sortBy, setSortBy] = useState<'CODE' | 'BUDGET_DESC' | 'VARIANCE_DESC'>('CODE');
@@ -388,136 +391,117 @@ export default function ConsolidatedBOQViewer({
           </div>
 
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              data-testid="mml-basis-toggle"
-              onClick={() => setCostBasis(isTarget ? 'AGENCY' : 'TARGET')}
-              style={{
-                backgroundColor: isTarget ? 'rgba(56, 189, 248, 0.15)' : 'rgba(168, 85, 247, 0.15)',
-                color: isTarget ? '#38bdf8' : '#c084fc',
-                border: `1px solid ${isTarget ? '#38bdf8' : '#c084fc'}`,
-                padding: '7px 13px',
-                borderRadius: '6px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                fontSize: '0.82rem',
-              }}
-            >
-              Basis: {isTarget ? 'Contractor Target (Benchmark)' : 'Agency Direct Estimate (ADE)'}
-            </button>
+            {isLocked && selectedItemIds.size > 0 && canCreateMRF && (
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(true)}
+                className="erp-btn erp-btn-primary erp-btn-sm"
+                data-testid="mml-generate-mrf-btn"
+              >
+                Generate MRF ({selectedItemIds.size})
+              </button>
+            )}
 
             {hasVo && (
               <button
                 type="button"
                 onClick={() => setShowRevised(!showRevised)}
+                className="erp-btn erp-btn-secondary erp-btn-sm"
                 style={{
-                  backgroundColor: showRevised ? 'rgba(0, 200, 83, 0.15)' : 'transparent',
-                  color: showRevised ? '#00c853' : 'var(--text-secondary)',
-                  border: `1px solid ${showRevised ? '#00c853' : 'var(--glass-border)'}`,
-                  padding: '7px 13px',
-                  borderRadius: '6px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  fontSize: '0.82rem',
+                  borderColor: showRevised ? 'rgba(16, 185, 129, 0.45)' : undefined,
+                  color: showRevised ? '#6ee7b7' : undefined,
                 }}
               >
-                {showRevised ? '✓ Revised (Post-VO)' : '○ Original (Pre-VO)'}
+                {showRevised ? 'Revised (Post-VO)' : 'Original (Pre-VO)'}
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setShowDetailedCols(!showDetailedCols)}
-              style={{
-                backgroundColor: showDetailedCols ? 'rgba(251, 191, 36, 0.15)' : 'transparent',
-                color: showDetailedCols ? '#fbbf24' : 'var(--text-secondary)',
-                border: '1px solid var(--glass-border)',
-                padding: '7px 13px',
-                borderRadius: '6px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                fontSize: '0.82rem',
-              }}
-            >
-              {showDetailedCols ? 'Hide Procurement Columns' : '+ Procurement & Stock Columns'}
-            </button>
+            {!isLocked && canLock && <LockConsolidatedBOQButton projectId={projectId} isLocked={isLocked} />}
 
-            {isLocked && selectedItemIds.size > 0 && canCreateMRF && (
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(true)}
-                style={{
-                  backgroundColor: 'var(--accent-color)',
-                  color: '#000',
-                  border: 'none',
-                  padding: '7px 14px',
-                  borderRadius: '6px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                📋 Generate MRF ({selectedItemIds.size})
-              </button>
-            )}
-
-            {canLock && <LockConsolidatedBOQButton projectId={projectId} isLocked={isLocked} />}
-
-            <button
-              type="button"
-              data-testid="mml-export-excel-btn"
-              onClick={handleDownloadDecomposedExcel}
-              disabled={isDownloading}
-              className="btn-secondary"
-              style={{
-                backgroundColor: 'rgba(59, 130, 246, 0.12)',
-                color: '#60a5fa',
-                borderColor: '#3b82f6',
-                fontWeight: 700,
-                padding: '7px 14px',
-                borderRadius: '6px',
-                cursor: isDownloading ? 'not-allowed' : 'pointer',
-                fontSize: '0.82rem',
-              }}
-            >
-              {isDownloading ? 'Exporting…' : '📥 Export Excel'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="btn-secondary"
-              style={{
-                backgroundColor: 'transparent',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--glass-border)',
-                fontWeight: 600,
-                padding: '7px 12px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '0.82rem',
-              }}
-            >
-              🖨️ Print / PDF
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              className="btn-secondary"
-              style={{
-                backgroundColor: isFullscreen ? 'var(--accent-color)' : 'transparent',
-                color: isFullscreen ? '#000' : 'var(--accent-color)',
-                borderColor: 'var(--accent-color)',
-                fontWeight: 700,
-                padding: '7px 12px',
-                borderRadius: '6px',
-                fontSize: '0.82rem',
-              }}
-            >
-              {isFullscreen ? 'Exit Full Screen' : '⛶ Maximize'}
-            </button>
+            <ErpActionMenu
+              label="Export & View"
+              variant="secondary"
+              size="sm"
+              testId="mml-export-menu"
+              items={[
+                {
+                  id: 'export-xlsx',
+                  label: isDownloading ? 'Exporting Excel…' : 'Export Excel (.xlsx)',
+                  disabled: isDownloading,
+                  onClick: handleDownloadDecomposedExcel,
+                },
+                {
+                  id: 'print-pdf',
+                  label: 'Print / Save PDF',
+                  onClick: () => window.print(),
+                },
+                {
+                  id: 'toggle-fullscreen',
+                  label: isFullscreen ? 'Exit Full Screen' : 'Maximize Table',
+                  onClick: toggleFullscreen,
+                },
+                {
+                  id: 'toggle-basis',
+                  label: isTarget ? 'Compare Agency Direct Estimate (Ref)' : 'Return to Contractor Benchmark Basis',
+                  dividerBefore: true,
+                  onClick: () => setCostBasis(isTarget ? 'AGENCY' : 'TARGET'),
+                },
+                ...(isLocked && isSuperAdmin && canLock
+                  ? [
+                      {
+                        id: 'admin-override',
+                        label: showAdminUnlock ? 'Hide Admin Governance Override' : 'Admin Governance Override…',
+                        dividerBefore: true,
+                        onClick: () => setShowAdminUnlock((v) => !v),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         </div>
+
+        {/* Compact View Mode Switcher (Materials | Procurement Status | Stock Status) */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+          <div style={{ display: 'inline-flex', gap: '4px', padding: '3px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(148, 163, 184, 0.2)' }}>
+            {(
+              [
+                { id: 'MATERIALS', label: 'Materials & Budget' },
+                { id: 'PROCUREMENT', label: 'Procurement Status' },
+                { id: 'STOCK', label: 'Stock Status' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setViewMode(m.id)}
+                className={`erp-btn erp-btn-xs ${viewMode === m.id ? 'erp-btn-primary' : 'erp-btn-ghost'}`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <span
+            data-testid="mml-basis-toggle"
+            style={{ fontSize: '0.76rem', color: isTarget ? '#67e8f9' : '#c084fc', fontWeight: 600 }}
+          >
+            Active Costing Basis: {isTarget ? 'Contractor Procurement Benchmark' : 'Agency Direct Estimate (Reference Only)'}
+          </span>
+        </div>
+
+        {/* Governed Admin Unlock Disclosure — NEVER exposed as routine operational button (Addendum D §7) */}
+        {isLocked && isSuperAdmin && canLock && showAdminUnlock && (
+          <div
+            data-testid="mml-admin-governance-override"
+            className="erp-alert erp-alert-warning"
+            style={{ marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}
+          >
+            <span style={{ fontSize: '0.78rem' }}>
+              <strong>System Administrator Override:</strong> Routine unlocking of Master Materials is disabled. Governed baselines with active MRFs or commitments remain protected.
+            </span>
+            <LockConsolidatedBOQButton projectId={projectId} isLocked={isLocked} />
+          </div>
+        )}
 
         {/* Automated Financial Integrity Exceptions Banner */}
         {decomposedSummary.exceptions.length > 0 && (

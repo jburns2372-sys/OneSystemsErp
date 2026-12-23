@@ -654,3 +654,195 @@ export function reconcileBenchmarkAgainstAwardedBoq(
     unmatchedCount: benchmarkItems.length - matchedCount,
   };
 }
+
+export type DirectCostResourceLayer =
+  | 'PHYSICAL_MATERIAL'
+  | 'LABOR'
+  | 'EQUIPMENT'
+  | 'INDIRECT_OVERHEAD';
+
+export interface ClassifiedDirectCostRow extends ParsedBenchmarkItem {
+  readonly resourceLayer: DirectCostResourceLayer;
+  readonly classificationReason: string;
+}
+
+export interface DirectCostDiscrepancy {
+  readonly severity: 'CRITICAL' | 'WARNING';
+  readonly code: string;
+  readonly message: string;
+  readonly rowNumber?: number;
+}
+
+export interface DirectCostPreviewResult {
+  readonly fileName: string;
+  readonly sha256Hash: string;
+  readonly detectedFormat: string;
+  readonly inspectedSheets: ReadonlyArray<string>;
+  readonly selectedSheet: string;
+  readonly selectedBlockLabel: string | null;
+  readonly worksheetTotal: number | null;
+  readonly materialItems: ReadonlyArray<ClassifiedDirectCostRow>;
+  readonly nonMaterialItems: ReadonlyArray<ClassifiedDirectCostRow>;
+  readonly materialSubtotal: number;
+  readonly laborSubtotal: number;
+  readonly equipmentSubtotal: number;
+  readonly indirectSubtotal: number;
+  readonly totalWorkbookAmount: number;
+  readonly discrepancies: ReadonlyArray<DirectCostDiscrepancy>;
+  readonly hasCriticalDiscrepancy: boolean;
+  readonly reconciliation?: {
+    readonly benchmarkTotal: number;
+    readonly awardedTotal: number;
+    readonly variance: number;
+    readonly matchedCount: number;
+    readonly unmatchedCount: number;
+  };
+}
+
+const LABOR_LINE_RE =
+  /\b(labou?r(\s+only|\s+cost)?|manpower|skilled\s+worker|unskilled\s+worker|helper|foreman|mason|carpenter|electrician|plumber|welder|payroll|wages?|installation\s+labou?r|man[\s-]*days?)\b/i;
+const EQUIPMENT_LINE_RE =
+  /\b(equipment(\s+rental|\s+cost)?|heavy\s+equipment|excavator|backhoe|crane|bulldozer|dump\s+truck|mixer\s+rental|vibrator\s+rental|generator\s+rental|scaffolding\s+rental|plant\s+hire|machinery)\b/i;
+const INDIRECT_LINE_RE =
+  /\b(ocm\b|overhead|contingenc(y|ies)|contractor'?s?\s+profit|profit\s+margin|output\s+vat|value\s+added\s+tax|permits?\s+and\s+licenses?|performance\s+bond|surety\s+bond|all[\s-]*risk\s+insurance|mobilization\s*&?\s*demobilization|demobilization|project\s+supervision|site\s+management|general\s+admin)\b/i;
+const LABOR_UOM_RE = /^(md|man[\s-]*day|man[\s-]*hr|man[\s-]*hour|mh|manday|manhour)s?$/i;
+const EQUIP_UOM_RE = /^(eq[\s-]*hr|eq[\s-]*day|equip[\s-]*hr|mach[\s-]*hr)s?$/i;
+
+export function classifyDirectCostResourceLayer(
+  item: Pick<ParsedBenchmarkItem, 'itemCode' | 'description' | 'category' | 'unit'>
+): { layer: DirectCostResourceLayer; reason: string } {
+  const combined = `${item.category || ''} ${item.description || ''}`.trim();
+  const unit = String(item.unit || '').trim();
+
+  if (INDIRECT_LINE_RE.test(combined)) {
+    return {
+      layer: 'INDIRECT_OVERHEAD',
+      reason: 'Indirect, overhead, tax, bond, or mobilization line excluded from physical procurement materials.',
+    };
+  }
+  if (LABOR_UOM_RE.test(unit) || (LABOR_LINE_RE.test(combined) && !/\b(material|cement|rebar|steel|pipe|cable|tile|paint|concrete|sand|gravel|block)\b/i.test(combined))) {
+    return {
+      layer: 'LABOR',
+      reason: 'Labor / manpower line separated from physical materials.',
+    };
+  }
+  if (EQUIP_UOM_RE.test(unit) || (EQUIPMENT_LINE_RE.test(combined) && !/\b(hvac|panel|breaker|switchgear|fixture|pump|fan|unit\s+supply)\b/i.test(combined))) {
+    return {
+      layer: 'EQUIPMENT',
+      reason: 'Equipment rental / plant cost line separated from physical materials.',
+    };
+  }
+  return {
+    layer: 'PHYSICAL_MATERIAL',
+    reason: 'Direct physical construction material eligible for Procurement Benchmark & Master Materials List.',
+  };
+}
+
+export async function previewContractorDirectCostBuffer(
+  fileName: string,
+  buffer: Buffer,
+  declaredMimeType?: string,
+  awardedItems?: ReadonlyArray<{ itemCode?: string | null; description: string; totalCost?: number | null }>
+): Promise<DirectCostPreviewResult> {
+  const parsed = await parseProcurementBenchmarkBuffer(fileName, buffer, declaredMimeType);
+  const materialItems: ClassifiedDirectCostRow[] = [];
+  const nonMaterialItems: ClassifiedDirectCostRow[] = [];
+  const discrepancies: DirectCostDiscrepancy[] = [];
+
+  for (const item of parsed.items) {
+    const cls = classifyDirectCostResourceLayer(item);
+    const classified: ClassifiedDirectCostRow = {
+      ...item,
+      resourceLayer: cls.layer,
+      classificationReason: cls.reason,
+    };
+    if (cls.layer === 'PHYSICAL_MATERIAL') {
+      materialItems.push(classified);
+    } else {
+      nonMaterialItems.push(classified);
+    }
+
+    if (item.quantity <= 0) {
+      discrepancies.push({
+        severity: 'CRITICAL',
+        code: 'NON_POSITIVE_QTY',
+        message: `Row ${item.sourceRowNumber} (${item.itemCode || item.description.slice(0, 32)}): quantity must be greater than 0.`,
+        rowNumber: item.sourceRowNumber,
+      });
+    }
+    if (item.unitCost <= 0) {
+      discrepancies.push({
+        severity: 'CRITICAL',
+        code: 'NON_POSITIVE_UNIT_COST',
+        message: `Row ${item.sourceRowNumber} (${item.itemCode || item.description.slice(0, 32)}): target unit cost must be greater than 0.`,
+        rowNumber: item.sourceRowNumber,
+      });
+    }
+    const calcTotal = round2(item.quantity * item.unitCost);
+    if (Math.abs(calcTotal - round2(item.totalCost)) > 0.05) {
+      discrepancies.push({
+        severity: 'CRITICAL',
+        code: 'LINE_MATH_MISMATCH',
+        message: `Row ${item.sourceRowNumber} (${item.itemCode || item.description.slice(0, 32)}): Qty × Unit Cost (${calcTotal.toFixed(2)}) disagrees with line total (${round2(item.totalCost).toFixed(2)}).`,
+        rowNumber: item.sourceRowNumber,
+      });
+    }
+  }
+
+  if (materialItems.length === 0) {
+    discrepancies.push({
+      severity: 'CRITICAL',
+      code: 'NO_PHYSICAL_MATERIALS_DETECTED',
+      message: 'No eligible physical material rows were detected after separating labor, equipment, and indirect items.',
+    });
+  }
+
+  if (
+    parsed.worksheetTotal != null &&
+    Math.abs(round2(parsed.worksheetTotal) - round2(parsed.totalBenchmarkAmount)) > 0.05
+  ) {
+    discrepancies.push({
+      severity: 'CRITICAL',
+      code: 'WORKSHEET_FOOTER_MISMATCH',
+      message: `Extracted rows total (${parsed.totalBenchmarkAmount.toFixed(2)}) disagrees with worksheet grand total (${parsed.worksheetTotal.toFixed(2)}).`,
+    });
+  }
+
+  const materialSubtotal = round2(materialItems.reduce((s, r) => s + r.totalCost, 0));
+  const laborSubtotal = round2(nonMaterialItems.filter((r) => r.resourceLayer === 'LABOR').reduce((s, r) => s + r.totalCost, 0));
+  const equipmentSubtotal = round2(nonMaterialItems.filter((r) => r.resourceLayer === 'EQUIPMENT').reduce((s, r) => s + r.totalCost, 0));
+  const indirectSubtotal = round2(nonMaterialItems.filter((r) => r.resourceLayer === 'INDIRECT_OVERHEAD').reduce((s, r) => s + r.totalCost, 0));
+
+  const reconciliation =
+    awardedItems && awardedItems.length > 0
+      ? reconcileBenchmarkAgainstAwardedBoq(materialItems, awardedItems)
+      : undefined;
+
+  if (reconciliation && reconciliation.awardedTotal > 0 && materialSubtotal >= reconciliation.awardedTotal) {
+    discrepancies.push({
+      severity: 'WARNING',
+      code: 'MATERIALS_EXCEED_SELLING_VALUE',
+      message: `Extracted materials total (PHP ${materialSubtotal.toLocaleString('en-PH', { minimumFractionDigits: 2 })}) meets or exceeds the Awarded Contract selling value (PHP ${reconciliation.awardedTotal.toLocaleString('en-PH', { minimumFractionDigits: 2 })}). Verify that selling prices were not uploaded as direct costs.`,
+    });
+  }
+
+  return {
+    fileName,
+    sha256Hash: parsed.sha256Hash,
+    detectedFormat: parsed.detectedFormat,
+    inspectedSheets: parsed.inspectedSheets,
+    selectedSheet: parsed.selectedSheet,
+    selectedBlockLabel: parsed.selectedBlockLabel,
+    worksheetTotal: parsed.worksheetTotal ?? null,
+    materialItems,
+    nonMaterialItems,
+    materialSubtotal,
+    laborSubtotal,
+    equipmentSubtotal,
+    indirectSubtotal,
+    totalWorkbookAmount: parsed.totalBenchmarkAmount,
+    discrepancies,
+    hasCriticalDiscrepancy: discrepancies.some((d) => d.severity === 'CRITICAL'),
+    reconciliation,
+  };
+}

@@ -8,6 +8,8 @@ export { default as ErpDetailDrawer } from './ErpDetailDrawer';
 export { ErpEmptyState, ErpLoadingState, ErpErrorBanner } from './ErpStates';
 export { default as ErpPermissionSummary } from './ErpPermissionSummary';
 export { default as ErpPermissionMatrix, type MatrixPermissionRow } from './ErpPermissionMatrix';
+export { default as ErpActionMenu, type ErpActionMenuItem } from './ErpActionMenu';
+export { default as ErpSetupStepper, type SetupStepItem } from './ErpSetupStepper';
 export {
   formatPhp,
   formatNumber,
