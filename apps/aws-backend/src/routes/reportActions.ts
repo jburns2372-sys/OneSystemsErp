@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { Router } from 'express';
-import { backendPrisma } from '../lib/prismaRls';
+import { backendPrisma, backendPrismaRaw, backendRlsStorage, mintBackendSignedRlsProof } from '../lib/prismaRls';
 const prisma = backendPrisma;
 
 const router = Router();
@@ -23,13 +23,63 @@ function requireVerifiedActor(req: any) {
 async function getUserAuthDetails(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, role: true, status: true },
+    select: { id: true, role: true, status: true, sessionVersion: true },
   });
   if (!user || String(user.status || '').toUpperCase() !== 'ACTIVE') {
     throw Object.assign(new Error('UNAUTHORIZED: Active user session required'), { statusCode: 401 });
   }
   const isSuperAdmin = GLOBAL_ADMIN_ROLES.has(String(user.role || '').toUpperCase());
   return { user, isSuperAdmin };
+}
+
+function runInProjectRls<T>(user: any, pid: string, fn: () => Promise<T>): Promise<T> {
+  const sv = typeof user?.sessionVersion === 'number' ? user.sessionVersion : 0;
+  return backendRlsStorage.run(
+    { userId: user.id, sessionVersion: sv, projectId: pid, inInteractiveTx: false },
+    fn
+  );
+}
+
+async function resolveAuthorizedReportProjectIds(
+  user: any,
+  isSuperAdmin: boolean,
+  activeProjectId: string | null
+): Promise<string[]> {
+  const sv = typeof user?.sessionVersion === 'number' ? user.sessionVersion : 0;
+  const concretePid = normalizeConcreteProjectId(activeProjectId);
+  const discoveryProof = mintBackendSignedRlsProof({
+    projectId: '__PROJECT_DISCOVERY__',
+    userId: user.id,
+    sessionVersion: sv,
+  });
+
+  if (discoveryProof) {
+    try {
+      const rows = (await backendPrismaRaw.$queryRaw`
+        SELECT project_id
+        FROM public.phase9_list_authorized_project_ids(
+          ${user.id}::text,
+          ${String(sv)}::text,
+          ${discoveryProof}::text
+        )
+      `) as Array<{ project_id: string | null }>;
+      const discoveredIds = rows.map((r) => r.project_id).filter((id): id is string => Boolean(id));
+      if (concretePid) {
+        return discoveredIds.includes(concretePid) ? [concretePid] : [];
+      }
+      return discoveredIds;
+    } catch (err) {
+      console.error('reportActions discovery RPC failed:', err);
+      return [];
+    }
+  }
+
+  // Fallback for non-RLS local development environments without UBOQ_RLS_CONTEXT_SECRET
+  const fallbackProjects = await prisma.project.findMany({
+    where: getProjectFilter(isSuperAdmin, user.id, activeProjectId),
+    select: { id: true },
+  });
+  return fallbackProjects.map((p) => p.id);
 }
 
 function getProjectFilter(isSuperAdmin: boolean, userId: string, activeProjectId: string | null) {
@@ -53,265 +103,259 @@ router.post('/getFinancialReport', async (req, res) => {
     const userId = requireVerifiedActor(req);
     const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
 
-    const { isSuperAdmin } = await getUserAuthDetails(userId);
-    const projectFilter = getProjectFilter(isSuperAdmin, userId, activeProjectId);
+    const { user, isSuperAdmin } = await getUserAuthDetails(userId);
+    const targetProjectIds = await resolveAuthorizedReportProjectIds(user, isSuperAdmin, activeProjectId);
+    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
-    const projects = await prisma.project.findMany({
-      where: projectFilter,
-      select: {
-        id: true,
-        name: true,
-        contractNumber: true,
-        contractAmount: true,
-        vatRate: true,
-        status: true,
-        expenses: {
-          where: { status: 'APPROVED' },
-          select: { id: true, amount: true, netAmount: true, category: true, description: true, receiptRef: true },
-        },
-        projectCostLedgers: {
-          where: { approvalStatus: 'APPROVED' },
-          select: { netAmount: true, grossAmount: true, costCategory: true },
-        },
-        variationOrders: {
-          where: { currentStatus: 'APPROVED' },
-          select: { additionalAmount: true, deductiveAmount: true },
-        },
-        billings: {
-          where: { status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] } },
-          select: {
-            currentBillingAmount: true,
-            payments: { select: { amountPaid: true } },
-          },
-        },
-      },
-    });
-
-    const allowedProjectIds = projects.map((p) => p.id);
-
-    const [openPayables, subcontractBillings, approvedPayrolls, pettyCashRows, canonicalAccounts, targetBudgets] =
-      allowedProjectIds.length > 0
-        ? await Promise.all([
-            prisma.accountsPayable.findMany({
-              where: {
-                status: { in: ['PENDING', 'PARTIALLY_PAID', 'ACCRUED'] },
-                po: {
-                  OR: [
-                    { mr: { projectId: { in: allowedProjectIds } } },
-                    { canvassForm: { projectId: { in: allowedProjectIds } } },
-                  ],
+    // Query each authorized project inside its own signed FORCE RLS context so consolidated
+    // portfolio scope (ALL_COMPANY / ALL_ASSIGNED / ALL) never returns 0 rows under FORCE RLS.
+    const perProjectRows = await Promise.all(
+      targetProjectIds.map((pid) =>
+        runInProjectRls(user, pid, async () => {
+          const p = await prisma.project.findUnique({
+            where: { id: pid },
+            select: {
+              id: true,
+              name: true,
+              contractNumber: true,
+              contractAmount: true,
+              vatRate: true,
+              status: true,
+              expenses: {
+                where: { status: 'APPROVED' },
+                select: { id: true, amount: true, netAmount: true, category: true, description: true, receiptRef: true },
+              },
+              projectCostLedgers: {
+                where: { approvalStatus: 'APPROVED' },
+                select: { netAmount: true, grossAmount: true, costCategory: true },
+              },
+              variationOrders: {
+                where: { currentStatus: 'APPROVED' },
+                select: { additionalAmount: true, deductiveAmount: true },
+              },
+              billings: {
+                where: { status: { in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] } },
+                select: {
+                  currentBillingAmount: true,
+                  payments: { select: { amountPaid: true } },
                 },
               },
-              select: {
-                amount: true,
-                paidAmount: true,
-                po: { select: { mr: { select: { projectId: true } }, canvassForm: { select: { projectId: true } } } },
-              },
-            }),
-            prisma.subcontractBilling.findMany({
-              where: {
-                projectId: { in: allowedProjectIds },
-                OR: [{ approvalStatus: 'APPROVED' }, { status: { in: ['APPROVED_FOR_PAYMENT', 'PAID'] } }],
-              },
-              select: {
-                projectId: true,
-                currentGross: true,
-                netPayable: true,
-                remainingBalance: true,
-                retentionDeduction: true,
-                whtDeduction: true,
-                paymentStatus: true,
-                status: true,
-              },
-            }),
-            prisma.payroll.findMany({
-              where: {
-                OR: [
-                  { projectId: { in: allowedProjectIds } },
-                  { payrollPeriod: { projectId: { in: allowedProjectIds } } },
-                ],
-                AND: [
-                  {
+            },
+          });
+          if (!p) return null;
+
+          const [openPayables, subcontractBillings, approvedPayrolls, pettyCashRows, canonicalAccounts, targetBudgets] =
+            await Promise.all([
+              prisma.accountsPayable.findMany({
+                where: {
+                  status: { in: ['PENDING', 'PARTIALLY_PAID', 'ACCRUED'] },
+                  po: {
                     OR: [
-                      { paymentStatus: { in: ['APPROVED', 'PAID'] } },
-                      { payrollPeriod: { status: { in: ['APPROVED', 'PAID', 'POSTED'] } } },
+                      { mr: { projectId: pid } },
+                      { canvassForm: { projectId: pid } },
                     ],
                   },
-                ],
-              },
-              select: {
-                projectId: true,
-                grossPay: true,
-                netPay: true,
-                paymentStatus: true,
-                payrollPeriod: { select: { projectId: true } },
-              },
-            }),
-            prisma.pettyCashExpense.findMany({
-              where: {
-                account: { projectId: { in: allowedProjectIds } },
-                status: { in: ['APPROVED', 'LIQUIDATED'] },
-              },
-              select: {
-                amount: true,
-                expenseId: true,
-                account: { select: { projectId: true } },
-              },
-            }),
-            prisma.uboqCanonicalResourceAccount.findMany({
-              where: { projectId: { in: allowedProjectIds } },
-              select: { projectId: true, consumedIssuedQty: true, targetResourceUnitCost: true },
-            }),
-            prisma.uboqContractorTargetBudget.findMany({
-              where: { projectId: { in: allowedProjectIds } },
-              select: { id: true, projectId: true, supersedesId: true, targetTotalCost: true },
-            }),
-          ])
-        : [[], [], [], [], [], []];
+                },
+                select: {
+                  amount: true,
+                  paidAmount: true,
+                  po: { select: { mr: { select: { projectId: true } }, canvassForm: { select: { projectId: true } } } },
+                },
+              }),
+              prisma.subcontractBilling.findMany({
+                where: {
+                  projectId: pid,
+                  OR: [{ approvalStatus: 'APPROVED' }, { status: { in: ['APPROVED_FOR_PAYMENT', 'PAID'] } }],
+                },
+                select: {
+                  projectId: true,
+                  currentGross: true,
+                  netPayable: true,
+                  remainingBalance: true,
+                  retentionDeduction: true,
+                  whtDeduction: true,
+                  paymentStatus: true,
+                  status: true,
+                },
+              }),
+              prisma.payroll.findMany({
+                where: {
+                  OR: [
+                    { projectId: pid },
+                    { payrollPeriod: { projectId: pid } },
+                  ],
+                  AND: [
+                    {
+                      OR: [
+                        { paymentStatus: { in: ['APPROVED', 'PAID'] } },
+                        { payrollPeriod: { status: { in: ['APPROVED', 'PAID', 'POSTED'] } } },
+                      ],
+                    },
+                  ],
+                },
+                select: {
+                  projectId: true,
+                  grossPay: true,
+                  netPay: true,
+                  paymentStatus: true,
+                  payrollPeriod: { select: { projectId: true } },
+                },
+              }),
+              prisma.pettyCashExpense.findMany({
+                where: {
+                  account: { projectId: pid },
+                  status: { in: ['APPROVED', 'LIQUIDATED'] },
+                },
+                select: {
+                  amount: true,
+                  expenseId: true,
+                  account: { select: { projectId: true } },
+                },
+              }),
+              prisma.uboqCanonicalResourceAccount.findMany({
+                where: { projectId: pid },
+                select: { projectId: true, consumedIssuedQty: true, targetResourceUnitCost: true },
+              }),
+              prisma.uboqContractorTargetBudget.findMany({
+                where: { projectId: pid },
+                select: { id: true, projectId: true, supersedesId: true, targetTotalCost: true },
+              }),
+            ]);
 
-    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
-    const supersededTargetIds = new Set(targetBudgets.map((t: any) => t.supersedesId).filter(Boolean));
-    const linkedPcExpenseIds = new Set(pettyCashRows.map((pc: any) => pc.expenseId).filter(Boolean));
+          const supersededTargetIds = new Set(targetBudgets.map((t: any) => t.supersedesId).filter(Boolean));
+          const linkedPcExpenseIds = new Set(pettyCashRows.map((pc: any) => pc.expenseId).filter(Boolean));
 
-    const supplierPayablesByProject = new Map<string, number>();
-    for (const ap of openPayables as any[]) {
-      const pid = ap.po?.mr?.projectId || ap.po?.canvassForm?.projectId;
-      const bal = Math.max(0, Number(ap.amount || 0) - Number(ap.paidAmount || 0));
-      if (pid) supplierPayablesByProject.set(pid, round2((supplierPayablesByProject.get(pid) || 0) + bal));
-    }
-    const globalSupplierPayables = round2(
-      openPayables.reduce((sum: number, ap: any) => sum + Math.max(0, Number(ap.amount || 0) - Number(ap.paidAmount || 0)), 0)
+          const supplierPayables = round2(
+            openPayables.reduce((sum: number, ap: any) => sum + Math.max(0, Number(ap.amount || 0) - Number(ap.paidAmount || 0)), 0)
+          );
+
+          const originalContract = round2(Number(p.contractAmount || 0));
+          const approvedVariations = round2(
+            (p.variationOrders || []).reduce(
+              (s: number, vo: any) => s + Number(vo.additionalAmount || 0) - Number(vo.deductiveAmount || 0),
+              0
+            )
+          );
+          const revisedContract = round2(originalContract + approvedVariations);
+
+          const projTargets = targetBudgets.filter((t: any) => !supersededTargetIds.has(t.id));
+          const approvedCostTarget = projTargets.length > 0
+            ? round2(projTargets.reduce((s: number, t: any) => s + Number(t.targetTotalCost || 0), 0))
+            : null;
+
+          // Delivered / ProjectCostLedger basis (explicitly distinct from consumption/accrual basis)
+          const ledgerRows = p.projectCostLedgers || [];
+          const deliveredLedgerTotal = round2(ledgerRows.reduce((sum: number, l: any) => sum + Number(l.netAmount || 0), 0));
+          const ledgerEquipment = round2(
+            ledgerRows
+              .filter((l: any) => ['EQUIPMENT', 'EQUIPMENT_MAINTENANCE'].includes(String(l.costCategory || '').toUpperCase()))
+              .reduce((sum: number, l: any) => sum + Number(l.netAmount || 0), 0)
+          );
+          const ledgerMaterials = round2(
+            ledgerRows
+              .filter((l: any) => String(l.costCategory || '').toUpperCase() === 'MATERIALS')
+              .reduce((sum: number, l: any) => sum + Number(l.netAmount || 0), 0)
+          );
+
+          // Consumption / Accrual actual cost (matches ProjectSummaryTab 100% — §15!)
+          const materialsConsumed = canonicalAccounts.length > 0
+            ? round2(canonicalAccounts.reduce((s: number, a: any) => s + Number(a.consumedIssuedQty || 0) * Number(a.targetResourceUnitCost || 0), 0))
+            : ledgerMaterials;
+
+          const totalSubcontractGross = round2(subcontractBillings.reduce((s: number, sb: any) => s + Number(sb.currentGross || 0), 0));
+          const subcontractPayables = round2(
+            subcontractBillings.reduce((s: number, sb: any) => {
+              if (String(sb.paymentStatus || '').toUpperCase() === 'PAID' || String(sb.status || '').toUpperCase() === 'PAID') {
+                return s;
+              }
+              return s + Math.max(0, Number(sb.remainingBalance ?? sb.netPayable ?? 0));
+            }, 0)
+          );
+
+          const totalPayroll = round2(approvedPayrolls.reduce((s: number, pr: any) => s + Number(pr.grossPay || pr.netPay || 0), 0));
+          const unpaidApprovedPayroll = round2(
+            approvedPayrolls
+              .filter((pr: any) => String(pr.paymentStatus || '').toUpperCase() !== 'PAID')
+              .reduce((s: number, pr: any) => s + Number(pr.netPay || pr.grossPay || 0), 0)
+          );
+
+          const totalPettyCash = round2(pettyCashRows.reduce((s: number, pc: any) => s + Number(pc.amount || 0), 0));
+
+          // Fixed mirrored-settlement filter: excludes PV-* / "Simulated Release to " / "Payment to " PO releases,
+          // subcontract/JO settlement mirrors, payroll funding mirrors, and linked petty cash Expense rows!
+          const nonMirroredDirectExpenses = round2(
+            (p.expenses || [])
+              .filter((exp: any) => {
+                if (linkedPcExpenseIds.has(exp.id)) return false;
+                const cat = String(exp.category || '').toUpperCase();
+                const desc = String(exp.description || '');
+                const ref = String(exp.receiptRef || '').toUpperCase();
+                if ((cat === 'SUBCONTRACT_PAYMENT' || cat === 'JOB_ORDER_PAYMENT') && totalSubcontractGross > 0) return false;
+                if (
+                  cat === 'MATERIALS' &&
+                  (desc.includes(' for PO: ') || ref.startsWith('PV-') || desc.startsWith('Payment to ') || desc.startsWith('Simulated Release to '))
+                ) {
+                  return false;
+                }
+                if (cat === 'PAYROLL' && (desc.startsWith('Payroll Funding Request ') || totalPayroll > 0)) return false;
+                return true;
+              })
+              .reduce((sum: number, exp: any) => sum + Number(exp.netAmount || exp.amount || 0), 0)
+          );
+
+          const totalExpenses = round2(totalPettyCash + nonMirroredDirectExpenses);
+          const actualCostConsumedAccrual = round2(
+            materialsConsumed + totalPayroll + totalSubcontractGross + ledgerEquipment + totalExpenses
+          );
+
+          const totalBilled = round2((p.billings || []).reduce((s: number, b: any) => s + Number(b.currentBillingAmount || 0), 0));
+          const totalCollected = round2(
+            (p.billings || []).reduce(
+              (s: number, b: any) => s + (b.payments || []).reduce((ps: number, pay: any) => ps + Number(pay.amountPaid || 0), 0),
+              0
+            )
+          );
+          const receivables = round2(Math.max(0, totalBilled - totalCollected));
+          const totalOutstandingLiabilities = round2(supplierPayables + subcontractPayables);
+
+          return {
+            projectId: p.id,
+            projectName: p.name,
+            contractNumber: p.contractNumber || null,
+            status: p.status,
+            // Explicitly separated authoritative financial figures (§15)
+            originalContract,
+            approvedVariations,
+            revisedContract,
+            approvedCostTarget,
+            actualCostConsumedAccrual,
+            deliveredLedgerTotal,
+            costBasisVariance: round2(deliveredLedgerTotal - actualCostConsumedAccrual),
+            totalBilled,
+            totalCollected,
+            receivables,
+            supplierPayables,
+            subcontractPayables,
+            unpaidApprovedPayroll,
+            totalOutstandingLiabilities,
+            costBreakdown: {
+              materialsConsumed,
+              payrollGross: totalPayroll,
+              subcontractGross: totalSubcontractGross,
+              equipment: ledgerEquipment,
+              directAndPettyCashExpenses: totalExpenses,
+            },
+            // Backward-compatible legacy keys (now aligned to Revised Contract & Consumption/Accrual Cost)
+            budget: revisedContract,
+            expenses: actualCostConsumedAccrual,
+            balance: round2(revisedContract - actualCostConsumedAccrual),
+          };
+        })
+      )
     );
 
-    const report = projects.map((p: any) => {
-      const originalContract = round2(Number(p.contractAmount || 0));
-      const approvedVariations = round2(
-        (p.variationOrders || []).reduce(
-          (s: number, vo: any) => s + Number(vo.additionalAmount || 0) - Number(vo.deductiveAmount || 0),
-          0
-        )
-      );
-      const revisedContract = round2(originalContract + approvedVariations);
-
-      const projTargets = targetBudgets.filter((t: any) => t.projectId === p.id && !supersededTargetIds.has(t.id));
-      const approvedCostTarget = projTargets.length > 0
-        ? round2(projTargets.reduce((s: number, t: any) => s + Number(t.targetTotalCost || 0), 0))
-        : null;
-
-      // Delivered / ProjectCostLedger basis (explicitly distinct from consumption/accrual basis)
-      const ledgerRows = p.projectCostLedgers || [];
-      const deliveredLedgerTotal = round2(ledgerRows.reduce((sum: number, l: any) => sum + Number(l.netAmount || 0), 0));
-      const ledgerEquipment = round2(
-        ledgerRows
-          .filter((l: any) => ['EQUIPMENT', 'EQUIPMENT_MAINTENANCE'].includes(String(l.costCategory || '').toUpperCase()))
-          .reduce((sum: number, l: any) => sum + Number(l.netAmount || 0), 0)
-      );
-      const ledgerMaterials = round2(
-        ledgerRows
-          .filter((l: any) => String(l.costCategory || '').toUpperCase() === 'MATERIALS')
-          .reduce((sum: number, l: any) => sum + Number(l.netAmount || 0), 0)
-      );
-
-      // Consumption / Accrual actual cost (matches ProjectSummaryTab 100% — §15!)
-      const projCanonical = canonicalAccounts.filter((a: any) => a.projectId === p.id);
-      const materialsConsumed = projCanonical.length > 0
-        ? round2(projCanonical.reduce((s: number, a: any) => s + Number(a.consumedIssuedQty || 0) * Number(a.targetResourceUnitCost || 0), 0))
-        : ledgerMaterials;
-
-      const projSubBills = subcontractBillings.filter((sb: any) => sb.projectId === p.id);
-      const totalSubcontractGross = round2(projSubBills.reduce((s: number, sb: any) => s + Number(sb.currentGross || 0), 0));
-      const subcontractPayables = round2(
-        projSubBills.reduce((s: number, sb: any) => {
-          if (String(sb.paymentStatus || '').toUpperCase() === 'PAID' || String(sb.status || '').toUpperCase() === 'PAID') {
-            return s;
-          }
-          return s + Math.max(0, Number(sb.remainingBalance ?? sb.netPayable ?? 0));
-        }, 0)
-      );
-
-      const projPayrolls = approvedPayrolls.filter((pr: any) => (pr.projectId || pr.payrollPeriod?.projectId) === p.id);
-      const totalPayroll = round2(projPayrolls.reduce((s: number, pr: any) => s + Number(pr.grossPay || pr.netPay || 0), 0));
-      const unpaidApprovedPayroll = round2(
-        projPayrolls
-          .filter((pr: any) => String(pr.paymentStatus || '').toUpperCase() !== 'PAID')
-          .reduce((s: number, pr: any) => s + Number(pr.netPay || pr.grossPay || 0), 0)
-      );
-
-      const projPettyCash = pettyCashRows.filter((pc: any) => pc.account?.projectId === p.id);
-      const totalPettyCash = round2(projPettyCash.reduce((s: number, pc: any) => s + Number(pc.amount || 0), 0));
-
-      // Fixed mirrored-settlement filter: excludes PV-* / "Simulated Release to " / "Payment to " PO releases,
-      // subcontract/JO settlement mirrors, payroll funding mirrors, and linked petty cash Expense rows!
-      const nonMirroredDirectExpenses = round2(
-        (p.expenses || [])
-          .filter((exp: any) => {
-            if (linkedPcExpenseIds.has(exp.id)) return false;
-            const cat = String(exp.category || '').toUpperCase();
-            const desc = String(exp.description || '');
-            const ref = String(exp.receiptRef || '').toUpperCase();
-            if ((cat === 'SUBCONTRACT_PAYMENT' || cat === 'JOB_ORDER_PAYMENT') && totalSubcontractGross > 0) return false;
-            if (
-              cat === 'MATERIALS' &&
-              (desc.includes(' for PO: ') || ref.startsWith('PV-') || desc.startsWith('Payment to ') || desc.startsWith('Simulated Release to '))
-            ) {
-              return false;
-            }
-            if (cat === 'PAYROLL' && (desc.startsWith('Payroll Funding Request ') || totalPayroll > 0)) return false;
-            return true;
-          })
-          .reduce((sum: number, exp: any) => sum + Number(exp.netAmount || exp.amount || 0), 0)
-      );
-
-      const totalExpenses = round2(totalPettyCash + nonMirroredDirectExpenses);
-      const actualCostConsumedAccrual = round2(
-        materialsConsumed + totalPayroll + totalSubcontractGross + ledgerEquipment + totalExpenses
-      );
-
-      const totalBilled = round2((p.billings || []).reduce((s: number, b: any) => s + Number(b.currentBillingAmount || 0), 0));
-      const totalCollected = round2(
-        (p.billings || []).reduce(
-          (s: number, b: any) => s + (b.payments || []).reduce((ps: number, pay: any) => ps + Number(pay.amountPaid || 0), 0),
-          0
-        )
-      );
-      const receivables = round2(Math.max(0, totalBilled - totalCollected));
-      const supplierPayables = supplierPayablesByProject.get(p.id) || 0;
-      const totalOutstandingLiabilities = round2(supplierPayables + subcontractPayables);
-
-      return {
-        projectId: p.id,
-        projectName: p.name,
-        contractNumber: p.contractNumber || null,
-        status: p.status,
-        // Explicitly separated authoritative financial figures (§15)
-        originalContract,
-        approvedVariations,
-        revisedContract,
-        approvedCostTarget,
-        actualCostConsumedAccrual,
-        deliveredLedgerTotal,
-        costBasisVariance: round2(deliveredLedgerTotal - actualCostConsumedAccrual),
-        totalBilled,
-        totalCollected,
-        receivables,
-        supplierPayables,
-        subcontractPayables,
-        unpaidApprovedPayroll,
-        totalOutstandingLiabilities,
-        costBreakdown: {
-          materialsConsumed,
-          payrollGross: totalPayroll,
-          subcontractGross: totalSubcontractGross,
-          equipment: ledgerEquipment,
-          directAndPettyCashExpenses: totalExpenses,
-        },
-        // Backward-compatible legacy keys (now aligned to Revised Contract & Consumption/Accrual Cost)
-        budget: revisedContract,
-        expenses: actualCostConsumedAccrual,
-        balance: round2(revisedContract - actualCostConsumedAccrual),
-      };
-    });
-
+    const report = perProjectRows.filter(Boolean);
+    const globalSupplierPayables = round2(report.reduce((s: number, r: any) => s + r.supplierPayables, 0));
     const globalSubcontractPayables = round2(report.reduce((s: number, r: any) => s + r.subcontractPayables, 0));
     const globalOutstandingPayables = round2(globalSupplierPayables + globalSubcontractPayables);
 
@@ -334,22 +378,29 @@ router.post('/getProjectReport', async (req, res) => {
     const userId = requireVerifiedActor(req);
     const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
 
-    const { isSuperAdmin } = await getUserAuthDetails(userId);
-    const projectFilter = getProjectFilter(isSuperAdmin, userId, activeProjectId);
+    const { user, isSuperAdmin } = await getUserAuthDetails(userId);
+    const targetProjectIds = await resolveAuthorizedReportProjectIds(user, isSuperAdmin, activeProjectId);
 
-    const projects = await prisma.project.findMany({
-      where: projectFilter,
-      select: {
-        id: true,
-        name: true,
-        status: true,
-        startDate: true,
-        endDate: true,
-        awardedBoqItems: {
-          select: { percentageAccomplished: true, totalCost: true, amountAccomplished: true },
-        },
-      },
-    });
+    const perProject = await Promise.all(
+      targetProjectIds.map((pid) =>
+        runInProjectRls(user, pid, () =>
+          prisma.project.findUnique({
+            where: { id: pid },
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              startDate: true,
+              endDate: true,
+              awardedBoqItems: {
+                select: { percentageAccomplished: true, totalCost: true, amountAccomplished: true },
+              },
+            },
+          })
+        )
+      )
+    );
+    const projects = perProject.filter(Boolean);
 
     const report = projects.map((p) => {
       let avgAccomplishment = 0;
@@ -384,28 +435,22 @@ router.post('/getInventoryReport', async (req, res) => {
   try {
     const userId = requireVerifiedActor(req);
     const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
-    const { isSuperAdmin } = await getUserAuthDetails(userId);
+    const { user, isSuperAdmin } = await getUserAuthDetails(userId);
+    const targetProjectIds = await resolveAuthorizedReportProjectIds(user, isSuperAdmin, activeProjectId);
 
-    const baseWhere: any = {};
-    if (!isSuperAdmin) {
-      baseWhere.project = {
-        OR: [
-          { managerId: userId },
-          { userAssignments: { some: { userId, assignmentStatus: { in: ['active', 'ACTIVE'] } } } },
-        ],
-      };
-    }
-    const concreteInvPid = normalizeConcreteProjectId(activeProjectId);
-    if (concreteInvPid) {
-      baseWhere.projectId = concreteInvPid;
-    }
-
-    const items = await prisma.consolidatedBOQItem.findMany({
-      where: baseWhere,
-      include: {
-        uboqCanonicalAccounts: true,
-      },
-    });
+    const perProjectItems = await Promise.all(
+      targetProjectIds.map((pid) =>
+        runInProjectRls(user, pid, () =>
+          prisma.consolidatedBOQItem.findMany({
+            where: { projectId: pid },
+            include: {
+              uboqCanonicalAccounts: true,
+            },
+          })
+        )
+      )
+    );
+    const items = perProjectItems.flat();
 
     const report: any[] = [];
     for (const item of items) {

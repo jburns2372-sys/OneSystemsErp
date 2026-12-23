@@ -45,10 +45,12 @@ export async function getFinancialReport() {
     body: JSON.stringify({ sessionId, activeProjectId })
   });
 
-  // Return the data exactly as the original function did
+  // Return all reconciled report totals including supplier/subcontract payable breakdown
   return {
     projectFinancials: response.projectFinancials,
-    globalOutstandingPayables: response.globalOutstandingPayables
+    globalOutstandingPayables: response.globalOutstandingPayables,
+    globalSupplierPayables: response.globalSupplierPayables ?? 0,
+    globalSubcontractPayables: response.globalSubcontractPayables ?? 0
   };
 }
 
