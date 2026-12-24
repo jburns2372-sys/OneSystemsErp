@@ -34,12 +34,17 @@
       "forceRlsTables": 199,
       "tests": ["tests/unit/sec63-wave2b-onboarding-governance.test.ts"],
       "evidenceFile": "docs/section-63-v2.1/02_implementation.md",
-      "commitSha": "PENDING_COMMIT"
+      "commitSha": "f5bb30c"
     },
     "wave3": {
       "name": "Complete ERP, PH Compliance, Portals, AI & Import Center (63.7, 63.8, Sec 11-15, 18.3)",
-      "status": "PENDING",
-      "recommendedModel": "Gemini Neon Medium (Extra High for tax/payroll/AI/portals)"
+      "status": "COMPLETED",
+      "recommendedModel": "Gemini Neon Medium (Extra High for tax/payroll/AI/portals)",
+      "migration": "20261225080000_sec63_wave3_ph_compliance_portals_imports",
+      "forceRlsTables": 202,
+      "tests": ["tests/unit/sec63-wave3-ph-compliance-and-imports.test.ts"],
+      "evidenceFile": "docs/section-63-v2.1/02_implementation.md",
+      "commitSha": "PENDING_COMMIT"
     },
     "wave4": {
       "name": "Unified Interactive Interface & Offline PWA (63.9)",

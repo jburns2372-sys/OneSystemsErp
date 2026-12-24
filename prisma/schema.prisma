@@ -6414,6 +6414,9 @@ model Tenant {
   proxyDelegations   ApprovalProxyDelegation[]
   dataSubjectReqs    DataSubjectRequest[]
   retentionPolicies  RetentionPolicyRule[]
+  externalPortals    ExternalPortalToken[]
+  importBatches      ImportBatch[]
+  aiAnomalyAlerts    AiAnomalyAlert[]
 
   @@index([status])
   @@index([isSandbox])
@@ -6632,4 +6635,80 @@ model RetentionPolicyRule {
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([tenantId, recordCategory])
+}
+
+model ExternalPortalToken {
+  id             String    @id @default(cuid())
+  tenantId       String
+  companyId      String
+  projectId      String
+  portalType     String
+  entityType     String
+  entityId       String
+  recipientEmail String
+  tokenHash      String    @unique
+  watermarkText  String
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  accessCount    Int       @default(0)
+  lastAccessedAt DateTime?
+  createdById    String
+  createdAt      DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId, projectId, portalType])
+  @@index([expiresAt])
+}
+
+model ImportBatch {
+  id                    String    @id @default(cuid())
+  tenantId              String
+  companyId             String
+  templateType          String
+  fileName              String
+  fileSha256            String
+  totalRows             Int       @default(0)
+  validRows             Int       @default(0)
+  errorRows             Int       @default(0)
+  duplicateRows         Int       @default(0)
+  status                String    @default("UPLOADED")
+  downstreamPosted      Boolean   @default(false)
+  authorizedById        String?
+  authorizedAt          DateTime?
+  rolledBackById        String?
+  rolledBackAt          DateTime?
+  importedRecordIdsJson Json      @default("[]")
+  errorSummaryJson      Json      @default("[]")
+  createdById           String
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId, companyId, status])
+}
+
+model AiAnomalyAlert {
+  id                String    @id @default(cuid())
+  tenantId          String
+  companyId         String
+  projectId         String?
+  alertType         String
+  severity          String    @default("MEDIUM")
+  entityType        String
+  entityId          String
+  reason            String
+  comparisonJson    Json      @default("{}")
+  recommendedAction String
+  reviewStatus      String    @default("OPEN")
+  reviewedById      String?
+  reviewedAt        DateTime?
+  reviewNotes       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId, reviewStatus, severity])
 }

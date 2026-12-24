@@ -12,3 +12,10 @@
 - **Six-Stage Onboarding Wizard, Branding, PCAB & Starter BOQ:** `src/lib/sec63/onboarding.ts`, `src/app/api/onboarding/route.ts`, `src/app/onboarding/page.tsx` (autosave, deferral, readiness score, 5 MB PNG/JPG/WebP validation, PCAB expiry/cap advisory, Civil/Architectural/Structural/MEPF Starter BOQ Cost Code Library).
 - **Universal Access Governance:** `src/lib/sec63/access-governance.ts` (32-role platform-only guard, OOO Proxy Delegation validator rejecting self/circular/over-limit proxies, SoD conflict detector, read-only effective-permissions debugger, privileged-role MFA policy) + APIs `src/app/api/governance/{proxy,effective-permissions,sessions,privacy}/route.ts`.
 - **RA 10173 vs. BIR 10-Year Retention:** `DataSubjectRequest` & `RetentionPolicyRule` with statutory retention hold preventing erasure of locked financial ledgers/tax invoices/audit trails.
+
+## Wave 3 — PH Regulatory Readiness, Portals, AI Anomaly Alerts & Import Center (63.7, 63.8, Sec 11–15)
+- **Additive Migration #67 (199 → 202 FORCE RLS tables):** `prisma/migrations/20261225080000_sec63_wave3_ph_compliance_portals_imports/migration.sql` + rollback SQL.
+- **Philippine Taxation, Construction Billing & Bank Exports:** `src/lib/sec63/ph-compliance.ts` (VAT-inclusive/exclusive/Non-VAT, Form 2307 EWT, gov VAT withholding, capped mobilization recoupment, retention release guard, EIS JSON export tagged `TECHNICAL_EXPORT_READY_NOT_BIR_ACCREDITED`, and formula-safe BDO/BPI/Metrobank/UnionBank payroll CSV exports).
+- **Scoped External Portals:** `src/app/api/portal/[token]/route.ts` (expiring, revocable, watermarked read-only Subcontractor/Client views without internal ERP roles).
+- **Advisory AI Anomaly Alerts:** `src/lib/sec63/ai-anomaly.ts` (split POs, duplicate supplier invoices, benchmark price spikes, material over-issuance — strictly advisory).
+- **Centralized Import Center & Rollback:** `src/lib/sec63/import-center.ts` + `src/app/api/imports/rollback/route.ts` (11 templates, spreadsheet formula-injection sanitizer, atomic pre-posting `Undo Import` blocked once `downstreamPosted = true`).
