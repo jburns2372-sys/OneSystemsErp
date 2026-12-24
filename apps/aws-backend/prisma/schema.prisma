@@ -28,6 +28,10 @@ model User {
   passwordChangedAt            DateTime?
   failedLoginAttempts          Int                           @default(0)
   lockedUntil                  DateTime?
+  mfaEnabled                   Boolean                       @default(false)
+  mfaEnforced                  Boolean                       @default(false)
+  mfaSecretEncrypted           String?
+  mfaEnrolledAt                DateTime?
   aiExecutiveQueries           AIExecutiveQuery[]            @relation("AIExecutiveQueries")
   aiApprovedReports            AIGeneratedReport[]           @relation("AIApprovedReports")
   aiReviewedReports            AIGeneratedReport[]           @relation("AIReviewedReports")
@@ -155,6 +159,10 @@ model Project {
   revisedCompletionDate           DateTime?
   implementingOffice              String?
   managerId                       String?
+  performanceBondProvider         String?
+  performanceBondNumber           String?
+  performanceBondAmount           Float?
+  performanceBondExpiryDate       DateTime?
   uboqGovernanceEnabled           Boolean?                         @default(false)
   isSyntheticTestFixture          Boolean?                         @default(false)
   createdAt                       DateTime                         @default(now())
@@ -6266,9 +6274,21 @@ model Company {
   legalName                     String
   tradeName                     String?
   logoUrl                       String?
+  secondaryLogoUrl              String?
+  letterheadUrl                 String?
+  accentColor                   String?
+  brandingVersion               Int                          @default(1)
   secRegistrationNumber         String?
   tin                           String?
   taxRegistrationType           String                       @default("VAT")
+  pcabLicenseNumber             String?
+  pcabCategory                  String?
+  pcabClassification            String?
+  pcabSizeRangeCap              Float?
+  pcabExpiryDate                DateTime?
+  dpoName                       String?
+  dpoEmail                      String?
+  dpoPhone                      String?
   registeredAddress             String?
   businessAddress               String?
   contactEmail                  String?
@@ -6390,6 +6410,10 @@ model Tenant {
   supportGrants      SupportAccessGrant[]
   usageMetrics       TenantUsageMetric[]
   provisioningRuns   TenantProvisioningRun[]
+  onboardingStates   OnboardingWizardState[]
+  proxyDelegations   ApprovalProxyDelegation[]
+  dataSubjectReqs    DataSubjectRequest[]
+  retentionPolicies  RetentionPolicyRule[]
 
   @@index([status])
   @@index([isSandbox])
@@ -6528,4 +6552,84 @@ model TenantUsageMetric {
 
   @@unique([tenantId, periodKey])
   @@index([periodKey])
+}
+
+model OnboardingWizardState {
+  id                  String    @id @default(cuid())
+  tenantId            String
+  companyId           String
+  currentStage        Int       @default(1)
+  completedStagesJson Json      @default("[]")
+  deferredStagesJson  Json      @default("[]")
+  draftPayloadJson    Json      @default("{}")
+  orgTemplate         String    @default("STANDARD")
+  readinessScore      Int       @default(0)
+  completedAt         DateTime?
+  updatedById         String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([tenantId, companyId])
+  @@index([tenantId])
+}
+
+model ApprovalProxyDelegation {
+  id                String    @id @default(cuid())
+  tenantId          String
+  companyId         String
+  projectId         String?
+  delegatorUserId   String
+  proxyUserId       String
+  moduleScopeJson   Json      @default("[\"MRF\",\"CANVASS\",\"PO\",\"BILLING\"]")
+  maxApprovalAmount Decimal   @db.Decimal(18, 2)
+  reason            String
+  validFrom         DateTime
+  validTo           DateTime
+  status            String    @default("ACTIVE")
+  revokedAt         DateTime?
+  revokedById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId, proxyUserId, status])
+  @@index([tenantId, delegatorUserId, status])
+}
+
+model DataSubjectRequest {
+  id                    String    @id @default(cuid())
+  tenantId              String
+  requesterEmail        String
+  requestType           String
+  lawfulBasis           String    @default("CONSENT")
+  status                String    @default("OPEN")
+  statutoryRetentionHold Boolean  @default(false)
+  notes                 String?
+  resolvedById          String?
+  resolvedAt            DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId, status])
+}
+
+model RetentionPolicyRule {
+  id                 String   @id @default(cuid())
+  tenantId           String?
+  recordCategory     String
+  retentionYears     Int
+  legalBasis         String
+  allowAnonymization Boolean  @default(false)
+  immutableLock      Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId, recordCategory])
 }

@@ -24,12 +24,17 @@
       "forceRlsTables": 195,
       "tests": ["tests/unit/sec63-wave2a-governance.test.ts"],
       "evidenceFile": "docs/section-63-v2.1/02_implementation.md",
-      "commitSha": "PENDING_COMMIT"
+      "commitSha": "f1ea324"
     },
     "wave2b": {
       "name": "Onboarding, Access Governance & Privacy/Archival (63.5, 63.6, Sec 19)",
-      "status": "PENDING",
-      "recommendedModel": "Gemini Neon Medium (Extra High for proxy/SoD/MFA)"
+      "status": "COMPLETED",
+      "recommendedModel": "Gemini Neon Medium (Extra High for proxy/SoD/MFA)",
+      "migration": "20261225073000_sec63_wave2b_onboarding_access_governance_privacy",
+      "forceRlsTables": 199,
+      "tests": ["tests/unit/sec63-wave2b-onboarding-governance.test.ts"],
+      "evidenceFile": "docs/section-63-v2.1/02_implementation.md",
+      "commitSha": "PENDING_COMMIT"
     },
     "wave3": {
       "name": "Complete ERP, PH Compliance, Portals, AI & Import Center (63.7, 63.8, Sec 11-15, 18.3)",
