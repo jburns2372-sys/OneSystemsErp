@@ -6,7 +6,14 @@ import Sidebar from './Sidebar';
 import { NavigationHistoryProvider } from '@/components/navigation/NavigationHistoryProvider';
 import UniversalBackButton from '@/components/navigation/UniversalBackButton';
 
-const PUBLIC_AUTH_ROUTES = ['/login', '/forgot-password', '/reset-password', '/change-password'];
+const PUBLIC_AUTH_ROUTES = [
+  '/login',
+  '/forgot-password',
+  '/reset-password',
+  '/change-password',
+  '/register',
+  '/verify-email',
+];
 
 export default function MainContentWrapper({
   children,
@@ -21,10 +28,11 @@ export default function MainContentWrapper({
 }) {
   const pathname = usePathname() || '/';
 
-  // Render public auth routes without any protected shell
-  const isPublicAuth = PUBLIC_AUTH_ROUTES.some(
-    (route) => pathname === route || pathname.startsWith(route + '?')
-  );
+  // Render public auth and scoped external portal routes without any protected shell
+  const isPublicAuth =
+    PUBLIC_AUTH_ROUTES.some(
+      (route) => pathname === route || pathname.startsWith(route + '?')
+    ) || pathname.startsWith('/portal/');
   if (isPublicAuth) {
     return <>{children}</>;
   }

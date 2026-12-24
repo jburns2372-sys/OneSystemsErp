@@ -5,6 +5,7 @@
 
 ## 1. Universal 6-Group Navigation & Mounted Shell Controls
 - **`src/components/layout/Sidebar.tsx`:** Upgraded to the exact 6 V2.1 groups (`Management`, `Project Operations`, `Procurement & Resources`, `Finance & Personnel`, `Intelligence & Records`, `Company Administration`), preserving every authorized route and calling `purgeOfflineFieldDrafts()` on logout.
+- **`src/components/layout/MainContentWrapper.tsx`:** Excludes public routes (`/login`, `/forgot-password`, `/reset-password`, `/change-password`, `/register`, `/verify-email`, `/portal/*`) so public contractor applicants see a clean standalone dark registration page without authenticated sidebar, topbar, or back-bar chrome.
 - **`src/app/layout.tsx`:** Mounts `<BreakGlassBanner />` directly below `<TrainingEnvironmentBanner />` for authenticated sessions.
 - **`src/components/layout/Topbar.tsx`:** Mounts `<OfflineSyncIndicator />` alongside `<ActiveProjectSelector />` in the sticky authenticated header.
 

@@ -4,7 +4,7 @@
   "activeBranch": "candidate/oserp-p9-combined-32-35-36",
   "targetPreviewBranch": "training-v11",
   "productionDeployAuthorized": false,
-  "updatedAt": "2026-12-25T06:40:00+08:00",
+  "updatedAt": "2026-12-25T07:53:00+08:00",
   "waves": {
     "wave1": {
       "name": "Architecture & Tenant Foundation (63.1, 63.2, 18.1-18.2)",
