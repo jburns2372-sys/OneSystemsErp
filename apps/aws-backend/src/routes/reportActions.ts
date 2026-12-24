@@ -18,6 +18,36 @@ function normalizeConcreteCompanyId(raw: any): string | null {
   return s;
 }
 
+async function resolveProjectCompanyMeta(user: any, pid: string): Promise<{ companyId: string | null; companyCode: string; companyName: string }> {
+  try {
+    const sv = typeof user?.sessionVersion === 'number' ? user.sessionVersion : 0;
+    const proof = mintBackendSignedRlsProof({ projectId: pid, userId: user.id, sessionVersion: sv });
+    const rows = await backendPrismaRaw.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT
+        set_config('app.enforce_project_rls', 'on', true),
+        set_config('app.current_project_id', ${pid}, true),
+        set_config('app.current_user_id', ${user.id}, true),
+        set_config('app.current_session_version', ${String(sv)}, true),
+        set_config('app.current_rls_proof', ${proof}, true)`;
+      return tx.$queryRaw<Array<{ companyId: string | null; code: string | null; legalName: string | null }>>`
+        SELECT p."companyId", c.code, c."legalName"
+        FROM public."Project" p
+        LEFT JOIN public."Company" c ON c.id = p."companyId"
+        WHERE p.id = ${pid}
+        LIMIT 1
+      `;
+    });
+    const row = rows[0];
+    return {
+      companyId: row?.companyId ?? null,
+      companyCode: row?.code || 'UNASSIGNED',
+      companyName: row?.legalName || 'Unassigned Company',
+    };
+  } catch {
+    return { companyId: null, companyCode: 'UNASSIGNED', companyName: 'Unassigned Company' };
+  }
+}
+
 function requireVerifiedActor(req: any) {
   const userId = String(req.user?.id || req.headers['x-user-session'] || '').trim();
   if (!userId) {
@@ -121,53 +151,54 @@ router.post('/getFinancialReport', async (req, res) => {
     const perProjectRows = await Promise.all(
       targetProjectIds.map((pid) =>
         runInProjectRls(user, pid, async () => {
-          const p = await prisma.project.findUnique({
-            where: { id: pid },
-            select: {
-              id: true,
-              name: true,
-              companyId: true,
-              company: { select: { id: true, code: true, legalName: true } },
-              contractNumber: true,
-              contractAmount: true,
-              vatRate: true,
-              status: true,
-              expenses: {
-                where: { status: 'APPROVED' },
-                select: { id: true, amount: true, netAmount: true, category: true, description: true, receiptRef: true },
-              },
-              projectCostLedgers: {
-                where: { approvalStatus: 'APPROVED' },
-                select: { netAmount: true, grossAmount: true, costCategory: true },
-              },
-              variationOrders: {
-                where: { currentStatus: 'APPROVED' },
-                select: { additionalAmount: true, deductiveAmount: true },
-              },
-              billings: {
-                where: { status: { in: ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'] } },
-                select: {
-                  billingType: true,
-                  currentBillingAmount: true,
-                  deductions: {
-                    select: {
-                      netAmountDue: true,
-                      retention: true,
-                      withholdingTax: true,
-                      vat: true,
-                      mobilizationAdvanceRecoupment: true,
-                      liquidatedDamages: true,
-                      backCharges: true,
-                      otherDeductions: true,
+          const [p, compMeta] = await Promise.all([
+            prisma.project.findUnique({
+              where: { id: pid },
+              select: {
+                id: true,
+                name: true,
+                contractNumber: true,
+                contractAmount: true,
+                vatRate: true,
+                status: true,
+                expenses: {
+                  where: { status: 'APPROVED' },
+                  select: { id: true, amount: true, netAmount: true, category: true, description: true, receiptRef: true },
+                },
+                projectCostLedgers: {
+                  where: { approvalStatus: 'APPROVED' },
+                  select: { netAmount: true, grossAmount: true, costCategory: true },
+                },
+                variationOrders: {
+                  where: { currentStatus: 'APPROVED' },
+                  select: { additionalAmount: true, deductiveAmount: true },
+                },
+                billings: {
+                  where: { status: { in: ['APPROVED', 'APPROVED_FOR_PAYMENT', 'PARTIALLY_PAID', 'PAID'] } },
+                  select: {
+                    billingType: true,
+                    currentBillingAmount: true,
+                    deductions: {
+                      select: {
+                        netAmountDue: true,
+                        retention: true,
+                        withholdingTax: true,
+                        vat: true,
+                        mobilizationAdvanceRecoupment: true,
+                        liquidatedDamages: true,
+                        backCharges: true,
+                        otherDeductions: true,
+                      },
                     },
+                    payments: { select: { amountPaid: true, paymentStatus: true } },
                   },
-                  payments: { select: { amountPaid: true, paymentStatus: true } },
                 },
               },
-            },
-          });
+            }),
+            resolveProjectCompanyMeta(user, pid),
+          ]);
           if (!p) return null;
-          if (activeCompanyId && p.companyId !== activeCompanyId) return null;
+          if (activeCompanyId && compMeta.companyId !== activeCompanyId) return null;
 
           const [openPayables, subcontractBillings, approvedPayrolls, pettyCashRows, canonicalAccounts, targetBudgets] =
             await Promise.all([
@@ -342,9 +373,9 @@ router.post('/getFinancialReport', async (req, res) => {
           return {
             projectId: p.id,
             projectName: p.name,
-            companyId: p.companyId || null,
-            companyCode: p.company?.code || 'UNASSIGNED',
-            companyName: p.company?.legalName || 'Unassigned Company',
+            companyId: compMeta.companyId,
+            companyCode: compMeta.companyCode,
+            companyName: compMeta.companyName,
             contractNumber: p.contractNumber || null,
             status: p.status,
             // Explicitly separated authoritative financial figures (§15 & V5.0 Decision 3)
@@ -464,26 +495,28 @@ router.post('/getProjectReport', async (req, res) => {
 
     const perProject = await Promise.all(
       targetProjectIds.map((pid) =>
-        runInProjectRls(user, pid, async () =>
-          await prisma.project.findUnique({
-            where: { id: pid },
-            select: {
-              id: true,
-              name: true,
-              companyId: true,
-              company: { select: { code: true, legalName: true } },
-              status: true,
-              startDate: true,
-              endDate: true,
-              awardedBoqItems: {
-                select: { percentageAccomplished: true, totalCost: true, amountAccomplished: true },
+        runInProjectRls(user, pid, async () => {
+          const [p, compMeta] = await Promise.all([
+            prisma.project.findUnique({
+              where: { id: pid },
+              select: {
+                id: true,
+                name: true,
+                status: true,
+                startDate: true,
+                endDate: true,
+                awardedBoqItems: {
+                  select: { percentageAccomplished: true, totalCost: true, amountAccomplished: true },
+                },
               },
-            },
-          })
-        )
+            }),
+            resolveProjectCompanyMeta(user, pid),
+          ]);
+          return p ? { ...p, compMeta } : null;
+        })
       )
     );
-    const projects = perProject.filter((p) => Boolean(p) && (!activeCompanyId || p.companyId === activeCompanyId));
+    const projects = perProject.filter((p) => Boolean(p) && (!activeCompanyId || p.compMeta.companyId === activeCompanyId));
 
     const report = projects.map((p) => {
       let avgAccomplishment = 0;
@@ -499,9 +532,9 @@ router.post('/getProjectReport', async (req, res) => {
       return {
         projectId: p.id,
         projectName: p.name,
-        companyId: p.companyId || null,
-        companyCode: p.company?.code || null,
-        companyName: p.company?.legalName || null,
+        companyId: p.compMeta.companyId,
+        companyCode: p.compMeta.companyCode,
+        companyName: p.compMeta.companyName,
         status: p.status,
         startDate: p.startDate,
         endDate: p.endDate,
@@ -529,18 +562,23 @@ router.post('/getInventoryReport', async (req, res) => {
 
     const perProjectItems = await Promise.all(
       targetProjectIds.map((pid) =>
-        runInProjectRls(user, pid, async () =>
-          await prisma.consolidatedBOQItem.findMany({
-            where: { projectId: pid },
-            include: {
-              project: { select: { name: true, contractNumber: true, companyId: true, company: { select: { code: true, legalName: true } } } },
-              uboqCanonicalAccounts: true,
-            },
-          })
-        )
+        runInProjectRls(user, pid, async () => {
+          const [rows, compMeta] = await Promise.all([
+            prisma.consolidatedBOQItem.findMany({
+              where: { projectId: pid },
+              include: {
+                project: { select: { name: true, contractNumber: true } },
+                uboqCanonicalAccounts: true,
+              },
+            }),
+            resolveProjectCompanyMeta(user, pid),
+          ]);
+          if (activeCompanyId && compMeta.companyId !== activeCompanyId) return [];
+          return rows;
+        })
       )
     );
-    const items = perProjectItems.flat().filter((it: any) => !activeCompanyId || it.project?.companyId === activeCompanyId);
+    const items = perProjectItems.flat();
 
     const report: any[] = [];
     for (const item of items) {

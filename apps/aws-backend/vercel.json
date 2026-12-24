@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "express",
+  "buildCommand": "npx prisma generate --schema=./prisma/schema.prisma",
   "functions": {
     "src/index.ts": {
       "maxDuration": 60,

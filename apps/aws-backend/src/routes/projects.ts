@@ -366,12 +366,23 @@ router.get('/dashboard-stats', async (req, res) => {
         if (activeCompanyId && effectiveAuthorizedIds.length > 0) {
           const companyChecked = await Promise.all(
             effectiveAuthorizedIds.map(async (pid) => {
-              const p = await backendRlsStorage
-                .run({ userId: user.id, sessionVersion: sv, projectId: pid }, () =>
-                  prisma.project.findUnique({ where: { id: pid }, select: { id: true, companyId: true } })
-                )
-                .catch(() => null);
-              return p && p.companyId === activeCompanyId ? pid : null;
+              try {
+                const proof = mintBackendSignedRlsProof({ projectId: pid, userId: user.id, sessionVersion: sv });
+                const rows = await backendPrismaRaw.$transaction(async (tx) => {
+                  await tx.$executeRaw`SELECT
+                    set_config('app.enforce_project_rls', 'on', true),
+                    set_config('app.current_project_id', ${pid}, true),
+                    set_config('app.current_user_id', ${user.id}, true),
+                    set_config('app.current_session_version', ${String(sv)}, true),
+                    set_config('app.current_rls_proof', ${proof}, true)`;
+                  return tx.$queryRaw<Array<{ companyId: string | null }>>`
+                    SELECT "companyId" FROM public."Project" WHERE id = ${pid} LIMIT 1
+                  `;
+                });
+                return rows[0]?.companyId === activeCompanyId ? pid : null;
+              } catch {
+                return null;
+              }
             })
           );
           effectiveAuthorizedIds = companyChecked.filter((id): id is string => Boolean(id));
