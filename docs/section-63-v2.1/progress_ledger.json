@@ -56,11 +56,20 @@
     },
     "wave5": {
       "name": "Integrated Qualification, Backup Drill & Preview Gate (63.10, 63.11, Sec 20)",
-      "status": "PARTIAL_PENDING_LIVE_NEON_AND_PREVIEW",
+      "status": "COMPLETED",
       "recommendedModel": "Gemini Neon Extra High",
-      "qualificationLabel": "TECHNICAL_IMPLEMENTATION_COMPLETE_PENDING_LIVE_NEON_AND_PREVIEW_QUALIFICATION",
+      "qualificationLabel": "ONESYSTEMSERP_SECTION_63_V2_1_QUALIFIED",
+      "qualifiedCommit": "8f5f319d9d6ecba9d894caac8f5aedde889c4d32",
+      "previewFrontendDeployment": "https://one-systems-qleayzhtw-jburns2372-sys-projects.vercel.app",
+      "previewBackendDeployment": "https://one-systems-erp-backend-preview-e0bd5iywy.vercel.app",
+      "disposableNeonBranchVerifiedAndDeleted": "br-snowy-shape-bmtala9x",
+      "trainingNeonProject": "bitter-wave-87411914",
+      "forceRlsTables": 202,
       "ciScript": "scripts/assurance/sec63-rls-and-numbering-ci.mjs",
+      "liveNeonScript": "scripts/assurance/sec63-live-neon-qualification.mjs",
+      "viewportQaScript": "scripts/assurance/sec63-viewport-qa.mjs",
       "evidenceFiles": [
+        "docs/section-63-v2.1/03_interface.md",
         "docs/section-63-v2.1/04_qualification.md",
         "docs/section-63-v2.1/05_release_and_owner_gate.md"
       ]
@@ -79,7 +88,7 @@
       "PB-2026-001-9731"
     ],
     "destructiveMigrationsExecuted": 0,
-    "liveNeonVerificationStatus": "PENDING_WAVE_5_DISPOSABLE_BRANCH"
+    "liveNeonVerificationStatus": "PASS_BEFORE_AND_AFTER_IDENTICAL_ON_BITTER_WAVE_87411914"
   },
   "externalDependencies": [
     "BIR official EIS accreditation & live submission credentials",
