@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Database, Trash2, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { ErpModuleShell, ErpFormSection, ErpConfirmDialog } from '@/components/erp';
 
 export default function DatabaseToolsClient() {
   const [isSeeding, setIsSeeding] = useState(false);
@@ -16,7 +17,7 @@ export default function DatabaseToolsClient() {
     try {
       const res = await fetch('/api/admin/seed', { method: 'POST' });
       const data = await res.json();
-      
+
       if (res.ok) {
         toast.success(data.message || 'Seed data generated successfully!');
       } else {
@@ -36,7 +37,7 @@ export default function DatabaseToolsClient() {
     try {
       const res = await fetch('/api/admin/clear-seed', { method: 'POST' });
       const data = await res.json();
-      
+
       if (res.ok) {
         toast.success(data.message || 'Seed data cleared successfully!');
       } else {
@@ -51,125 +52,176 @@ export default function DatabaseToolsClient() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto text-gray-200">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-white flex items-center gap-3">
-          <Database className="w-8 h-8 text-blue-500" />
-          Database Tools
-        </h1>
-        <p className="text-gray-400 mt-2">Manage system seed data for testing, simulation, and training.</p>
+    <ErpModuleShell
+      title="Database Tools"
+      subtitle="Manage isolated demo seed data for non-production testing, simulation, and training."
+      breadcrumbs={[
+        { label: 'Dashboard', href: '/' },
+        { label: 'Administration', href: '/settings' },
+        { label: 'Database Tools' },
+      ]}
+      testId="admin-database-tools-page"
+    >
+      <div className="erp-alert erp-alert-info" role="note">
+        <Database size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+        <span>
+          <strong>Safety Scope:</strong> Seed operations tag generated records with{' '}
+          <code style={{ color: '#67e8f9', fontSize: '0.8rem' }}>isSeedData = true</code> so genuine operational and
+          production records remain unaffected during cleanup.
+        </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Seed Data Card */}
-        <div className="bg-[#1e2330] rounded-xl border border-gray-800 p-6 shadow-xl flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-3 bg-blue-500/20 rounded-lg">
-                <Database className="w-6 h-6 text-blue-400" />
-              </div>
-              <h2 className="text-xl font-semibold text-white">Generate Seed Data</h2>
+      <div className="erp-form-grid-2">
+        <ErpFormSection
+          title="Generate Seed Data"
+          subtitle="Populate sample Workers, Suppliers, Subcontractors, and Job Order Contractors for testing."
+          badge="NON-DESTRUCTIVE"
+          badgeTone="info"
+          testId="db-tools-seed-card"
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+            <div
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '10px',
+                background: 'rgba(0, 240, 255, 0.1)',
+                border: '1px solid rgba(0, 240, 255, 0.3)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--accent-color)',
+                flexShrink: 0,
+              }}
+            >
+              <Database size={20} />
             </div>
-            <p className="text-sm text-gray-400 mb-6">
-              Populate the database with realistic demo data. This includes Workers, Suppliers, Subcontractors, and Job Order Contractors. All generated data will be marked as seed data and can be easily removed.
+            <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              Populates realistic demo master data (workers, suppliers, subcontractors, and job-order contractors). Every
+              created row is explicitly flagged as seed data so it can be cleanly removed later.
             </p>
           </div>
-          <button
-            onClick={() => setShowSeedModal(true)}
-            disabled={isSeeding || isClearing}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isSeeding ? (
-              <><Loader2 className="w-5 h-5 animate-spin" /> Generating...</>
-            ) : (
-              <><Database className="w-5 h-5" /> Generate Master Data</>
-            )}
-          </button>
-        </div>
 
-        {/* Clear Seed Data Card */}
-        <div className="bg-[#1e2330] rounded-xl border border-red-900/30 p-6 shadow-xl flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-3 bg-red-500/20 rounded-lg">
-                <Trash2 className="w-6 h-6 text-red-400" />
-              </div>
-              <h2 className="text-xl font-semibold text-red-400">Clear Seed Data</h2>
+          <div style={{ marginTop: 'auto', paddingTop: '8px' }}>
+            <button
+              type="button"
+              onClick={() => setShowSeedModal(true)}
+              disabled={isSeeding || isClearing}
+              className="erp-btn erp-btn-primary"
+              style={{ width: '100%' }}
+              data-testid="db-tools-open-seed-modal"
+            >
+              {isSeeding ? (
+                <>
+                  <Loader2 size={16} className="erp-spin" />
+                  <span>Generating...</span>
+                </>
+              ) : (
+                <>
+                  <Database size={16} />
+                  <span>Generate Master Data</span>
+                </>
+              )}
+            </button>
+          </div>
+        </ErpFormSection>
+
+        <ErpFormSection
+          title="Clear Seed Data"
+          subtitle="Remove previously generated demo records without touching live operational records."
+          badge="SEED-ONLY DELETE"
+          badgeTone="danger"
+          testId="db-tools-clear-card"
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+            <div
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '10px',
+                background: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.38)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#fca5a5',
+                flexShrink: 0,
+              }}
+            >
+              <Trash2 size={20} />
             </div>
-            <p className="text-sm text-gray-400 mb-6">
-              Safely remove all seeded data from the database. This action ONLY deletes records marked with the <code className="bg-gray-800 px-1 py-0.5 rounded text-xs text-blue-300">isSeedData = true</code> flag. Production data will not be affected.
+            <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              Safely deletes ONLY records flagged with{' '}
+              <code style={{ color: '#67e8f9', fontSize: '0.8rem' }}>isSeedData = true</code>. Approved projects,
+              documents, financial postings, and production data are never deleted.
             </p>
           </div>
-          <button
-            onClick={() => setShowClearModal(true)}
-            disabled={isSeeding || isClearing}
-            className="w-full py-3 bg-red-600/20 hover:bg-red-600/40 text-red-400 border border-red-600/30 font-medium rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isClearing ? (
-              <><Loader2 className="w-5 h-5 animate-spin" /> Clearing...</>
-            ) : (
-              <><Trash2 className="w-5 h-5" /> Clear All Seed Data</>
-            )}
-          </button>
-        </div>
+
+          <div style={{ marginTop: 'auto', paddingTop: '8px' }}>
+            <button
+              type="button"
+              onClick={() => setShowClearModal(true)}
+              disabled={isSeeding || isClearing}
+              className="erp-btn erp-btn-danger"
+              style={{ width: '100%' }}
+              data-testid="db-tools-open-clear-modal"
+            >
+              {isClearing ? (
+                <>
+                  <Loader2 size={16} className="erp-spin" />
+                  <span>Clearing...</span>
+                </>
+              ) : (
+                <>
+                  <Trash2 size={16} />
+                  <span>Clear All Seed Data</span>
+                </>
+              )}
+            </button>
+          </div>
+        </ErpFormSection>
       </div>
 
-      {/* Confirmation Modals */}
-      {showSeedModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-[#1e2330] border border-gray-700 rounded-xl p-6 max-w-md w-full shadow-2xl">
-            <h3 className="text-xl font-semibold text-white mb-2 flex items-center gap-2">
-              <CheckCircle className="w-6 h-6 text-blue-500" />
-              Confirm Seed Generation
-            </h3>
-            <p className="text-gray-400 mb-6 text-sm leading-relaxed">
-              Are you sure you want to generate seed data? This will create approximately 50 workers, 40 suppliers, and 35 subcontractors in your database.
-            </p>
-            <div className="flex gap-3 justify-end">
-              <button 
-                onClick={() => setShowSeedModal(false)}
-                className="px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 transition-colors"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={handleSeed}
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium transition-colors"
-              >
-                Yes, Generate Data
-              </button>
-            </div>
-          </div>
+      <ErpConfirmDialog
+        open={showSeedModal}
+        title="Confirm Seed Generation"
+        subtitle="Creates synthetic demo master records flagged with isSeedData = true."
+        confirmLabel="Yes, Generate Data"
+        cancelLabel="Cancel"
+        busy={isSeeding}
+        onCancel={() => setShowSeedModal(false)}
+        onConfirm={handleSeed}
+        testId="db-tools-seed-confirm-modal"
+      >
+        <div className="erp-alert erp-alert-info">
+          <CheckCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>
+            Are you sure you want to generate seed data? This will create approximately 50 workers, 40 suppliers, and 35
+            subcontractors in this environment.
+          </span>
         </div>
-      )}
+      </ErpConfirmDialog>
 
-      {showClearModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-[#1e2330] border border-red-900/50 rounded-xl p-6 max-w-md w-full shadow-2xl">
-            <h3 className="text-xl font-semibold text-red-400 mb-2 flex items-center gap-2">
-              <AlertTriangle className="w-6 h-6" />
-              Confirm Data Deletion
-            </h3>
-            <p className="text-gray-400 mb-6 text-sm leading-relaxed">
-              Are you sure you want to delete all seed data? This action will permanently remove all generated demo records. Production data will remain safe.
-            </p>
-            <div className="flex gap-3 justify-end">
-              <button 
-                onClick={() => setShowClearModal(false)}
-                className="px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 transition-colors"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={handleClear}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium transition-colors"
-              >
-                Yes, Clear Seed Data
-              </button>
-            </div>
-          </div>
+      <ErpConfirmDialog
+        open={showClearModal}
+        title="Confirm Seed Data Deletion"
+        subtitle="Permanently deletes all records marked with isSeedData = true."
+        confirmLabel="Yes, Clear Seed Data"
+        cancelLabel="Cancel"
+        confirmVariant="danger"
+        busy={isClearing}
+        onCancel={() => setShowClearModal(false)}
+        onConfirm={handleClear}
+        testId="db-tools-clear-confirm-modal"
+      >
+        <div className="erp-alert erp-alert-warning">
+          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>
+            Are you sure you want to delete all seed data? This permanently removes generated demo records while leaving
+            genuine operational and production records intact.
+          </span>
         </div>
-      )}
-    </div>
+      </ErpConfirmDialog>
+    </ErpModuleShell>
   );
 }

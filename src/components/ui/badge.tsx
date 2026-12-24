@@ -1,36 +1,46 @@
-import * as React from "react"
-import { cva, type VariantProps } from "class-variance-authority"
+import * as React from "react";
+import { cn } from "@/lib/utils";
 
-import { cn } from "@/lib/utils"
-
-const badgeVariants = cva(
-  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
-  {
-    variants: {
-      variant: {
-        default:
-          "border-transparent bg-primary text-primary-foreground hover:bg-primary/80",
-        secondary:
-          "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        destructive:
-          "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80",
-        outline: "text-foreground",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
-
-export interface BadgeProps
-  extends React.HTMLAttributes<HTMLDivElement>,
-    VariantProps<typeof badgeVariants> {}
-
-function Badge({ className, variant, ...props }: BadgeProps) {
-  return (
-    <div className={cn(badgeVariants({ variant }), className)} {...props} />
-  )
+export interface BadgeProps extends React.HTMLAttributes<HTMLDivElement> {
+  variant?: "default" | "secondary" | "destructive" | "outline";
 }
 
-export { Badge, badgeVariants }
+const VARIANT_STYLES: Record<NonNullable<BadgeProps["variant"]>, React.CSSProperties> = {
+  default: {
+    background: "rgba(0, 240, 255, 0.14)",
+    color: "#67e8f9",
+    borderColor: "rgba(0, 240, 255, 0.35)",
+  },
+  secondary: {
+    background: "rgba(148, 163, 184, 0.16)",
+    color: "#cbd5e1",
+    borderColor: "rgba(148, 163, 184, 0.3)",
+  },
+  destructive: {
+    background: "rgba(239, 68, 68, 0.16)",
+    color: "#fca5a5",
+    borderColor: "rgba(239, 68, 68, 0.4)",
+  },
+  outline: {
+    background: "transparent",
+    color: "var(--text-primary)",
+    borderColor: "var(--glass-border)",
+  },
+};
+
+function Badge({ className, variant = "default", style, ...props }: BadgeProps) {
+  return (
+    <div
+      className={cn("erp-badge", className)}
+      style={{
+        padding: "2px 9px",
+        fontSize: "0.72rem",
+        ...VARIANT_STYLES[variant],
+        ...style,
+      }}
+      {...props}
+    />
+  );
+}
+
+export { Badge };

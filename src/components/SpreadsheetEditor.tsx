@@ -2,21 +2,40 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
-import { FiX, FiMaximize, FiMinimize, FiInfo, FiDownload, FiEdit2, FiSave, FiCopy, FiZoomIn, FiZoomOut, FiTarget, FiFileText } from "react-icons/fi";
+import { FiX, FiMaximize, FiDownload, FiEdit2, FiSave, FiCopy, FiTarget, FiFileText } from "react-icons/fi";
 import { toast } from "sonner";
 import { createWorkingCopyAction, saveFileEditAction } from "@/app/actions/accomplishmentFileActions";
 import { exportFortuneSheetToExcelJS } from "@/lib/excelExportService";
+import { ErpStatusBadge } from "@/components/erp";
 
 import "@fortune-sheet/react/dist/index.css";
 
-// FortuneSheet must be dynamically imported
 const Workbook = dynamic(() => import("@fortune-sheet/react").then((mod) => mod.Workbook), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-full flex items-center justify-center bg-white text-gray-500">
-      <div className="animate-pulse flex flex-col items-center">
-        <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-        Loading Native Excel Engine...
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "#0d121f",
+        color: "#94a3b8",
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+        <div
+          className="erp-spin"
+          style={{
+            width: "28px",
+            height: "28px",
+            border: "3px solid rgba(0, 240, 255, 0.25)",
+            borderTopColor: "var(--accent-color)",
+            borderRadius: "50%",
+          }}
+        />
+        <span style={{ fontSize: "0.86rem" }}>Loading Native Excel Engine...</span>
       </div>
     </div>
   ),
@@ -35,23 +54,25 @@ export default function SpreadsheetEditor({ fileRecord, onClose, readOnly = fals
   const [isEditMode, setIsEditMode] = useState(false);
   const [currentFilePath, setCurrentFilePath] = useState(fileRecord.originalFilePath);
   const [isSaving, setIsSaving] = useState(false);
-  
+
   const workbookRef = useRef<any>(null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const loadExcelFile = async (path: string, mode: "READ_ONLY" | "EDIT") => {
+  const loadExcelFile = async (filePath: string, mode: "READ_ONLY" | "EDIT") => {
     setIsLoading(true);
     try {
-      const response = await fetch(path);
+      const response = await fetch(filePath);
       if (!response.ok) throw new Error("Failed to download file");
-      
+
       const blob = await response.blob();
-      const file = new File([blob], fileRecord.fileName, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const file = new File([blob], fileRecord.fileName, {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
 
       // @ts-ignore
       const LuckyExcel = (await import("luckyexcel")).default;
-      
+
       LuckyExcel.transformExcelToLucky(file, (exportJson: any) => {
         if (!exportJson || !exportJson.sheets || exportJson.sheets.length === 0) {
           toast.error("Failed to parse Excel file.");
@@ -59,38 +80,26 @@ export default function SpreadsheetEditor({ fileRecord, onClose, readOnly = fals
           return;
         }
 
-        // Properly reset scroll and strip crash-causing properties from the Excel file
         const sheetData = exportJson.sheets.map((sheet: any) => {
           sheet.scrollLeft = 0;
           sheet.scrollTop = 0;
-          
-          // CRITICAL: Strip out any frozen panes saved inside the Excel file
-          if (sheet.frozen) {
-            delete sheet.frozen;
-          }
-          
-          // CRITICAL: Prevent Excel's last active cell from auto-scrolling the viewer away from A1
-          if (sheet.luckysheet_select_save) {
-            delete sheet.luckysheet_select_save;
-          }
+          if (sheet.frozen) delete sheet.frozen;
+          if (sheet.luckysheet_select_save) delete sheet.luckysheet_select_save;
 
-          // CRITICAL: Unhide all columns and rows because hidden ones crash the viewer or hide data
           if (sheet.config) {
             if (sheet.config.colhidden) delete sheet.config.colhidden;
             if (sheet.config.rowhidden) delete sheet.config.rowhidden;
-            
-            // Force reset any columns that were squished to 0 width
+
             if (sheet.config.columnlen) {
-              Object.keys(sheet.config.columnlen).forEach(key => {
+              Object.keys(sheet.config.columnlen).forEach((key) => {
                 if (sheet.config.columnlen[key] <= 5) {
                   delete sheet.config.columnlen[key];
                 }
               });
             }
 
-            // Force reset any rows that were squished to 0 height
             if (sheet.config.rowlen) {
-              Object.keys(sheet.config.rowlen).forEach(key => {
+              Object.keys(sheet.config.rowlen).forEach((key) => {
                 if (sheet.config.rowlen[key] <= 5) {
                   delete sheet.config.rowlen[key];
                 }
@@ -98,21 +107,15 @@ export default function SpreadsheetEditor({ fileRecord, onClose, readOnly = fals
             }
           }
 
-          // CRITICAL FIX: luckyexcel outputs images as an object, but fortune-sheet expects an array (or vice versa).
-          // This causes `_context$insertedImgs.map is not a function`. We delete images to prevent crashes.
-          if (sheet.images) {
-            delete sheet.images;
-          }
-          if (sheet.calcChain) {
-            delete sheet.calcChain;
-          }
+          if (sheet.images) delete sheet.images;
+          if (sheet.calcChain) delete sheet.calcChain;
 
           return sheet;
         });
-        
+
         setData(sheetData);
         setIsEditMode(mode === "EDIT");
-        setCurrentFilePath(path);
+        setCurrentFilePath(filePath);
         setIsLoading(false);
       });
     } catch (error) {
@@ -157,7 +160,7 @@ export default function SpreadsheetEditor({ fileRecord, onClose, readOnly = fals
 
       toast.info("Saving changes to server...");
       const res = await saveFileEditAction(fileRecord.id as string, base64Data);
-      
+
       if (res.success) {
         toast.success("Changes saved successfully!");
       } else {
@@ -179,17 +182,17 @@ export default function SpreadsheetEditor({ fileRecord, onClose, readOnly = fals
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-    } catch (e) {
+    } catch {
       toast.error("Failed to download file.");
     }
   };
 
   const handleGoToA1 = () => {
-    setData((prev) => 
-      prev.map(sheet => ({
+    setData((prev) =>
+      prev.map((sheet) => ({
         ...sheet,
         scrollLeft: 0,
-        scrollTop: 0
+        scrollTop: 0,
       }))
     );
   };
@@ -197,125 +200,202 @@ export default function SpreadsheetEditor({ fileRecord, onClose, readOnly = fals
   if (!mounted) return null;
 
   return (
-    <div 
-      className="fixed inset-0 bg-white flex flex-col shadow-2xl transition-all duration-300"
-      style={{ 
-        isolation: 'isolate', 
-        zIndex: 2147483647
+    <div
+      data-testid="spreadsheet-editor-overlay"
+      style={{
+        position: "fixed",
+        inset: isFullscreen ? 0 : "12px",
+        borderRadius: isFullscreen ? 0 : "12px",
+        backgroundColor: "#0d121f",
+        display: "flex",
+        flexDirection: "column",
+        boxShadow: "0 24px 64px rgba(0, 0, 0, 0.7)",
+        border: "1px solid var(--glass-border)",
+        overflow: "hidden",
+        isolation: "isolate",
+        zIndex: 2147483647,
       }}
     >
-      
       {/* Viewer Header / Toolbar */}
-      <div className="flex flex-col bg-gray-900 shrink-0 z-10 shadow-sm border-b border-gray-700">
-        
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          backgroundColor: "#090d16",
+          flexShrink: 0,
+          zIndex: 10,
+          borderBottom: "1px solid var(--glass-border)",
+        }}
+      >
         {/* Top Info Bar */}
-        <div className="h-12 flex items-center justify-between px-4 border-b border-gray-800">
-          <div className="flex items-center gap-3">
-            <FiFileText className="text-blue-400" size={20} />
-            <h2 className="text-white font-semibold text-sm m-0">
-              {fileRecord.fileName} {isEditMode && <span className="text-yellow-500 text-xs ml-2">(EDIT MODE)</span>}
+        <div
+          style={{
+            minHeight: "48px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "6px 16px",
+            borderBottom: "1px solid var(--glass-border)",
+            gap: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+            <FiFileText style={{ color: "var(--accent-color)", flexShrink: 0 }} size={18} />
+            <h2
+              style={{
+                color: "var(--text-primary)",
+                fontWeight: 700,
+                fontSize: "0.9rem",
+                margin: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {fileRecord.fileName}
             </h2>
+            {isEditMode && <ErpStatusBadge label="EDIT MODE" tone="warning" size="xs" />}
           </div>
-          <div className="flex items-center gap-2">
-            <button 
-              onClick={() => setIsFullscreen(!isFullscreen)} 
-              className="p-2 text-gray-400 hover:text-white hover:bg-white/10 rounded transition"
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(!isFullscreen)}
+              className="erp-btn erp-btn-ghost erp-btn-xs"
               title="Toggle Fullscreen"
             >
-              <FiMaximize size={16} />
+              <FiMaximize size={15} />
             </button>
-            <button 
+            <button
+              type="button"
               onClick={onClose}
-              className="p-2 text-gray-400 hover:text-red-400 hover:bg-white/10 rounded transition"
+              className="erp-btn erp-btn-danger erp-btn-xs"
               title="Close Viewer"
             >
-              <FiX size={18} />
+              <FiX size={16} />
             </button>
           </div>
         </div>
 
         {/* Action Toolbar */}
-        <div className="h-12 flex items-center px-4 gap-4 overflow-x-auto">
+        <div
+          style={{
+            minHeight: "48px",
+            display: "flex",
+            alignItems: "center",
+            padding: "6px 16px",
+            gap: "8px",
+            overflowX: "auto",
+          }}
+        >
           {readOnly ? (
-            <span className="text-gray-400 text-xs italic">Viewing Original File Format</span>
+            <span style={{ color: "var(--text-secondary)", fontSize: "0.78rem", fontStyle: "italic" }}>
+              Viewing Original File Format
+            </span>
           ) : !isEditMode ? (
-            <button 
-              onClick={handleEditWorkingCopy}
-              className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded shadow-sm text-xs font-semibold whitespace-nowrap"
-            >
-              <FiEdit2 /> Edit Working Copy
+            <button type="button" onClick={handleEditWorkingCopy} className="erp-btn erp-btn-primary erp-btn-xs">
+              <FiEdit2 size={13} />
+              <span>Edit Working Copy</span>
             </button>
           ) : (
             <>
-              <button 
+              <button
+                type="button"
                 onClick={() => loadExcelFile(fileRecord.originalFilePath, "READ_ONLY")}
-                className="flex items-center gap-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white rounded shadow-sm text-xs font-semibold whitespace-nowrap"
+                className="erp-btn erp-btn-secondary erp-btn-xs"
               >
-                <FiFileText /> View Original
+                <FiFileText size={13} />
+                <span>View Original</span>
               </button>
-              <button 
+              <button
+                type="button"
                 onClick={handleSaveChanges}
                 disabled={isSaving}
-                className="flex items-center gap-2 px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:bg-green-800 text-white rounded shadow-sm text-xs font-semibold whitespace-nowrap"
+                className="erp-btn erp-btn-primary erp-btn-xs"
               >
-                <FiSave /> {isSaving ? "Saving..." : "Save Changes"}
+                <FiSave size={13} />
+                <span>{isSaving ? "Saving..." : "Save Changes"}</span>
               </button>
-              <button 
-                onClick={handleSaveChanges} // Triggers same action since action increments version automatically
+              <button
+                type="button"
+                onClick={handleSaveChanges}
                 disabled={isSaving}
-                className="flex items-center gap-2 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 text-white rounded shadow-sm text-xs font-semibold whitespace-nowrap"
+                className="erp-btn erp-btn-secondary erp-btn-xs"
               >
-                <FiCopy /> Save New Version
+                <FiCopy size={13} />
+                <span>Save New Version</span>
               </button>
             </>
           )}
 
-          <div className="w-[1px] h-6 bg-gray-700 mx-2 shrink-0"></div>
+          <div style={{ width: "1px", height: "22px", backgroundColor: "var(--glass-border)", margin: "0 4px", flexShrink: 0 }} />
 
-          <button onClick={() => handleDownload("ORIGINAL")} className="flex items-center gap-2 px-3 py-1.5 text-gray-300 hover:bg-white/10 rounded text-xs font-semibold whitespace-nowrap">
-            <FiDownload /> Download Original
+          <button type="button" onClick={() => handleDownload("ORIGINAL")} className="erp-btn erp-btn-secondary erp-btn-xs">
+            <FiDownload size={13} />
+            <span>Download Original</span>
           </button>
           {isEditMode && (
-            <button onClick={() => handleDownload("EDITED")} className="flex items-center gap-2 px-3 py-1.5 text-gray-300 hover:bg-white/10 rounded text-xs font-semibold whitespace-nowrap">
-              <FiDownload /> Download Edited (.xlsx)
+            <button type="button" onClick={() => handleDownload("EDITED")} className="erp-btn erp-btn-secondary erp-btn-xs">
+              <FiDownload size={13} />
+              <span>Download Edited (.xlsx)</span>
             </button>
           )}
 
-          <div className="w-[1px] h-6 bg-gray-700 mx-2 shrink-0"></div>
+          <div style={{ width: "1px", height: "22px", backgroundColor: "var(--glass-border)", margin: "0 4px", flexShrink: 0 }} />
 
-          <button onClick={handleGoToA1} className="flex items-center gap-2 px-3 py-1.5 text-gray-300 hover:bg-white/10 rounded text-xs font-semibold whitespace-nowrap">
-            <FiTarget /> Go to A1
+          <button type="button" onClick={handleGoToA1} className="erp-btn erp-btn-ghost erp-btn-xs">
+            <FiTarget size={13} />
+            <span>Go to A1</span>
           </button>
         </div>
       </div>
 
       {/* Loading Overlay */}
       {isLoading && (
-        <div className="absolute inset-0 z-50 bg-white/80 flex items-center justify-center backdrop-blur-sm mt-[96px]">
-          <div className="text-gray-800 text-lg animate-pulse font-bold flex flex-col items-center gap-4">
-            <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-            Loading Spreadsheet Environment...
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            top: "96px",
+            zIndex: 50,
+            backgroundColor: "rgba(9, 13, 22, 0.86)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <div style={{ color: "var(--text-primary)", fontSize: "0.94rem", fontWeight: 700, display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+            <div
+              className="erp-spin"
+              style={{
+                width: "34px",
+                height: "34px",
+                border: "3px solid rgba(0, 240, 255, 0.25)",
+                borderTopColor: "var(--accent-color)",
+                borderRadius: "50%",
+              }}
+            />
+            <span>Loading Spreadsheet Environment...</span>
           </div>
         </div>
       )}
 
-      {/* Grid Container */}
-      <div className="flex-1 relative bg-gray-100 w-full h-full overflow-hidden">
+      {/* FortuneSheet Workbook Container (preserved light spreadsheet canvas for Excel fidelity) */}
+      <div style={{ flex: 1, position: "relative", backgroundColor: "#f8fafc", width: "100%", height: "100%", overflow: "hidden" }}>
         {data.length > 0 && (
-          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
-            <Workbook 
+          <div style={{ position: "absolute", inset: 0 }}>
+            <Workbook
               ref={workbookRef}
               data={data}
               onChange={(d) => setData(d as any)}
               allowEdit={isEditMode}
-              showToolbar={true} // Enabled native toolbar for formulas and fonts
+              showToolbar={true}
               showSheetTabs={true}
               showFormulaBar={true}
             />
           </div>
         )}
       </div>
-
     </div>
   );
 }

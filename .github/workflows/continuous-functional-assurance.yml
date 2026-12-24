@@ -37,6 +37,9 @@ jobs:
       - name: Verify 13/13 Frozen R2 Baseline Integrity & Change Impact
         run: node scripts/assurance/change-impact-and-health.mjs
 
+      - name: Verify Universal UI Design-System Compliance (V5.2)
+        run: node scripts/assurance/ui-design-system-check.mjs
+
       - name: Run Phase 9 Credential-Free Security & Acceptance Suite
         run: node --test scripts/uboq/phase9-acceptance.test.cjs
 
