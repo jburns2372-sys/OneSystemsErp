@@ -36,7 +36,9 @@ export async function GET(request: NextRequest) {
     const format = (searchParams.get('format') || 'xlsx').toLowerCase();
     const scopeParam = (searchParams.get('scope') || '').toUpperCase();
     const projectId = searchParams.get('projectId');
-    const cookieProjectId = (await cookies()).get('activeProjectId')?.value || null;
+    const cookieStore = await cookies();
+    const cookieProjectId = cookieStore.get('activeProjectId')?.value || null;
+    const cookieCompanyId = cookieStore.get('activeCompanyId')?.value || null;
 
     const workspace = await loadCollectionsWorkspace(
       {
@@ -44,6 +46,7 @@ export async function GET(request: NextRequest) {
         role: actor.role,
         sessionVersion: actor.sessionVersion,
         activeProjectId: cookieProjectId,
+        activeCompanyId: cookieCompanyId,
       },
       {
         projectId,

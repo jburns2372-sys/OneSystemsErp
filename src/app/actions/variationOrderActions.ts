@@ -47,10 +47,11 @@ export async function getAllClientVariationOrders(): Promise<VariationOrder[]> {
   try {
     const cookieStore = await cookies();
     const activeProjectId = cookieStore.get('activeProjectId')?.value;
+    const activeCompanyId = cookieStore.get('activeCompanyId')?.value;
 
     const result = await fetchWithAuth('/api/variationOrderActions/getAllClientVariationOrders', {
       method: 'POST',
-      body: JSON.stringify({ activeProjectId })
+      body: JSON.stringify({ activeProjectId, activeCompanyId })
     });
     return result.data;
   } catch (error: any) {
@@ -62,10 +63,11 @@ export async function getAllSubcontractorVariationOrders(projectId?: string): Pr
   try {
     const cookieStore = await cookies();
     const activeProjectId = cookieStore.get('activeProjectId')?.value;
+    const activeCompanyId = cookieStore.get('activeCompanyId')?.value;
 
     const result = await fetchWithAuth('/api/variationOrderActions/getAllSubcontractorVariationOrders', {
       method: 'POST',
-      body: JSON.stringify({ projectId, activeProjectId })
+      body: JSON.stringify({ projectId, activeProjectId, activeCompanyId })
     });
     return result.data;
   } catch (error: any) {

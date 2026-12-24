@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { getAllDocuments } from '@/app/actions/documentActions';
 import { prisma } from '@/lib/prisma';
-import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
 import { applyProjectRlsSessionVars } from '@/lib/uboq/project-ownership';
 import { requireProjectDocumentPermission } from '@/lib/uboq/security/document-permissions';
@@ -18,14 +18,9 @@ export default async function DocumentsPage() {
   const actor = await verifyOperationalSession();
   if (!actor) redirect('/login');
 
-  const cookieStore = await cookies();
-  const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
-  const discovered = await listAuthorizedProjectsBasic(
-    prisma,
-    { userId: actor.userId, sessionVersion: actor.sessionVersion },
-    { fallbackActiveProjectId: activeProjectId, orderByName: true }
-  );
-  const projects = discovered.projects.map((p) => ({
+  const scope = await resolveAuthoritativeProjectScope();
+  const activeProjectId = scope.activeProjectId;
+  const projects = scope.authorizedProjects.map((p) => ({
     id: p.id,
     name: p.name,
   }));
@@ -145,7 +140,11 @@ export default async function DocumentsPage() {
       const activeConcrete =
         activeProjectId && !isConsolidatedScopeValue(activeProjectId) ? activeProjectId : null;
       legacyDocs = rawLegacy
-        .filter((d: any) => !activeConcrete || d.projectId === activeConcrete)
+        .filter((d: any) => {
+          if (activeConcrete) return d.projectId === activeConcrete;
+          if (scope.activeCompanyId) return Boolean(d.projectId && projectMap.has(d.projectId));
+          return !d.projectId || projectMap.has(d.projectId);
+        })
         .map((d: any) => ({
           id: d.id,
           source: 'LEGACY' as const,

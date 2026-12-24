@@ -101,6 +101,7 @@ export interface CollectionActorContext {
   readonly role: string;
   readonly sessionVersion?: number;
   readonly activeProjectId?: string | null;
+  readonly activeCompanyId?: string | null;
 }
 
 export async function assertCollectionPostingAuthority(actor: CollectionActorContext): Promise<void> {
@@ -187,9 +188,17 @@ async function resolveAuthorizedProjectIds(
     { userId: actor.userId, sessionVersion },
     { previewRecent: true, fallbackActiveProjectId: explicit }
   );
-  const discoveredIds = [...new Set(discovered.projects.map((p) => p.id))];
+  const rawActiveCompanyId = (actor.activeCompanyId || '').trim();
+  const concreteCompanyId =
+    rawActiveCompanyId && !['ALL', 'ALL_COMPANIES'].includes(rawActiveCompanyId.toUpperCase())
+      ? rawActiveCompanyId
+      : null;
+  const companyScopedProjects = concreteCompanyId
+    ? discovered.projects.filter((p) => p.companyId === concreteCompanyId)
+    : discovered.projects;
+  const discoveredIds = [...new Set(companyScopedProjects.map((p) => p.id))];
 
-  if (scope !== 'COMPANY' && explicit) {
+  if (scope !== 'COMPANY' && explicit && (!concreteCompanyId || discoveredIds.includes(explicit))) {
     return {
       projectIds: [explicit],
       resolvedScope: 'PROJECT',

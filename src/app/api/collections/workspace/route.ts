@@ -53,7 +53,9 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const scopeParam = (searchParams.get('scope') || '').toUpperCase();
     const projectIdParam = searchParams.get('projectId');
-    const cookieProjectId = (await cookies()).get('activeProjectId')?.value || null;
+    const cookieStore = await cookies();
+    const cookieProjectId = cookieStore.get('activeProjectId')?.value || null;
+    const cookieCompanyId = cookieStore.get('activeCompanyId')?.value || null;
 
     const workspace = await loadCollectionsWorkspace(
       {
@@ -61,6 +63,7 @@ export async function GET(request: NextRequest) {
         role: actor.role,
         sessionVersion: actor.sessionVersion,
         activeProjectId: cookieProjectId,
+        activeCompanyId: cookieCompanyId,
       },
       {
         projectId: projectIdParam,
@@ -81,12 +84,15 @@ export async function POST(request: NextRequest) {
     if (!actor) {
       return NextResponse.json({ error: 'UNAUTHORIZED: Active user session required.' }, { status: 401 });
     }
-    const cookieProjectId = (await cookies()).get('activeProjectId')?.value || null;
+    const cookieStore = await cookies();
+    const cookieProjectId = cookieStore.get('activeProjectId')?.value || null;
+    const cookieCompanyId = cookieStore.get('activeCompanyId')?.value || null;
     const actorCtx = {
       userId: actor.userId,
       role: actor.role,
       sessionVersion: actor.sessionVersion,
       activeProjectId: cookieProjectId,
+      activeCompanyId: cookieCompanyId,
     };
 
     const body = (await request.json()) as Record<string, any>;

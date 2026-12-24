@@ -117,15 +117,24 @@ function requireVerifiedVoActor(req: any, opts: { requireWrite?: boolean } = {})
   };
 }
 
+function normalizeConcreteVoCompanyId(raw: unknown): string | null {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s || ['ALL', 'ALL_COMPANIES'].includes(s.toUpperCase())) return null;
+  return s;
+}
+
 async function resolveAuthorizedVoProjectIds(
   actor: VerifiedVoActor,
-  requestedProjectId?: string | null
+  requestedProjectId?: string | null,
+  requestedCompanyId?: string | null
 ): Promise<string[]> {
   const concretePid = normalizeConcreteVoProjectId(requestedProjectId);
+  const concreteCid = normalizeConcreteVoCompanyId(requestedCompanyId);
   if (concretePid) {
     await assertBackendProjectAccess(prisma, actor.userId, actor.role, concretePid);
     return [concretePid];
   }
+  let discoveredIds: string[] = [];
   const discoveryProof = mintBackendSignedRlsProof({
     projectId: '__PROJECT_DISCOVERY__',
     userId: actor.userId,
@@ -141,24 +150,44 @@ async function resolveAuthorizedVoProjectIds(
           ${discoveryProof}::text
         )
       `) as Array<{ project_id: string | null }>;
-      return rows.map((r) => r.project_id).filter((id): id is string => Boolean(id));
+      discoveredIds = rows.map((r) => r.project_id).filter((id): id is string => Boolean(id));
     } catch (err) {
       console.error('variationOrderActions discovery RPC failed:', err);
       return [];
     }
-  }
-  if (actor.isGlobalAdmin) {
+  } else if (actor.isGlobalAdmin) {
     const all = await prisma.project.findMany({ select: { id: true } });
-    return all.map((p) => p.id);
+    discoveredIds = all.map((p) => p.id);
+  } else {
+    const [managed, assigned] = await Promise.all([
+      prisma.project.findMany({ where: { managerId: actor.userId }, select: { id: true } }),
+      prisma.projectUserAssignment.findMany({
+        where: { userId: actor.userId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
+        select: { projectId: true },
+      }),
+    ]);
+    discoveredIds = Array.from(new Set([...managed.map((p) => p.id), ...assigned.map((a) => a.projectId)]));
   }
-  const [managed, assigned] = await Promise.all([
-    prisma.project.findMany({ where: { managerId: actor.userId }, select: { id: true } }),
-    prisma.projectUserAssignment.findMany({
-      where: { userId: actor.userId, assignmentStatus: { in: ['active', 'ACTIVE'] } },
-      select: { projectId: true },
-    }),
-  ]);
-  return Array.from(new Set([...managed.map((p) => p.id), ...assigned.map((a) => a.projectId)]));
+
+  if (!concreteCid || discoveredIds.length === 0) {
+    return discoveredIds;
+  }
+
+  // Strictly filter discovered projects to the active Contractor Company under signed RLS
+  const matched = await Promise.all(
+    discoveredIds.map((pid) =>
+      backendRlsStorage
+        .run(
+          { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: pid, inInteractiveTx: false },
+          async () => {
+            const p = await prisma.project.findUnique({ where: { id: pid }, select: { id: true, companyId: true } });
+            return p && p.companyId === concreteCid ? pid : null;
+          }
+        )
+        .catch(() => null)
+    )
+  );
+  return matched.filter((id): id is string => Boolean(id));
 }
 
 async function resolveAuthorizedProjectScopeForRead(
@@ -753,8 +782,8 @@ router.post('/getAllVariationOrders', async (req, res) => {
 router.post('/getAllClientVariationOrders', async (req, res) => {
   try {
     const actor = requireVerifiedVoActor(req);
-    const { activeProjectId } = req.body ?? {};
-    const projectIds = await resolveAuthorizedVoProjectIds(actor, activeProjectId);
+    const { activeProjectId, activeCompanyId } = req.body ?? {};
+    const projectIds = await resolveAuthorizedVoProjectIds(actor, activeProjectId, activeCompanyId);
     const groups = await Promise.all(
       projectIds.map((pid) =>
         backendRlsStorage.run(
@@ -791,8 +820,8 @@ router.post('/getAllClientVariationOrders', async (req, res) => {
 router.post('/getAllSubcontractorVariationOrders', async (req, res) => {
   try {
     const actor = requireVerifiedVoActor(req);
-    const { projectId, activeProjectId } = req.body ?? {};
-    const projectIds = await resolveAuthorizedVoProjectIds(actor, projectId || activeProjectId);
+    const { projectId, activeProjectId, activeCompanyId } = req.body ?? {};
+    const projectIds = await resolveAuthorizedVoProjectIds(actor, projectId || activeProjectId, activeCompanyId);
     const groups = await Promise.all(
       projectIds.map((pid) =>
         backendRlsStorage.run(

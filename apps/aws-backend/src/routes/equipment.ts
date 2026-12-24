@@ -11,9 +11,25 @@ import {
 
 const router = Router();
 
-function equipmentScopeWhere(actor: VerifiedBackendActor): Record<string, unknown> {
-  if (actor.isGlobalScope) return {};
+function resolveConcreteEquipmentCompanyId(req: any): string | null {
+  const raw = String(
+    req?.query?.activeCompanyId ||
+    req?.body?.activeCompanyId ||
+    req?.headers?.['x-active-company-id'] ||
+    req?.cookies?.activeCompanyId ||
+    ''
+  ).trim();
+  if (!raw || ['ALL', 'ALL_COMPANIES'].includes(raw.toUpperCase())) return null;
+  return raw;
+}
+
+function equipmentScopeWhere(actor: VerifiedBackendActor, activeCompanyId?: string | null): Record<string, unknown> {
+  const companyFilter = activeCompanyId
+    ? { OR: [{ companyId: activeCompanyId }, { isSharedAuthorized: true }] }
+    : {};
+  if (actor.isGlobalScope) return companyFilter;
   return {
+    ...companyFilter,
     deployments: {
       some: {
         projectId: { in: [...actor.authorizedProjectIds] },
@@ -52,8 +68,9 @@ async function assertEquipmentScope(actor: VerifiedBackendActor, equipmentId: st
 router.get('/list', async (req, res) => {
   try {
     const actor = await resolveVerifiedBackendActor(req, { moduleName: 'EQUIPMENT', permissionAction: 'canView' });
+    const activeCompanyId = resolveConcreteEquipmentCompanyId(req);
     const data = await prisma.equipment.findMany({
-      where: equipmentScopeWhere(actor),
+      where: equipmentScopeWhere(actor, activeCompanyId),
       orderBy: { name: 'asc' },
       include: {
         deployments: {

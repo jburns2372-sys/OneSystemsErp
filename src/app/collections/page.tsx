@@ -18,7 +18,9 @@ export default async function ProjectCollectionsPage({
   }
 
   const sp = await searchParams;
-  const cookieProjectId = (await cookies()).get('activeProjectId')?.value || null;
+  const cookieStore = await cookies();
+  const cookieProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const cookieCompanyId = cookieStore.get('activeCompanyId')?.value || null;
   const requestedScope =
     sp.scope?.toUpperCase() === 'COMPANY'
       ? 'COMPANY'
@@ -32,6 +34,7 @@ export default async function ProjectCollectionsPage({
       role: actor.role,
       sessionVersion: actor.sessionVersion,
       activeProjectId: cookieProjectId,
+      activeCompanyId: cookieCompanyId,
     },
     {
       projectId: sp.projectId ?? null,

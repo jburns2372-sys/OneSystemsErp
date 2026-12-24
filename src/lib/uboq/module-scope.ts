@@ -3,8 +3,7 @@ import { cookies } from 'next/headers';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { prisma } from '@/lib/prisma';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
-import { discoverAuthorizedProjectIds, listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
-import { isConsolidatedScopeValue } from '@/lib/project-scope-constants';
+import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 
 export interface ActiveProjectScope {
   readonly userId: string;
@@ -29,40 +28,25 @@ export async function getActiveProjectScope(
   explicitProjectId?: string | null,
   options?: { requireSpecificProject?: boolean }
 ): Promise<ActiveProjectScope | null> {
-  const actor = await verifyOperationalSession();
-  if (!actor) return null;
-
-  const cookieStore = await cookies();
-  const cookieProject =
-    cookieStore.get('activeProjectId')?.value || cookieStore.get('executive_projectId')?.value || '';
-  const candidate = (explicitProjectId || cookieProject || '').trim();
-  const hasConcreteCandidate = Boolean(candidate) && !isConsolidatedScopeValue(candidate);
-
-  // Revalidate project membership / authorization before binding scope
-  const disc = await discoverAuthorizedProjectIds(prisma, {
-    userId: actor.userId,
-    sessionVersion: actor.sessionVersion,
+  const resolved = await resolveAuthoritativeProjectScope({
+    urlProjectId: explicitProjectId,
   });
-  if (disc.status === 'UNAUTHORIZED' || disc.status === 'ERROR') {
+  const actor = resolved.actor;
+  if (!actor) return null;
+  if (resolved.unauthorizedRequestedProjectId) return null;
+  if (resolved.discoveryStatus === 'UNAUTHORIZED' || resolved.discoveryStatus === 'ERROR') {
     return null;
   }
 
   let projectId: string | null = null;
-  if (hasConcreteCandidate) {
-    if (disc.status === 'OK' && disc.usedDiscoveryRpc && !disc.projectIds.includes(candidate)) {
-      return null;
-    }
-    projectId = candidate;
+  if (resolved.activeProjectId) {
+    projectId = resolved.activeProjectId;
   } else if (options?.requireSpecificProject) {
     // Strict mutation / project-specific mode: NEVER substitute projects[0] under consolidated scope
     return null;
   } else {
-    // Read-only company/detail table fallback: establish a valid signed RLS session context
-    const discovered = await listAuthorizedProjectsBasic(prisma, {
-      userId: actor.userId,
-      sessionVersion: actor.sessionVersion,
-    });
-    projectId = discovered.projects[0]?.id || null;
+    // Read-only company/detail table fallback: strictly within the active Contractor Company's authorized projects
+    projectId = resolved.authorizedProjectIds[0] || null;
   }
 
   if (!projectId) return null;
@@ -90,7 +74,7 @@ export async function getActiveProjectScope(
 
 /**
  * Runs a task across either the active selected specific project (validated against authorized
- * project discovery) or across all authorized projects discovered for the signed-in actor
+ * project discovery) or across all authorized projects within the active Contractor Company
  * when in consolidated `ALL_COMPANY` / `ALL_ASSIGNED` scope, merging results safely under FORCE RLS.
  */
 export async function runAcrossAuthorizedProjectScope<T>(
@@ -102,39 +86,25 @@ export async function runAcrossAuthorizedProjectScope<T>(
   isConsolidated: boolean;
   actor: { userId: string; role: string; sessionVersion: number } | null;
 }> {
-  const actor = await verifyOperationalSession();
+  const resolved = await resolveAuthoritativeProjectScope({
+    urlProjectId: explicitProjectId,
+  });
+  const actor = resolved.actor;
   if (!actor) return { items: [], projectIds: [], isConsolidated: true, actor: null };
 
-  const cookieStore = await cookies();
-  const cookieProject =
-    cookieStore.get('activeProjectId')?.value || cookieStore.get('executive_projectId')?.value || '';
-  const preferred = (explicitProjectId || cookieProject || '').trim();
-
-  const discovered = await listAuthorizedProjectsBasic(prisma, {
-    userId: actor.userId,
-    sessionVersion: actor.sessionVersion,
-  });
-  const authorizedIds = discovered.projects
-    .filter((p) => String(p.status || '').toUpperCase() !== 'ARCHIVED')
-    .map((p) => p.id);
-  const allAuthorizedSet = new Set(discovered.projects.map((p) => p.id));
+  if (resolved.unauthorizedRequestedProjectId) {
+    // Explicit URL/API request for an unauthorized project -> fail closed with 0 items
+    return { items: [], projectIds: [], isConsolidated: false, actor };
+  }
 
   let projectIds: string[] = [];
   let isConsolidated = true;
-  if (preferred && !isConsolidatedScopeValue(preferred)) {
-    if (allAuthorizedSet.has(preferred)) {
-      projectIds = [preferred];
-      isConsolidated = false;
-    } else if (explicitProjectId) {
-      // Explicit URL/API request for an unauthorized project -> fail closed with 0 items
-      return { items: [], projectIds: [], isConsolidated: false, actor };
-    } else {
-      // Stale cookie -> fall back safely to authorized consolidated projects
-      projectIds = authorizedIds;
-      isConsolidated = true;
-    }
+  if (resolved.activeProjectId) {
+    projectIds = [resolved.activeProjectId];
+    isConsolidated = false;
   } else {
-    projectIds = authorizedIds;
+    // Strictly scoped to the active Contractor Company (returns [] when company owns 0 projects)
+    projectIds = resolved.authorizedProjectIds;
     isConsolidated = true;
   }
 

@@ -399,6 +399,7 @@ export async function listAuthorizedProjectsBasic(
     id: string;
     name: string;
     status: string;
+    companyId: string | null;
     location: string | null;
     contractAmount: number;
     originalContractDuration: number | null;
@@ -411,6 +412,7 @@ export async function listAuthorizedProjectsBasic(
     id: true,
     name: true,
     status: true,
+    companyId: true,
     location: true,
     contractAmount: true,
     originalContractDuration: true,
