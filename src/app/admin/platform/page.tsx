@@ -23,6 +23,13 @@ interface TenantRow {
   isSandbox: boolean;
 }
 
+const cardStyle: React.CSSProperties = {
+  borderRadius: 12,
+  border: '1px solid var(--glass-border, #1e293b)',
+  backgroundColor: 'var(--bg-secondary, #0f172a)',
+  padding: 20,
+};
+
 export default function OsipiPlatformControlCenterPage() {
   const [registrations, setRegistrations] = useState<RegistrationRow[]>([]);
   const [tenants, setTenants] = useState<TenantRow[]>([]);
@@ -62,88 +69,90 @@ export default function OsipiPlatformControlCenterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#020617] p-6 text-slate-100">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+    <div style={{ minHeight: '100vh', backgroundColor: '#020617', padding: 24, color: '#f1f5f9' }}>
+      <div style={{ maxWidth: 1120, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderBottom: '1px solid #1e293b', paddingBottom: 14 }}>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
+            <p style={{ margin: 0, fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--accent-color, #22d3ee)' }}>
               OSIPI Platform Control Center · Section 63 V2.1
             </p>
-            <h1 className="text-2xl font-bold text-white">Contractor Directory, Provisioning &amp; Governance</h1>
+            <h1 style={{ margin: '4px 0 0', fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>
+              Contractor Directory, Provisioning &amp; Governance
+            </h1>
           </div>
-          <span className="rounded-full border border-emerald-500/40 bg-emerald-950/50 px-3 py-1 text-xs font-medium text-emerald-300">
+          <span style={{ borderRadius: 999, border: '1px solid rgba(16,185,129,0.45)', backgroundColor: 'rgba(6,78,59,0.4)', padding: '5px 12px', fontSize: '0.75rem', fontWeight: 600, color: '#6ee7b7' }}>
             Metering: OBSERVE_ONLY · Billing Disabled
           </span>
         </header>
 
         {message && (
-          <div className="rounded-lg border border-cyan-500/40 bg-cyan-950/40 p-3 text-sm text-cyan-200">
+          <div style={{ borderRadius: 8, border: '1px solid rgba(34,211,238,0.4)', backgroundColor: 'rgba(8,51,68,0.45)', padding: 12, fontSize: '0.85rem', color: '#a5f3fc' }}>
             {message}
           </div>
         )}
 
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
-            <div className="text-xs uppercase text-slate-400">Active Tenants</div>
-            <div className="mt-1 text-2xl font-bold text-white">
+        <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+          <div style={cardStyle}>
+            <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8' }}>Active Tenants</div>
+            <div style={{ marginTop: 4, fontSize: '1.6rem', fontWeight: 700, color: '#ffffff' }}>
               {tenants.filter((t) => t.status === 'ACTIVE' && !t.isSandbox).length}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
-            <div className="text-xs uppercase text-slate-400">Pending Registration Reviews</div>
-            <div className="mt-1 text-2xl font-bold text-amber-400">
+          <div style={cardStyle}>
+            <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8' }}>Pending Reviews</div>
+            <div style={{ marginTop: 4, fontSize: '1.6rem', fontWeight: 700, color: '#fbbf24' }}>
               {registrations.filter((r) => r.approvalStatus === 'PENDING_REVIEW').length}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
-            <div className="text-xs uppercase text-slate-400">Active Demo Sandboxes</div>
-            <div className="mt-1 text-2xl font-bold text-cyan-400">
+          <div style={cardStyle}>
+            <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8' }}>Demo Sandboxes</div>
+            <div style={{ marginTop: 4, fontSize: '1.6rem', fontWeight: 700, color: '#22d3ee' }}>
               {tenants.filter((t) => t.isSandbox && t.status === 'ACTIVE').length}
             </div>
           </div>
         </section>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900/80 p-5">
-          <h2 className="mb-3 text-lg font-semibold text-white">Registration Review &amp; Provisioning Queue</h2>
+        <section style={cardStyle}>
+          <h2 style={{ margin: '0 0 12px', fontSize: '1.05rem', fontWeight: 600, color: '#ffffff' }}>
+            Registration Review &amp; Provisioning Queue
+          </h2>
           {loading ? (
-            <p className="text-sm text-slate-400">Loading applications...</p>
+            <p style={{ fontSize: '0.85rem', color: '#94a3b8' }}>Loading applications...</p>
           ) : registrations.length === 0 ? (
-            <p className="text-sm text-slate-400">No contractor registration applications yet.</p>
+            <p style={{ fontSize: '0.85rem', color: '#94a3b8' }}>No contractor registration applications yet.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                  <tr>
-                    <th className="py-2 pr-4">Company</th>
-                    <th className="py-2 pr-4">Representative</th>
-                    <th className="py-2 pr-4">Email</th>
-                    <th className="py-2 pr-4">Status</th>
-                    <th className="py-2">Actions</th>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', fontSize: '0.74rem', textTransform: 'uppercase' }}>
+                    <th style={{ padding: '8px 12px 8px 0' }}>Company</th>
+                    <th style={{ padding: '8px 12px 8px 0' }}>Representative</th>
+                    <th style={{ padding: '8px 12px 8px 0' }}>Email</th>
+                    <th style={{ padding: '8px 12px 8px 0' }}>Status</th>
+                    <th style={{ padding: '8px 0' }}>Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody>
                   {registrations.map((r) => (
-                    <tr key={r.id}>
-                      <td className="py-2.5 pr-4 font-medium text-white">{r.companyLegalName}</td>
-                      <td className="py-2.5 pr-4 text-slate-300">{r.authorizedRepName}</td>
-                      <td className="py-2.5 pr-4 text-slate-300">{r.businessEmail}</td>
-                      <td className="py-2.5 pr-4">
-                        <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-cyan-300">
-                          {r.approvalStatus}
-                        </span>
-                      </td>
-                      <td className="py-2.5 space-x-2">
+                    <tr key={r.id} style={{ borderBottom: '1px solid #1e293b' }}>
+                      <td style={{ padding: '10px 12px 10px 0', fontWeight: 600, color: '#ffffff' }}>{r.companyLegalName}</td>
+                      <td style={{ padding: '10px 12px 10px 0', color: '#cbd5e1' }}>{r.authorizedRepName}</td>
+                      <td style={{ padding: '10px 12px 10px 0', color: '#cbd5e1' }}>{r.businessEmail}</td>
+                      <td style={{ padding: '10px 12px 10px 0', color: '#67e8f9' }}>{r.approvalStatus}</td>
+                      <td style={{ padding: '10px 0', display: 'flex', gap: 8 }}>
                         {r.approvalStatus === 'PENDING_REVIEW' && (
                           <>
                             <button
+                              type="button"
                               onClick={() => handleAction(r.id, 'APPROVE_AND_PROVISION')}
-                              className="rounded bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                              style={{ borderRadius: 6, border: 'none', backgroundColor: '#10b981', color: '#020617', padding: '5px 10px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
                             >
                               Approve &amp; Provision
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleAction(r.id, 'REJECT')}
-                              className="rounded bg-red-500/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-500"
+                              style={{ borderRadius: 6, border: 'none', backgroundColor: '#ef4444', color: '#ffffff', padding: '5px 10px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
                             >
                               Reject
                             </button>
@@ -158,34 +167,30 @@ export default function OsipiPlatformControlCenterPage() {
           )}
         </section>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900/80 p-5">
-          <h2 className="mb-3 text-lg font-semibold text-white">Registered Contractor Tenants</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                <tr>
-                  <th className="py-2 pr-4">Tenant</th>
-                  <th className="py-2 pr-4">Lifecycle</th>
-                  <th className="py-2 pr-4">Security</th>
-                  <th className="py-2 pr-4">Onboarding</th>
-                  <th className="py-2">Mode</th>
+        <section style={cardStyle}>
+          <h2 style={{ margin: '0 0 12px', fontSize: '1.05rem', fontWeight: 600, color: '#ffffff' }}>
+            Registered Contractor Tenants
+          </h2>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', fontSize: '0.74rem', textTransform: 'uppercase' }}>
+                  <th style={{ padding: '8px 12px 8px 0' }}>Tenant</th>
+                  <th style={{ padding: '8px 12px 8px 0' }}>Lifecycle</th>
+                  <th style={{ padding: '8px 12px 8px 0' }}>Security</th>
+                  <th style={{ padding: '8px 12px 8px 0' }}>Onboarding</th>
+                  <th style={{ padding: '8px 0' }}>Mode</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody>
                 {tenants.map((t) => (
-                  <tr key={t.id}>
-                    <td className="py-2.5 pr-4 font-medium text-white">{t.displayName}</td>
-                    <td className="py-2.5 pr-4 text-slate-300">{t.status}</td>
-                    <td className="py-2.5 pr-4 text-emerald-300">{t.securityStatus}</td>
-                    <td className="py-2.5 pr-4 text-slate-300">{t.setupStatus}</td>
-                    <td className="py-2.5">
-                      {t.isSandbox ? (
-                        <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300">
-                          DEMO MODE
-                        </span>
-                      ) : (
-                        <span className="text-xs text-slate-400">Live Tenant</span>
-                      )}
+                  <tr key={t.id} style={{ borderBottom: '1px solid #1e293b' }}>
+                    <td style={{ padding: '10px 12px 10px 0', fontWeight: 600, color: '#ffffff' }}>{t.displayName}</td>
+                    <td style={{ padding: '10px 12px 10px 0', color: '#cbd5e1' }}>{t.status}</td>
+                    <td style={{ padding: '10px 12px 10px 0', color: '#6ee7b7' }}>{t.securityStatus}</td>
+                    <td style={{ padding: '10px 12px 10px 0', color: '#cbd5e1' }}>{t.setupStatus}</td>
+                    <td style={{ padding: '10px 0', color: t.isSandbox ? '#fbbf24' : '#94a3b8' }}>
+                      {t.isSandbox ? 'DEMO MODE' : 'Live Tenant'}
                     </td>
                   </tr>
                 ))}

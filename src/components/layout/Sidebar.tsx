@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { logout } from '@/app/actions/auth';
 import { markSidebarModuleSwitch } from '@/components/navigation/NavigationHistoryProvider';
+import { purgeOfflineFieldDrafts } from '@/lib/sec63/offline-pwa';
 
 const EXECUTIVE_ALLOWED_ROLES = new Set([
   'SYSTEM_ADMIN',
@@ -39,7 +40,13 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     }
   }, [isCollapsed, isMobile]);
 
-  type SidebarGroupId = 'COMMAND' | 'SUPPLY' | 'COMMERCIAL' | 'ADMIN';
+  type SidebarGroupId =
+    | 'MANAGEMENT'
+    | 'PROJECT_OPS'
+    | 'PROCUREMENT'
+    | 'FINANCE'
+    | 'INTELLIGENCE'
+    | 'COMPANY_ADMIN';
   interface SidebarLink {
     name: string;
     href: string;
@@ -53,36 +60,40 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
   }
 
   const GROUP_LABELS: Record<SidebarGroupId, string> = {
-    COMMAND: 'Command',
-    SUPPLY: 'Site & Supply Chain',
-    COMMERCIAL: 'Progress & Commercial',
-    ADMIN: 'Intelligence & Admin',
+    MANAGEMENT: 'Management',
+    PROJECT_OPS: 'Project Operations',
+    PROCUREMENT: 'Procurement & Resources',
+    FINANCE: 'Finance & Personnel',
+    INTELLIGENCE: 'Intelligence & Records',
+    COMPANY_ADMIN: 'Company Administration',
   };
 
   const roleUpper = String(user?.role || '').toUpperCase();
   const isDirectorTeamViewer = !permissions?.IS_ADMIN && roleUpper === 'PROJECT_DIRECTOR';
 
   const links: SidebarLink[] = [
-    { name: 'Dashboard', href: '/', icon: '⌂', group: 'COMMAND', moduleKey: 'DASHBOARD' },
-    { name: 'Executive', href: '/executive/home', icon: '👑', group: 'COMMAND', moduleKey: 'PROJECT_MANAGEMENT', executiveOnly: true },
-    { name: 'Projects', href: '/projects', icon: '🏗️', group: 'COMMAND', moduleKey: 'PROJECT_MANAGEMENT' },
-    { name: 'Procurement', href: '/procurement', icon: '🛒', group: 'SUPPLY', moduleKey: 'PROCUREMENT' },
-    { name: 'Inventory', href: '/inventory', icon: '📦', group: 'SUPPLY', moduleKey: 'INVENTORY' },
-    { name: 'Material Issuance', href: '/material-issuance', icon: '📤', group: 'SUPPLY', moduleKey: 'MATERIAL_ISSUANCE' },
-    { name: 'Equipment', href: '/equipment', icon: '🚜', group: 'SUPPLY', moduleKey: 'EQUIPMENT' },
-    { name: 'Accomplishments', href: '/accomplishments', icon: '📈', group: 'COMMERCIAL', moduleKey: 'ACCOMPLISHMENTS' },
-    { name: 'Project Scheduling', href: '/scheduling', icon: '📅', group: 'COMMERCIAL', moduleKey: 'PROJECT_MANAGEMENT' },
-    { name: 'Variation Orders', href: '/variation-orders', icon: '🔄', group: 'COMMERCIAL', moduleKey: 'VARIATION_ORDERS' },
-    { name: 'Subcontracting', href: '/subcontracting', icon: '👷', group: 'COMMERCIAL', moduleKey: 'SUBCONTRACTING' },
-    { name: 'Finance', href: '/finance', icon: '💰', group: 'COMMERCIAL', moduleKey: 'FINANCE' },
-    { name: 'Payroll', href: '/payroll', icon: '👥', group: 'COMMERCIAL', moduleKey: 'PAYROLL' },
-    { name: 'Reports', href: '/reports', icon: '📊', group: 'ADMIN', moduleKey: 'REPORTS' },
-    { name: 'Documents', href: '/documents', icon: '📂', group: 'ADMIN', moduleKey: 'DOCUMENTS' },
-    { name: 'Knowledge Center', href: '/knowledge-center', icon: '🧠', group: 'ADMIN', moduleKey: 'KNOWLEDGE_CENTER' },
-    { name: 'Users', href: '/users', icon: '👤', group: 'ADMIN', moduleKey: 'SYSTEM_ROLES', adminOnly: true },
-    { name: 'Project Team Directory', href: '/users', icon: '👥', group: 'ADMIN', directorTeamOnly: true },
-    { name: 'Security (SOC)', href: '/admin/security', icon: '🛡️', group: 'ADMIN', moduleKey: 'SYSTEM_SETTINGS', adminOnly: true },
-    { name: 'Settings', href: '/settings', icon: '⚙️', group: 'ADMIN', moduleKey: 'SYSTEM_SETTINGS' },
+    { name: 'Dashboard', href: '/', icon: '⌂', group: 'MANAGEMENT', moduleKey: 'DASHBOARD' },
+    { name: 'Executive', href: '/executive/home', icon: '👑', group: 'MANAGEMENT', moduleKey: 'PROJECT_MANAGEMENT', executiveOnly: true },
+    { name: 'Projects', href: '/projects', icon: '🏗️', group: 'MANAGEMENT', moduleKey: 'PROJECT_MANAGEMENT' },
+    { name: 'Accomplishments', href: '/accomplishments', icon: '📈', group: 'PROJECT_OPS', moduleKey: 'ACCOMPLISHMENTS' },
+    { name: 'Project Scheduling', href: '/scheduling', icon: '📅', group: 'PROJECT_OPS', moduleKey: 'PROJECT_MANAGEMENT' },
+    { name: 'Variation Orders', href: '/variation-orders', icon: '🔄', group: 'PROJECT_OPS', moduleKey: 'VARIATION_ORDERS' },
+    { name: 'Procurement', href: '/procurement', icon: '🛒', group: 'PROCUREMENT', moduleKey: 'PROCUREMENT' },
+    { name: 'Inventory', href: '/inventory', icon: '📦', group: 'PROCUREMENT', moduleKey: 'INVENTORY' },
+    { name: 'Material Issuance', href: '/material-issuance', icon: '📤', group: 'PROCUREMENT', moduleKey: 'MATERIAL_ISSUANCE' },
+    { name: 'Equipment', href: '/equipment', icon: '🚜', group: 'PROCUREMENT', moduleKey: 'EQUIPMENT' },
+    { name: 'Subcontracting', href: '/subcontracting', icon: '👷', group: 'PROCUREMENT', moduleKey: 'SUBCONTRACTING' },
+    { name: 'Finance', href: '/finance', icon: '💰', group: 'FINANCE', moduleKey: 'FINANCE' },
+    { name: 'Payroll', href: '/payroll', icon: '👥', group: 'FINANCE', moduleKey: 'PAYROLL' },
+    { name: 'Reports', href: '/reports', icon: '📊', group: 'INTELLIGENCE', moduleKey: 'REPORTS' },
+    { name: 'Documents', href: '/documents', icon: '📂', group: 'INTELLIGENCE', moduleKey: 'DOCUMENTS' },
+    { name: 'Knowledge Center', href: '/knowledge-center', icon: '🧠', group: 'INTELLIGENCE', moduleKey: 'KNOWLEDGE_CENTER' },
+    { name: 'Users', href: '/users', icon: '👤', group: 'COMPANY_ADMIN', moduleKey: 'SYSTEM_ROLES', adminOnly: true },
+    { name: 'Project Team Directory', href: '/users', icon: '👥', group: 'COMPANY_ADMIN', directorTeamOnly: true },
+    { name: 'Company Setup', href: '/onboarding', icon: '🧭', group: 'COMPANY_ADMIN', moduleKey: 'SYSTEM_SETTINGS' },
+    { name: 'Platform Control', href: '/admin/platform', icon: '🏛️', group: 'COMPANY_ADMIN', moduleKey: 'SYSTEM_SETTINGS', adminOnly: true },
+    { name: 'Security (SOC)', href: '/admin/security', icon: '🛡️', group: 'COMPANY_ADMIN', moduleKey: 'SYSTEM_SETTINGS', adminOnly: true },
+    { name: 'Settings', href: '/settings', icon: '⚙️', group: 'COMPANY_ADMIN', moduleKey: 'SYSTEM_SETTINGS' },
   ];
 
   const visibleLinks = links.filter(link => {

@@ -44,12 +44,15 @@
       "forceRlsTables": 202,
       "tests": ["tests/unit/sec63-wave3-ph-compliance-and-imports.test.ts"],
       "evidenceFile": "docs/section-63-v2.1/02_implementation.md",
-      "commitSha": "PENDING_COMMIT"
+      "commitSha": "0ac4a4f"
     },
     "wave4": {
       "name": "Unified Interactive Interface & Offline PWA (63.9)",
-      "status": "PENDING",
-      "recommendedModel": "Gemini Neon Medium"
+      "status": "COMPLETED",
+      "recommendedModel": "Gemini Neon Medium",
+      "tests": ["tests/unit/sec63-wave4-ui-and-pwa.test.ts"],
+      "evidenceFile": "docs/section-63-v2.1/03_interface.md",
+      "commitSha": "PENDING_COMMIT"
     },
     "wave5": {
       "name": "Integrated Qualification, Backup Drill & Preview Gate (63.10, 63.11, Sec 20)",

@@ -64,57 +64,73 @@ export default function SixStageOnboardingWizardPage() {
   const activeStage = STAGES.find((s) => s.id === stage) || STAGES[0];
 
   return (
-    <div className="min-h-screen bg-[#020617] p-6 text-slate-100">
-      <div className="mx-auto max-w-5xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+    <div style={{ minHeight: '100vh', backgroundColor: '#020617', padding: 24, color: '#f1f5f9' }}>
+      <div style={{ maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderBottom: '1px solid #1e293b', paddingBottom: 14 }}>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
+            <p style={{ margin: 0, fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--accent-color, #22d3ee)' }}>
               Settings &gt; Company Setup · Six-Stage Onboarding Wizard
             </p>
-            <h1 className="text-2xl font-bold text-white">Contractor Workspace Setup</h1>
+            <h1 style={{ margin: '4px 0 0', fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}>
+              Contractor Workspace Setup
+            </h1>
           </div>
-          <div className="text-right">
-            <div className="text-xs text-slate-400">Operational Readiness</div>
-            <div className="text-xl font-bold text-emerald-400">{readiness}%</div>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Operational Readiness</div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 700, color: '#34d399' }}>{readiness}%</div>
           </div>
         </header>
 
-        <nav className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-          {STAGES.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setStage(s.id)}
-              className={`rounded-lg border p-2.5 text-left text-xs transition ${
-                stage === s.id
-                  ? 'border-cyan-400 bg-cyan-950/50 text-white'
-                  : completed.includes(s.id)
-                    ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
-                    : 'border-slate-800 bg-slate-900/70 text-slate-400'
-              }`}
-            >
-              <div className="font-semibold">Stage {s.id}</div>
-              <div className="truncate">{s.title.replace(/^\d+\.\s*/, '')}</div>
-            </button>
-          ))}
+        <nav style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+          {STAGES.map((s) => {
+            const isCurrent = stage === s.id;
+            const isDone = completed.includes(s.id);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setStage(s.id)}
+                style={{
+                  borderRadius: 8,
+                  border: `1px solid ${isCurrent ? '#22d3ee' : isDone ? 'rgba(16,185,129,0.45)' : '#1e293b'}`,
+                  backgroundColor: isCurrent ? 'rgba(8,51,68,0.55)' : isDone ? 'rgba(6,78,59,0.3)' : '#0f172a',
+                  color: isCurrent ? '#ffffff' : isDone ? '#a7f3d0' : '#94a3b8',
+                  padding: 10,
+                  textAlign: 'left',
+                  fontSize: '0.76rem',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ fontWeight: 700 }}>Stage {s.id}</div>
+                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {s.title.replace(/^\d+\.\s*/, '')}
+                </div>
+              </button>
+            );
+          })}
         </nav>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-white">{activeStage.title}</h2>
-          <p className="text-sm text-slate-300">{activeStage.desc}</p>
+        <section style={{ borderRadius: 12, border: '1px solid #1e293b', backgroundColor: '#0f172a', padding: 24, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: '#ffffff' }}>{activeStage.title}</h2>
+          <p style={{ margin: 0, fontSize: '0.88rem', color: '#cbd5e1' }}>{activeStage.desc}</p>
 
           {stage === 2 && (
-            <div className="flex flex-wrap gap-3 pt-2">
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, paddingTop: 6 }}>
               {(['SIMPLIFIED', 'STANDARD', 'COMPREHENSIVE'] as const).map((tpl) => (
                 <button
                   key={tpl}
                   type="button"
                   onClick={() => setOrgTemplate(tpl)}
-                  className={`rounded-lg border px-4 py-2 text-xs font-semibold ${
-                    orgTemplate === tpl
-                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                      : 'border-slate-700 bg-slate-950 text-slate-400'
-                  }`}
+                  style={{
+                    borderRadius: 8,
+                    border: `1px solid ${orgTemplate === tpl ? '#22d3ee' : '#334155'}`,
+                    backgroundColor: orgTemplate === tpl ? 'rgba(6,182,212,0.2)' : '#020617',
+                    color: orgTemplate === tpl ? '#a5f3fc' : '#94a3b8',
+                    padding: '8px 14px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
                 >
                   {tpl} Template
                 </button>
@@ -123,32 +139,32 @@ export default function SixStageOnboardingWizardPage() {
           )}
 
           {statusMsg && (
-            <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-3 text-xs text-emerald-200">
+            <div style={{ borderRadius: 8, border: '1px solid rgba(16,185,129,0.45)', backgroundColor: 'rgba(6,78,59,0.4)', padding: 10, fontSize: '0.8rem', color: '#a7f3d0' }}>
               {statusMsg}
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-            <div className="space-x-2">
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderTop: '1px solid #1e293b', paddingTop: 14 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
               <button
                 type="button"
                 disabled={stage <= 1 || saving}
                 onClick={() => setStage(Math.max(1, stage - 1))}
-                className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-200 disabled:opacity-40"
+                style={{ borderRadius: 8, border: '1px solid #334155', backgroundColor: 'transparent', color: '#e2e8f0', padding: '8px 12px', fontSize: '0.78rem', cursor: 'pointer', opacity: stage <= 1 ? 0.4 : 1 }}
               >
-                Back
+                Previous
               </button>
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => persist(Math.min(6, stage + 1), completed, Array.from(new Set([...deferred, stage])))}
-                className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300"
+                style={{ borderRadius: 8, border: '1px solid #334155', backgroundColor: 'transparent', color: '#cbd5e1', padding: '8px 12px', fontSize: '0.78rem', cursor: 'pointer' }}
               >
                 Defer &amp; Continue Later
               </button>
             </div>
-            <div className="space-x-2">
-              <Link href="/settings" className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300">
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Link href="/settings" style={{ borderRadius: 8, border: '1px solid #334155', color: '#cbd5e1', padding: '8px 12px', fontSize: '0.78rem', textDecoration: 'none' }}>
                 Save &amp; Exit
               </Link>
               {stage < 6 ? (
@@ -156,7 +172,7 @@ export default function SixStageOnboardingWizardPage() {
                   type="button"
                   disabled={saving}
                   onClick={() => persist(stage + 1, Array.from(new Set([...completed, stage])), deferred)}
-                  className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                  style={{ borderRadius: 8, border: 'none', backgroundColor: '#06b6d4', color: '#020617', padding: '8px 16px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Mark Complete &amp; Next
                 </button>
@@ -165,7 +181,7 @@ export default function SixStageOnboardingWizardPage() {
                   type="button"
                   disabled={saving}
                   onClick={() => persist(6, Array.from(new Set([...completed, 6])), deferred, true)}
-                  className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                  style={{ borderRadius: 8, border: 'none', backgroundColor: '#10b981', color: '#020617', padding: '8px 16px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Activate Live Workspace
                 </button>

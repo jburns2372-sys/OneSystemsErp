@@ -30,13 +30,23 @@ export function BreakGlassBanner({ isSandbox = false }: { isSandbox?: boolean })
   if (!isSandbox && grants.length === 0) return null;
 
   return (
-    <div className="space-y-1">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       {isSandbox && (
         <div
           role="status"
-          className="flex items-center justify-between bg-amber-500/15 border-b border-amber-500/40 px-4 py-1.5 text-xs text-amber-200"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: 'rgba(245,158,11,0.16)',
+            borderBottom: '1px solid rgba(245,158,11,0.45)',
+            padding: '6px 16px',
+            fontSize: '0.78rem',
+            color: '#fde68a',
+            fontWeight: 600,
+          }}
         >
-          <span className="font-semibold">
+          <span>
             DEMO MODE SANDBOX — Synthetic training workspace isolated from live contractor ledgers &amp; numbering.
           </span>
         </div>
@@ -45,13 +55,24 @@ export function BreakGlassBanner({ isSandbox = false }: { isSandbox?: boolean })
         <div
           key={g.id}
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 bg-rose-500/15 border-b border-rose-500/40 px-4 py-1.5 text-xs text-rose-200"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            backgroundColor: 'rgba(244,63,94,0.16)',
+            borderBottom: '1px solid rgba(244,63,94,0.45)',
+            padding: '6px 16px',
+            fontSize: '0.78rem',
+            color: '#fecdd3',
+          }}
         >
           <span>
             <strong>TEMPORARY SUPPORT ACCESS ACTIVE ({g.scopeType})</strong> · Reason: {g.reasonCode} · Expires:{' '}
             {new Date(g.expiresAt).toLocaleString()}
           </span>
-          <a href="/settings" className="underline hover:text-white">
+          <a href="/settings" style={{ color: '#ffffff', textDecoration: 'underline' }}>
             Manage / Revoke
           </a>
         </div>
