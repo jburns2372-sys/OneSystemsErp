@@ -111,6 +111,7 @@ model User {
   uboqRoundTripPackagesIssued UboqSignedRoundTripPackage[] @relation("UboqRoundTripPackagesIssued")
   uboqRoundTripSubmissions    UboqRoundTripImportSubmission[] @relation("UboqRoundTripSubmissionsByActor")
   companyAssignments          CompanyUserAssignment[]
+  tenantMemberships           TenantMembership[]
 }
 
 model SystemRole {
@@ -4111,6 +4112,8 @@ model AiKnowledgeSource {
   description          String?
   moduleName           String?
   projectId            String?
+  tenantId             String?
+  isPlatformGlobal     Boolean   @default(false)
   filePath             String?
   storageUrl           String?
   originalFilename     String?
@@ -4127,6 +4130,8 @@ model AiKnowledgeSource {
 
   uploadedBy User               @relation("AiKnowledgeSourceUploader", fields: [uploadedById], references: [id])
   chunks     AiKnowledgeChunk[]
+
+  @@index([tenantId])
 }
 
 model AiKnowledgeChunk {
@@ -4137,6 +4142,7 @@ model AiKnowledgeChunk {
   chunkSummary         String?
   moduleName           String?
   projectId            String?
+  tenantId             String?
   allowedRoles         String? // Inherited from source
   visibilityScope      String   @default("GLOBAL")
   confidentialityLevel String   @default("PUBLIC_INTERNAL")
@@ -4145,6 +4151,8 @@ model AiKnowledgeChunk {
   createdAt            DateTime @default(now())
 
   source AiKnowledgeSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
 }
 
 model AiChatSession {
@@ -6273,12 +6281,14 @@ model Company {
   approvalPoliciesJson          Json                         @default("{}")
   status                        String                       @default("ACTIVE")
   isDefault                     Boolean                      @default(false)
+  tenantId                      String?
   employerId                    String?
   createdById                   String?
   createdAt                     DateTime                     @default(now())
   updatedAt                     DateTime                     @updatedAt
   archivedAt                    DateTime?
 
+  tenant                        Tenant?                      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   employer                      Employer?                    @relation(fields: [employerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   projects                      Project[]
   userAssignments               CompanyUserAssignment[]
@@ -6290,8 +6300,10 @@ model Company {
   workers                       Worker[]
   payrollBankAccounts           PayrollBankAccount[]
   profitabilityPolicies         ProjectProfitabilityPolicy[]
+  documentSequences             DocumentSequence[]
 
   @@index([status])
+  @@index([tenantId])
   @@index([employerId])
 }
 
@@ -6351,4 +6363,71 @@ model SystemConfiguration {
 
   @@index([scopeType, sectionKey])
   @@index([companyId, sectionKey])
+}
+
+model Tenant {
+  id                 String    @id @default(cuid())
+  slug               String    @unique
+  displayName        String
+  status             String    @default("ACTIVE")
+  verificationStatus String    @default("VERIFIED")
+  securityStatus     String    @default("INITIALIZED")
+  subscriptionStatus String    @default("STANDARD")
+  setupStatus        String    @default("IN_PROGRESS")
+  isSandbox          Boolean   @default(false)
+  dpoName            String?
+  dpoEmail           String?
+  dpoPhone           String?
+  storageNamespace   String?
+  createdById        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  archivedAt         DateTime?
+
+  companies         Company[]
+  memberships       TenantMembership[]
+  documentSequences DocumentSequence[]
+
+  @@index([status])
+  @@index([isSandbox])
+}
+
+model TenantMembership {
+  id             String    @id @default(cuid())
+  tenantId       String
+  userId         String
+  membershipRole String    @default("MEMBER")
+  status         String    @default("ACTIVE")
+  invitedById    String?
+  revokedAt      DateTime?
+  revokedById    String?
+  remarks        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([userId, status])
+  @@index([tenantId, status])
+}
+
+model DocumentSequence {
+  id            String   @id @default(cuid())
+  tenantId      String
+  companyId     String
+  documentType  String
+  fiscalYear    Int
+  prefix        String
+  lastNumber    Int      @default(0)
+  paddingLength Int      @default(5)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([tenantId, companyId, documentType, fiscalYear])
+  @@index([tenantId, companyId])
 }

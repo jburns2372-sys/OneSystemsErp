@@ -8,6 +8,8 @@ export interface UboqRlsContext {
   readonly userId: string;
   readonly sessionVersion?: number;
   readonly projectId: string;
+  readonly tenantId?: string;
+  readonly companyId?: string;
   readonly inInteractiveTx?: boolean;
 }
 
@@ -21,7 +23,13 @@ export const uboqRlsStorage =
 globalForUboqRls.uboqRlsStorage = uboqRlsStorage;
 
 export function withUboqRlsContext<T>(
-  ctx: { userId: string; sessionVersion?: number; projectId: string },
+  ctx: {
+    userId: string;
+    sessionVersion?: number;
+    projectId: string;
+    tenantId?: string;
+    companyId?: string;
+  },
   fn: () => Promise<T>
 ): Promise<T> {
   return uboqRlsStorage.run(
@@ -29,6 +37,8 @@ export function withUboqRlsContext<T>(
       userId: ctx.userId,
       sessionVersion: ctx.sessionVersion ?? 0,
       projectId: ctx.projectId,
+      tenantId: ctx.tenantId,
+      companyId: ctx.companyId,
       inInteractiveTx: false,
     },
     async () => await fn()
@@ -203,16 +213,28 @@ export function mintSignedRlsProof(params: {
  */
 export async function applyProjectRlsSessionVars(
   tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
-  params: { projectId: string; userId: string; sessionVersion?: number; isGlobalAdmin?: boolean }
+  params: {
+    projectId: string;
+    userId: string;
+    sessionVersion?: number;
+    tenantId?: string;
+    companyId?: string;
+    isGlobalAdmin?: boolean;
+  }
 ): Promise<void> {
   const svText = params.sessionVersion !== undefined ? String(params.sessionVersion) : '';
+  const tenantId = (params.tenantId ?? '').trim();
+  const companyId = (params.companyId ?? '').trim();
   const rlsProof = mintSignedRlsProof({
     projectId: params.projectId,
     userId: params.userId,
     sessionVersion: svText,
   });
+  // Neon/PgBouncer transaction pooling requires is_local=true (SET LOCAL) inside explicit transactions.
   await tx.$executeRaw`SELECT
     set_config('app.enforce_project_rls', 'on', true),
+    set_config('app.current_tenant_id', ${tenantId}, true),
+    set_config('app.current_company_id', ${companyId}, true),
     set_config('app.current_project_id', ${params.projectId}, true),
     set_config('app.current_user_id', ${params.userId}, true),
     set_config('app.current_session_version', ${svText}, true),

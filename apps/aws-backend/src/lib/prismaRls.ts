@@ -8,6 +8,8 @@ export interface BackendRlsContext {
   readonly userId: string;
   readonly sessionVersion: number;
   readonly projectId: string;
+  readonly tenantId?: string;
+  readonly companyId?: string;
   readonly inInteractiveTx?: boolean;
 }
 
@@ -34,12 +36,22 @@ export function mintBackendSignedRlsProof(ctx: {
 
 export async function applyBackendRlsSessionVars(
   tx: Prisma.TransactionClient,
-  ctx: { projectId: string; userId: string; sessionVersion: number }
+  ctx: {
+    projectId: string;
+    userId: string;
+    sessionVersion: number;
+    tenantId?: string;
+    companyId?: string;
+  }
 ): Promise<void> {
   const svText = String(ctx.sessionVersion ?? 0);
+  const tenantId = (ctx.tenantId ?? '').trim();
+  const companyId = (ctx.companyId ?? '').trim();
   const rlsProof = mintBackendSignedRlsProof(ctx);
   await tx.$executeRaw`SELECT
     set_config('app.enforce_project_rls', 'on', true),
+    set_config('app.current_tenant_id', ${tenantId}, true),
+    set_config('app.current_company_id', ${companyId}, true),
     set_config('app.current_project_id', ${ctx.projectId}, true),
     set_config('app.current_user_id', ${ctx.userId}, true),
     set_config('app.current_session_version', ${svText}, true),
@@ -88,8 +100,12 @@ function createRlsAwareBackendPrisma(): PrismaClient {
           if (Array.isArray(arg)) {
             const svText = String(rlsCtx.sessionVersion ?? 0);
             const rlsProof = mintBackendSignedRlsProof(rlsCtx);
+            const tenantId = (rlsCtx.tenantId ?? '').trim();
+            const companyId = (rlsCtx.companyId ?? '').trim();
             const setCfgPromise = backendPrismaRaw.$executeRaw`SELECT
               set_config('app.enforce_project_rls', 'on', true),
+              set_config('app.current_tenant_id', ${tenantId}, true),
+              set_config('app.current_company_id', ${companyId}, true),
               set_config('app.current_project_id', ${rlsCtx.projectId}, true),
               set_config('app.current_user_id', ${rlsCtx.userId}, true),
               set_config('app.current_session_version', ${svText}, true),

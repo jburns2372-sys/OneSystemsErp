@@ -23,6 +23,27 @@ export default async function proxy(request: NextRequest) {
 
   const PUBLIC_ROUTES = ['/login', '/forgot-password', '/reset-password'];
 
+  // Section 63 V2.1: Disable legacy debug/test endpoints outside local development
+  const LEGACY_DEBUG_PREFIXES = [
+    '/api/debug-db',
+    '/api/debug-perms',
+    '/api/fix-users',
+    '/api/seed-permissions',
+    '/api/test',
+    '/api/test-prisma',
+    '/api/hello',
+    '/api/gate7',
+    '/api/gate7c-0',
+  ];
+  if (
+    process.env.NODE_ENV !== 'development' &&
+    LEGACY_DEBUG_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    )
+  ) {
+    return NextResponse.json({ error: 'Not Found' }, { status: 404 });
+  }
+
   // Allow read-only GET /api/health readiness probe without exposing user/tenant data
   if (pathname === '/api/health' && request.method === 'GET') {
     return NextResponse.next();
@@ -107,7 +128,7 @@ export default async function proxy(request: NextRequest) {
   );
   response.headers.set(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=()'
+    'camera=(self), microphone=(), geolocation=(self)'
   );
 
   return response;

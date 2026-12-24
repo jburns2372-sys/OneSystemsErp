@@ -73,8 +73,12 @@ function createPrismaClient() {
         userId: rlsCtx.userId,
         sessionVersion: svText,
       });
+      const tenantId = (rlsCtx.tenantId ?? '').trim();
+      const companyId = (rlsCtx.companyId ?? '').trim();
       const setCfgPromise = prismaBase.$executeRaw`SELECT
         set_config('app.enforce_project_rls', 'on', true),
+        set_config('app.current_tenant_id', ${tenantId}, true),
+        set_config('app.current_company_id', ${companyId}, true),
         set_config('app.current_project_id', ${rlsCtx.projectId}, true),
         set_config('app.current_user_id', ${rlsCtx.userId}, true),
         set_config('app.current_session_version', ${svText}, true),

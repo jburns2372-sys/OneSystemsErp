@@ -4,6 +4,8 @@ import { prisma } from '@/lib/prisma';
 import { cookies } from 'next/headers';
 import { getUserPermissions } from '@/lib/permissions';
 import { getActiveProjectScope } from '@/lib/uboq/module-scope';
+import { resolveAuthoritativeTenantScope } from '@/lib/tenant-scope';
+import { redactAiPromptPayload } from '@/lib/ai/prompt-redactor';
 import { generateEmbedding, cosineSimilarity } from '@/lib/ai-indexer';
 import { detectIntents, expandKeywords } from '@/lib/rag-intelligence';
 import { evaluateComparison } from '@/lib/ai-comparison-engine';
@@ -21,7 +23,14 @@ export async function POST(req: Request) {
   const cookieStore = await cookies();
   const __session = await verifySession();
   const userId = __session?.id || '';
-  const permissions = await getUserPermissions(userId);
+  if (!userId) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  const [permissions, tenantScope] = await Promise.all([
+    getUserPermissions(userId),
+    resolveAuthoritativeTenantScope(),
+  ]);
+  const activeTenantId = tenantScope.activeTenantId;
 
   // 0. Prompt Injection Detection
   const lowercaseMsg = lastUserMessage.toLowerCase();
@@ -79,9 +88,18 @@ export async function POST(req: Request) {
   let citedSourceTitles = new Set<string>();
 
   if (questionEmbedding.length > 0) {
-    // Fetch all chunks (In a production environment with >50k chunks, use a vector DB)
+    // Section 63 V2.1: Mandatory tenant isolation filter inside RAG/vector search
+    // Only retrieve chunks belonging to the verified active tenant or explicitly marked platform-global SOPs.
     const allChunks = await prisma.aiKnowledgeChunk.findMany({
-      include: { source: { select: { title: true } } }
+      where: activeTenantId
+        ? {
+            OR: [
+              { tenantId: activeTenantId },
+              { source: { isPlatformGlobal: true } },
+            ],
+          }
+        : { source: { isPlatformGlobal: true } },
+      include: { source: { select: { title: true, tenantId: true, isPlatformGlobal: true } } },
     });
 
     // Filter by Role & Project
@@ -114,7 +132,8 @@ export async function POST(req: Request) {
 
     sourcesRetrieved = topChunks.length;
     topChunks.forEach(c => {
-      authorizedContext += `\n[Source: ${c.source.title}]\n${c.chunkText}\n`;
+      const redacted = redactAiPromptPayload(c.chunkText);
+      authorizedContext += `\n[Source: ${c.source.title}]\n${redacted.sanitizedText}\n`;
       citedSourceTitles.add(c.source.title);
     });
   }

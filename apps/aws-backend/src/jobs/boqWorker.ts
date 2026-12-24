@@ -1,11 +1,10 @@
 // @ts-nocheck
 import ExcelJS from "exceljs";
-import { PrismaClient } from "@prisma/client";
+import { backendPrisma as prisma, backendRlsStorage } from "../lib/prismaRls";
+import { verifySignedAsyncJobEnvelope, type SignedAsyncJobEnvelope } from "../lib/signedJobContext";
 import { uploadFileToS3 as put } from "../services/s3.service";
 import fs from "fs";
 import path from "path";
-
-const prisma = new PrismaClient();
 
 function normalizeHeader(text: string) {
   if (!text) return "";
@@ -16,11 +15,39 @@ function normalizeHeader(text: string) {
     .replace(/[^A-Z0-9%]/g, "");
 }
 
-export async function runBoqUploadJob(jobId: string, projectId: string | null | undefined, fileBufferBase64: string, fileName: string, user: any) {
-  try {
-    if (!user) {
-      throw new Error("Unauthorized: User session not found.");
+export async function runBoqUploadJob(
+  jobId: string,
+  projectId: string | null | undefined,
+  fileBufferBase64: string,
+  fileName: string,
+  user: any,
+  signedEnvelope?: SignedAsyncJobEnvelope
+) {
+  if (!user) {
+    throw new Error("Unauthorized: User session not found.");
+  }
+
+  // Section 63 V2.1: Enforce transaction-local SET LOCAL RLS context in async worker
+  if (signedEnvelope) {
+    const verified = verifySignedAsyncJobEnvelope(signedEnvelope);
+    if (!verified.ok) {
+      throw new Error(`SEC63_ASYNC_JOB_REJECTED: ${verified.code} - ${verified.error}`);
     }
+    if (projectId && verified.envelope.projectId !== projectId) {
+      throw new Error("SEC63_ASYNC_PROJECT_MISMATCH: Signed job envelope projectId does not match target project.");
+    }
+  }
+
+  const rlsContext = {
+    userId: signedEnvelope?.actorUserId ?? String(user.id ?? user.userId ?? ""),
+    sessionVersion: signedEnvelope?.sessionVersion ?? Number(user.sessionVersion ?? 0),
+    projectId: signedEnvelope?.projectId ?? String(projectId ?? ""),
+    tenantId: signedEnvelope?.tenantId ?? (typeof user.tenantId === "string" ? user.tenantId : undefined),
+    companyId: signedEnvelope?.companyId ?? (typeof user.companyId === "string" ? user.companyId : undefined),
+  };
+
+  return backendRlsStorage.run(rlsContext, async () => {
+  try {
 
     const buffer = Buffer.from(fileBufferBase64, 'base64');
     const workbook = new ExcelJS.Workbook();
@@ -402,6 +429,7 @@ export async function runBoqUploadJob(jobId: string, projectId: string | null | 
       error: error.message || "Failed to process BOQ upload"
     };
   }
+  });
 }
 
 
