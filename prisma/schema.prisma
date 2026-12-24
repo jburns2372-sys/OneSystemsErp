@@ -6384,9 +6384,12 @@ model Tenant {
   updatedAt          DateTime  @updatedAt
   archivedAt         DateTime?
 
-  companies         Company[]
-  memberships       TenantMembership[]
-  documentSequences DocumentSequence[]
+  companies          Company[]
+  memberships        TenantMembership[]
+  documentSequences  DocumentSequence[]
+  supportGrants      SupportAccessGrant[]
+  usageMetrics       TenantUsageMetric[]
+  provisioningRuns   TenantProvisioningRun[]
 
   @@index([status])
   @@index([isSandbox])
@@ -6430,4 +6433,99 @@ model DocumentSequence {
 
   @@unique([tenantId, companyId, documentType, fiscalYear])
   @@index([tenantId, companyId])
+}
+
+model ContractorRegistration {
+  id                         String    @id @default(cuid())
+  companyLegalName           String
+  tradeName                  String?
+  authorizedRepName          String
+  authorizedRepTitle         String
+  businessEmail              String
+  mobileNumber               String
+  passwordHash               String
+  acceptedTermsAt            DateTime
+  acceptedPrivacyAt          DateTime
+  acknowledgedDpoAt          DateTime
+  emailVerificationTokenHash String?
+  emailVerificationExpiresAt DateTime?
+  emailVerifiedAt            DateTime?
+  corpVerificationStatus     String    @default("PENDING")
+  approvalStatus             String    @default("PENDING_EMAIL")
+  reviewedById               String?
+  reviewedAt                 DateTime?
+  rejectionReason            String?
+  provisionedTenantId        String?
+  requestIp                  String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  @@index([businessEmail])
+  @@index([approvalStatus, createdAt])
+}
+
+model TenantProvisioningRun {
+  id                 String    @id @default(cuid())
+  idempotencyKey     String    @unique
+  registrationId     String?
+  tenantId           String?
+  currentStep        String    @default("INIT")
+  completedStepsJson Json      @default("[]")
+  status             String    @default("IN_PROGRESS")
+  lastError          String?
+  startedById        String?
+  startedAt          DateTime  @default(now())
+  completedAt        DateTime?
+  updatedAt          DateTime  @updatedAt
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId])
+  @@index([status, startedAt])
+}
+
+model SupportAccessGrant {
+  id                    String    @id @default(cuid())
+  tenantId              String
+  companyId             String?
+  authorizedByUserId    String
+  supportUserId         String?
+  reasonCode            String
+  reasonDetail          String
+  scopeType             String    @default("READ_ONLY")
+  elevationApprovedById String?
+  ttlHours              Int
+  status                String    @default("ACTIVE")
+  startsAt              DateTime  @default(now())
+  expiresAt             DateTime
+  revokedAt             DateTime?
+  revokedByUserId       String?
+  accessLogJson         Json      @default("[]")
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId, status, expiresAt])
+  @@index([supportUserId, status])
+}
+
+model TenantUsageMetric {
+  id                      String   @id @default(cuid())
+  tenantId                String
+  periodKey               String
+  activeUsersCount        Int      @default(0)
+  registeredProjectsCount Int      @default(0)
+  activeProjectsCount     Int      @default(0)
+  storageBytes            BigInt   @default(0)
+  aiQueriesCount          Int      @default(0)
+  supportEventsCount      Int      @default(0)
+  enforcementMode         String   @default("OBSERVE_ONLY")
+  capturedAt              DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([tenantId, periodKey])
+  @@index([periodKey])
 }

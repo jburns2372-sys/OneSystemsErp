@@ -21,7 +21,11 @@ export default async function proxy(request: NextRequest) {
   // Extract path
   const pathname = request.nextUrl.pathname;
 
-  const PUBLIC_ROUTES = ['/login', '/forgot-password', '/reset-password'];
+  const PUBLIC_ROUTES = ['/login', '/forgot-password', '/reset-password', '/register', '/verify-email'];
+  const isPublicApiRoute =
+    pathname === '/api/public/register' ||
+    pathname === '/api/public/verify-email' ||
+    pathname.startsWith('/api/portal/');
 
   // Section 63 V2.1: Disable legacy debug/test endpoints outside local development
   const LEGACY_DEBUG_PREFIXES = [
@@ -56,6 +60,8 @@ export default async function proxy(request: NextRequest) {
   // Allow public assets, offline fallback, exact public routes and Auth.js APIs
   const isPublicRoute =
     isExactPublicRoute ||
+    isPublicApiRoute ||
+    pathname.startsWith('/portal/') ||
     pathname.startsWith('/~offline') ||
     isAuthApiRoute ||
     (pathname.includes('/scheduling/simulate') &&

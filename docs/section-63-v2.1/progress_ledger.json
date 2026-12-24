@@ -14,12 +14,17 @@
       "forceRlsTables": 191,
       "tests": ["tests/unit/sec63-tenant-foundation.test.ts"],
       "evidenceFile": "docs/section-63-v2.1/01_architecture.md",
-      "commitSha": "PENDING_COMMIT"
+      "commitSha": "4f91548"
     },
     "wave2a": {
       "name": "Platform Governance & Automated Provisioning (63.3, 63.4)",
-      "status": "PENDING",
-      "recommendedModel": "Gemini Neon Medium (Extra High for break-glass & provisioning)"
+      "status": "COMPLETED",
+      "recommendedModel": "Gemini Neon Medium (Extra High for break-glass & provisioning)",
+      "migration": "20261225070000_sec63_wave2a_control_center_breakglass_metering_provisioning",
+      "forceRlsTables": 195,
+      "tests": ["tests/unit/sec63-wave2a-governance.test.ts"],
+      "evidenceFile": "docs/section-63-v2.1/02_implementation.md",
+      "commitSha": "PENDING_COMMIT"
     },
     "wave2b": {
       "name": "Onboarding, Access Governance & Privacy/Archival (63.5, 63.6, Sec 19)",
