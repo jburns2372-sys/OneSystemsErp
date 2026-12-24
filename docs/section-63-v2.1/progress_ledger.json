@@ -50,14 +50,20 @@
       "name": "Unified Interactive Interface & Offline PWA (63.9)",
       "status": "COMPLETED",
       "recommendedModel": "Gemini Neon Medium",
-      "tests": ["tests/unit/sec63-wave4-ui-and-pwa.test.ts"],
+      "tests": ["tests/unit/sec63-wave4-ui-and-pwa.test.ts", "npm run check:ui-design-system"],
       "evidenceFile": "docs/section-63-v2.1/03_interface.md",
-      "commitSha": "PENDING_COMMIT"
+      "commitSha": "10d62a8"
     },
     "wave5": {
       "name": "Integrated Qualification, Backup Drill & Preview Gate (63.10, 63.11, Sec 20)",
-      "status": "PENDING",
-      "recommendedModel": "Gemini Neon Extra High"
+      "status": "PARTIAL_PENDING_LIVE_NEON_AND_PREVIEW",
+      "recommendedModel": "Gemini Neon Extra High",
+      "qualificationLabel": "TECHNICAL_IMPLEMENTATION_COMPLETE_PENDING_LIVE_NEON_AND_PREVIEW_QUALIFICATION",
+      "ciScript": "scripts/assurance/sec63-rls-and-numbering-ci.mjs",
+      "evidenceFiles": [
+        "docs/section-63-v2.1/04_qualification.md",
+        "docs/section-63-v2.1/05_release_and_owner_gate.md"
+      ]
     }
   },
   "ownerPreservationBaseline": {
