@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getActiveProjectScope } from '@/lib/uboq/module-scope';
 import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import UnifiedSubcontractWizard from './UnifiedSubcontractWizard';
+import { ErpModuleShell } from '@/components/erp';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,17 +24,22 @@ export default async function CreateSubcontractPage() {
     }));
 
   return (
-    <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '20px' }}>
-      <header style={{ marginBottom: '30px' }}>
-        <h1 style={{ fontSize: '2rem', color: '#ffffff', margin: 0 }}>Create Subcontract Hub</h1>
-        <p style={{ color: '#9ca3af', marginTop: '8px' }}>Unified wizard for creating the Subcontract Package, assigning BOQ, and setting up the Program of Works.</p>
-      </header>
-      
-      <UnifiedSubcontractWizard 
-        projects={projects} 
-        subcontractors={subcontractors} 
+    <ErpModuleShell
+      title="Create Subcontract Package"
+      subtitle="Unified wizard for defining the Subcontract Package, assigning Awarded BOQ items, and establishing the Program of Works."
+      scopeLabel={resolvedScope.activeProject?.name}
+      scopeMode={resolvedScope.activeProject ? 'Project Scope' : undefined}
+      breadcrumbs={[
+        { label: 'Subcontracting', href: '/subcontracting' },
+        { label: 'Create Subcontract Package' },
+      ]}
+      testId="create-subcontract-page"
+    >
+      <UnifiedSubcontractWizard
+        projects={projects}
+        subcontractors={subcontractors}
         activeProject={resolvedScope.activeProject}
       />
-    </div>
+    </ErpModuleShell>
   );
 }

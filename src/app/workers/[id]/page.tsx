@@ -47,9 +47,6 @@ export default async function WorkerProfilePage({ params }: { params: Promise<{ 
           <p style={{ margin: '5px 0 0 0', color: 'var(--text-secondary)' }}>{worker.designation} • {worker.employmentType.replace(/_/g, ' ')}</p>
         </div>
         <div style={{ display: 'flex', gap: '10px' }}>
-          <Link href="/workers" style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', padding: '10px 20px', borderRadius: '8px', textDecoration: 'none' }}>
-            Back to Directory
-          </Link>
           <EditWorkerButton worker={worker} />
         </div>
       </header>

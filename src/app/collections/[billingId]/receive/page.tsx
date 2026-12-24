@@ -5,12 +5,18 @@ import { prisma } from '@/lib/prisma';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { assertProjectGraphOwnership, withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { runAcrossAuthorizedProjectScope } from '@/lib/uboq/module-scope';
+import { computeSingleBillingReceivable } from '@/lib/financial/receivables';
+import { ErpModuleShell, formatDateManila } from '@/components/erp';
 import ReceivePaymentForm from './ReceivePaymentForm';
 import LinkedTransactionDocuments from '@/components/documents/LinkedTransactionDocuments';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ReceivePaymentPage({ params }: { params: Promise<{ billingId: string }> }) {
+export default async function ReceivePaymentPage({
+  params,
+}: {
+  params: Promise<{ billingId: string }>;
+}) {
   const actor = await verifyOperationalSession();
   if (!actor) {
     redirect('/login');
@@ -31,13 +37,46 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
   const billingHeader = matchedHeaders[0] ?? null;
 
   if (!billingHeader) {
-    return <div className="p-6 text-gray-500">Billing record not found.</div>;
+    return (
+      <ErpModuleShell
+        title="Receive Payment"
+        subtitle="Record verified client collection receipts against approved progress billings."
+        breadcrumbs={[
+          { label: 'Dashboard', href: '/' },
+          { label: 'Finance', href: '/finance' },
+          { label: 'Collections', href: '/collections' },
+          { label: 'Not Found' },
+        ]}
+      >
+        <div className="erp-card" style={{ maxWidth: '640px' }} role="alert">
+          <h2 className="erp-form-section-title" style={{ color: '#fca5a5' }}>
+            Billing Record Not Found
+          </h2>
+          <p className="erp-empty-inline">
+            The requested billing statement does not exist or is outside your authorized project scope.
+          </p>
+          <div>
+            <Link href="/collections" className="erp-btn erp-btn-secondary erp-btn-sm">
+              Return to Collections
+            </Link>
+          </div>
+        </div>
+      </ErpModuleShell>
+    );
   }
 
-  let billing: Awaited<ReturnType<typeof prisma.billing.findUnique<{
-    where: { id: string };
-    include: { project: { select: { name: true } }; payments: true; deductions: true };
-  }>>> = null;
+  let billing: Awaited<
+    ReturnType<
+      typeof prisma.billing.findUnique<{
+        where: { id: string };
+        include: {
+          project: { select: { name: true; contractNumber: true; client: true } };
+          payments: true;
+          deductions: true;
+        };
+      }>
+    >
+  > = null;
 
   try {
     billing = await withUboqRlsContext(
@@ -51,8 +90,8 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
         return await prisma.billing.findUnique({
           where: { id: billingId },
           include: {
-            project: { select: { name: true } },
-            payments: true,
+            project: { select: { name: true, contractNumber: true, client: true } },
+            payments: { orderBy: { paymentDate: 'desc' } },
             deductions: true,
           },
         });
@@ -60,114 +99,147 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
     );
   } catch {
     return (
-      <div className="p-6 max-w-2xl mx-auto">
-        <div className="bg-red-50 border border-red-200 text-red-800 p-5 rounded-lg">
-          <h2 className="font-semibold mb-1">Access Restricted</h2>
-          <p className="text-sm">You are not authorized to access billing collections for this project.</p>
-          <Link href="/collections" className="text-blue-600 hover:underline mt-3 inline-block text-sm">
-            &larr; Back to Collections
-          </Link>
+      <ErpModuleShell
+        title="Receive Payment"
+        subtitle="Client collection entry is protected by project-level authorization."
+        breadcrumbs={[
+          { label: 'Dashboard', href: '/' },
+          { label: 'Finance', href: '/finance' },
+          { label: 'Collections', href: '/collections' },
+          { label: 'Access Restricted' },
+        ]}
+      >
+        <div className="erp-card" style={{ maxWidth: '640px' }} role="alert" data-testid="access-restricted-screen">
+          <h2 className="erp-form-section-title" style={{ color: '#fca5a5' }}>
+            ACCESS RESTRICTED
+          </h2>
+          <p className="erp-empty-inline">
+            You are not authorized to access billing collections for this project.
+          </p>
+          <div>
+            <Link href="/collections" className="erp-btn erp-btn-secondary erp-btn-sm">
+              Return to Collections
+            </Link>
+          </div>
         </div>
-      </div>
+      </ErpModuleShell>
     );
   }
 
   if (!billing) {
-    return <div className="p-6 text-gray-500">Billing record not found.</div>;
+    return (
+      <ErpModuleShell
+        title="Receive Payment"
+        breadcrumbs={[
+          { label: 'Dashboard', href: '/' },
+          { label: 'Finance', href: '/finance' },
+          { label: 'Collections', href: '/collections' },
+        ]}
+      >
+        <div className="erp-card" style={{ maxWidth: '640px' }} role="alert">
+          <h2 className="erp-form-section-title" style={{ color: '#fca5a5' }}>
+            Billing Record Not Found
+          </h2>
+          <div>
+            <Link href="/collections" className="erp-btn erp-btn-secondary erp-btn-sm">
+              Return to Collections
+            </Link>
+          </div>
+        </div>
+      </ErpModuleShell>
+    );
   }
 
-  const netAmountDue = billing.deductions[0]?.netAmountDue ?? billing.currentBillingAmount;
-  const currentTotalPaid = billing.payments.reduce((sum, p) => sum + p.amountPaid, 0);
-  const balance = Math.max(0, netAmountDue - currentTotalPaid);
+  // Authoritative dynamic financial breakdown (shared Decision 3 receivables engine)
+  const ar = computeSingleBillingReceivable(billing);
+  const grossBilled = Number(billing.currentBillingAmount || 0);
+  const netAmountDue = ar.netBilled;
+  const previousCollected = ar.collected;
+  const balance = ar.netCollectibleOutstanding;
+
+  const breadcrumbs = [
+    { label: 'Dashboard', href: '/' },
+    { label: 'Finance', href: '/finance' },
+    { label: 'Collections', href: '/collections' },
+    { label: billing.billingNumber },
+  ];
 
   if (balance <= 0.009 || billing.status === 'PAID') {
     return (
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
-        <div className="bg-green-50 border border-green-200 text-green-800 p-6 rounded-lg">
-          <h2 className="text-lg font-bold mb-2">Billing Fully Paid</h2>
-          <p>This billing statement (<strong>{billing.billingNumber}</strong>) has already been fully collected.</p>
-          <Link href="/collections" className="text-blue-600 hover:underline mt-4 inline-block">
-            &larr; Back to Collections
-          </Link>
+      <ErpModuleShell
+        title="Receive Payment"
+        subtitle={`${billing.billingNumber} · ${billing.project.name}`}
+        scopeLabel={billing.project.name}
+        scopeMode="Project"
+        breadcrumbs={breadcrumbs}
+      >
+        <div className="erp-alert erp-alert-success" style={{ maxWidth: '720px', flexDirection: 'column', gap: '10px' }}>
+          <strong style={{ fontSize: '0.96rem' }}>Billing Fully Settled</strong>
+          <span>
+            Billing statement <strong>{billing.billingNumber}</strong> has already been fully collected. No further receipts may be posted against it.
+          </span>
+          <div>
+            <Link href="/collections" className="erp-btn erp-btn-secondary erp-btn-sm">
+              Return to Collections
+            </Link>
+          </div>
         </div>
-      </div>
+      </ErpModuleShell>
     );
   }
 
   if (!['APPROVED', 'PARTIALLY_PAID'].includes(billing.status)) {
     return (
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
-        <div className="bg-amber-50 border border-amber-200 text-amber-900 p-6 rounded-lg">
-          <h2 className="text-lg font-bold mb-2">Billing Awaiting Approval</h2>
-          <p>
-            Billing statement <strong>{billing.billingNumber}</strong> is currently <strong>{billing.status}</strong>.
-            Collections can only be posted against approved billings.
-          </p>
-          <Link href="/collections" className="text-blue-600 hover:underline mt-4 inline-block">
-            &larr; Back to Collections
-          </Link>
+      <ErpModuleShell
+        title="Receive Payment"
+        subtitle={`${billing.billingNumber} · ${billing.project.name}`}
+        scopeLabel={billing.project.name}
+        scopeMode="Project"
+        breadcrumbs={breadcrumbs}
+      >
+        <div className="erp-alert erp-alert-warning" style={{ maxWidth: '720px', flexDirection: 'column', gap: '10px' }}>
+          <strong style={{ fontSize: '0.96rem' }}>Billing Awaiting Approval</strong>
+          <span>
+            Billing statement <strong>{billing.billingNumber}</strong> is currently <strong>{billing.status}</strong>. Collections can only be posted against approved billings.
+          </span>
+          <div>
+            <Link href="/collections" className="erp-btn erp-btn-secondary erp-btn-sm">
+              Return to Collections
+            </Link>
+          </div>
         </div>
-      </div>
+      </ErpModuleShell>
     );
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex justify-between items-center mb-2">
-        <div>
-          <div className="flex items-center space-x-2 text-sm text-gray-500 mb-2">
-            <Link href="/collections" className="hover:text-blue-600">Collections</Link>
-            <span>/</span>
-            <span className="text-gray-900">{billing.billingNumber}</span>
-          </div>
-          <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Receive Payment</h1>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2">
-          <ReceivePaymentForm
-            billingId={billingId}
-            netAmountDue={netAmountDue}
-            balance={balance}
-            billingNumber={billing.billingNumber}
-          />
-        </div>
-
-        <div className="lg:col-span-1 space-y-6">
-          <div className="bg-gray-50 border border-gray-200 rounded-xl p-5">
-            <h3 className="font-semibold text-gray-900 mb-4">Billing Summary</h3>
-            <ul className="space-y-3 text-sm">
-              <li className="flex justify-between border-b pb-2">
-                <span className="text-gray-500">Project</span>
-                <span className="font-medium text-gray-900">{billing.project.name}</span>
-              </li>
-              <li className="flex justify-between border-b pb-2">
-                <span className="text-gray-500">Billing Date</span>
-                <span className="font-medium text-gray-900">{new Date(billing.billingDate).toLocaleDateString()}</span>
-              </li>
-              <li className="flex justify-between border-b pb-2">
-                <span className="text-gray-500">Gross Amount</span>
-                <span className="font-medium text-gray-900">
-                  {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(billing.currentBillingAmount)}
-                </span>
-              </li>
-              <li className="flex justify-between border-b pb-2">
-                <span className="text-gray-500">Net Due</span>
-                <span className="font-medium text-gray-900">
-                  {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(netAmountDue)}
-                </span>
-              </li>
-              <li className="flex justify-between text-green-600 pt-1">
-                <span>Already Paid</span>
-                <span className="font-medium">
-                  {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(currentTotalPaid)}
-                </span>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </div>
+    <ErpModuleShell
+      title="Receive Payment"
+      subtitle={`Record a full or partial client collection receipt for ${billing.billingNumber}.`}
+      scopeLabel={billing.project.name}
+      scopeMode="Project"
+      breadcrumbs={breadcrumbs}
+      testId="receive-payment-page"
+    >
+      <ReceivePaymentForm
+        billingId={billingId}
+        billingNumber={billing.billingNumber}
+        billingStatus={billing.status}
+        billingDateFormatted={formatDateManila(billing.billingDate)}
+        projectName={billing.project.name}
+        contractNumber={billing.project.contractNumber || null}
+        clientName={billing.project.client || null}
+        grossBilled={grossBilled}
+        retentionHeld={ar.retentionHeld}
+        withholdingTax={ar.withholdingTax}
+        advanceRecoupment={ar.advanceRecoupment}
+        liquidatedDamages={ar.liquidatedDamages}
+        backCharges={ar.backCharges}
+        otherDeductions={ar.otherDeductions}
+        netAmountDue={netAmountDue}
+        previousCollected={previousCollected}
+        balance={balance}
+      />
 
       <LinkedTransactionDocuments
         projectId={billingHeader.projectId}
@@ -176,6 +248,6 @@ export default async function ReceivePaymentPage({ params }: { params: Promise<{
         moduleKeywords={['BILLING', 'COLLECTION', 'FINANCE']}
         documentRoles={['FINANCIAL_EVIDENCE']}
       />
-    </div>
+    </ErpModuleShell>
   );
 }

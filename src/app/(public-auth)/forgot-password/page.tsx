@@ -15,7 +15,7 @@ export default function ForgotPasswordPage() {
     setLoading(true);
     setMessage('');
     setIsError(false);
-    
+
     const res = await requestPasswordReset(email);
     if ('message' in res && typeof res.message === 'string') {
       setMessage(res.message);
@@ -31,40 +31,71 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4" style={{ backgroundColor: '#0f172a' }}>
-      <div className="w-full max-w-md p-6 bg-white rounded-lg shadow-md">
-        <h1 className="text-2xl font-bold mb-2 text-slate-900">Forgot Password</h1>
-        <p className="text-sm text-slate-600 mb-4">
-          Enter your registered email address to request a single-use password reset link.
-        </p>
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px 16px',
+        background: 'radial-gradient(circle at top, #111b33 0%, #070b14 65%)',
+      }}
+    >
+      <div
+        className="erp-form-section"
+        style={{
+          width: '100%',
+          maxWidth: '440px',
+          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
+        }}
+      >
+        <div className="erp-form-section-header">
+          <div>
+            <h1 className="erp-form-section-title" style={{ fontSize: '1.3rem' }}>
+              Forgot Password
+            </h1>
+            <p className="erp-form-section-subtitle">
+              Enter your registered email address to request a single-use password reset link.
+            </p>
+          </div>
+        </div>
+
         {message && (
-          <div className={`mb-4 p-3 rounded text-sm ${isError ? 'bg-red-50 text-red-800 border border-red-200' : 'bg-blue-50 text-blue-800 border border-blue-200'}`}>
-            {message}
+          <div className={`erp-alert ${isError ? 'erp-alert-error' : 'erp-alert-info'}`} role="alert">
+            <span>{message}</span>
           </div>
         )}
-        <form onSubmit={handleSubmit}>
-          <div className="mb-4">
-            <label htmlFor="recovery-email" className="block text-sm font-medium mb-1 text-slate-700">Email</label>
-            <input 
+
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="erp-form-field">
+            <label htmlFor="recovery-email" className="erp-form-label">
+              <span>Email Address</span>
+              <span className="erp-form-required" aria-hidden="true">*</span>
+            </label>
+            <input
               id="recovery-email"
-              type="email" 
-              required 
-              className="w-full border p-2 rounded text-slate-900" 
-              value={email} 
-              onChange={e => setEmail(e.target.value)} 
+              type="email"
+              required
+              className="erp-form-input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               placeholder="user@onesystemserp.com"
+              autoComplete="email"
             />
           </div>
-          <button 
-            type="submit" 
-            disabled={loading} 
-            className="w-full bg-blue-600 text-white p-2 rounded disabled:opacity-50 font-medium"
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="erp-btn erp-btn-primary"
+            style={{ width: '100%', padding: '10px 16px' }}
           >
             {loading ? 'Sending...' : 'Request Reset Link'}
           </button>
         </form>
-        <div className="mt-4 text-center">
-          <Link href="/login" className="text-sm text-blue-600 hover:underline">
+
+        <div style={{ textAlign: 'center', paddingTop: '6px' }}>
+          <Link href="/login" style={{ fontSize: '0.85rem', color: 'var(--accent-color)', textDecoration: 'none', fontWeight: 600 }}>
             Back to Sign In
           </Link>
         </div>

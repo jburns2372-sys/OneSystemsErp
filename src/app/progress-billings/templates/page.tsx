@@ -1,6 +1,7 @@
-import React from "react";
-import { fetchActiveTemplates } from "@/app/actions/documentTemplateActions";
-import TemplateUploadClient from "./TemplateUploadClient";
+import React from 'react';
+import { fetchActiveTemplates } from '@/app/actions/documentTemplateActions';
+import { ErpModuleShell } from '@/components/erp';
+import TemplateUploadClient from './TemplateUploadClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,13 +10,17 @@ export default async function ProgressBillingTemplatesPage() {
   const templates = result.success ? result.data : [];
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-col space-y-2">
-        <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Billing & Certificate Templates</h1>
-        <p className="text-gray-500">Manage the official templates used for generating Progress Billings and Certificates of Payment.</p>
-      </div>
-
+    <ErpModuleShell
+      title="Billing & Certificate Templates"
+      subtitle="Manage the official Word and Excel templates used for generating Progress Billings and Certificates of Payment."
+      breadcrumbs={[
+        { label: 'Dashboard', href: '/' },
+        { label: 'Accomplishments', href: '/accomplishments' },
+        { label: 'Billing Templates' },
+      ]}
+      testId="billing-templates-page"
+    >
       <TemplateUploadClient initialTemplates={templates as any} />
-    </div>
+    </ErpModuleShell>
   );
 }

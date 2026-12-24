@@ -72,11 +72,8 @@ export default async function PayableDetailsPage({ params, searchParams }: { par
 
   return (
     <div className={styles.container} style={{ maxWidth: '1000px', margin: '0 auto' }}>
-      <header className={styles.header} style={{ marginBottom: '30px' }}>
+      <header className={styles.header} style={{ marginBottom: '24px' }}>
         <div>
-          <Link href={origin === 'expenses' ? '/expenses' : '/supplier-payables'} style={{ color: 'var(--text-secondary)', textDecoration: 'none', marginBottom: '10px', display: 'inline-block' }}>
-            ← {origin === 'expenses' ? 'Back to Expenses' : 'Back to Payables'}
-          </Link>
           <h1>Payment Voucher</h1>
           <p style={{ color: 'var(--text-secondary)', marginTop: '5px' }}>Process and record payment for Supplier Delivery.</p>
         </div>

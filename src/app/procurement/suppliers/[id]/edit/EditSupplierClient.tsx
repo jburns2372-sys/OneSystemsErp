@@ -2,8 +2,9 @@
 
 import { useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { updateSupplier } from '@/app/actions/supplierActions';
 import Link from 'next/link';
+import { updateSupplier } from '@/app/actions/supplierActions';
+import { ErpModuleShell, ErpFormSection, ErpFormField, ErpFormActions } from '@/components/erp';
 
 export default function EditSupplierClient({ supplier }: { supplier: any }) {
   const router = useRouter();
@@ -19,75 +20,70 @@ export default function EditSupplierClient({ supplier }: { supplier: any }) {
   };
 
   return (
-    <div style={{ padding: '40px 20px', maxWidth: '800px', margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: '30px' }}>
-        <Link href="/procurement/suppliers" style={{ color: 'var(--accent-color)', textDecoration: 'none', fontWeight: 'bold', marginRight: '20px' }}>&larr; Back</Link>
-        <h1 style={{ color: 'var(--text-primary)', margin: 0 }}>Edit Supplier: {supplier.name}</h1>
+    <ErpModuleShell
+      title={`Edit Supplier: ${supplier.name}`}
+      subtitle="Update supplier commercial details, payment terms, and VAT registration."
+      breadcrumbs={[
+        { label: 'Dashboard', href: '/' },
+        { label: 'Procurement', href: '/procurement' },
+        { label: 'Suppliers', href: '/procurement/suppliers' },
+        { label: supplier.name },
+      ]}
+    >
+      <div className="erp-form-layout-1col">
+        <form onSubmit={handleSubmit}>
+          <ErpFormSection title="Supplier Information">
+            <div className="erp-form-grid-2">
+              <ErpFormField label="Supplier Name" htmlFor="edit-sup-name" required>
+                <input id="edit-sup-name" name="name" defaultValue={supplier.name} required className="erp-form-input" />
+              </ErpFormField>
+              <ErpFormField label="TIN" htmlFor="edit-sup-tin">
+                <input id="edit-sup-tin" name="tin" defaultValue={supplier.tin || ''} className="erp-form-input" />
+              </ErpFormField>
+              <ErpFormField label="Address" htmlFor="edit-sup-addr" spanFull>
+                <input id="edit-sup-addr" name="address" defaultValue={supplier.address || ''} className="erp-form-input" />
+              </ErpFormField>
+              <ErpFormField label="Contact Person" htmlFor="edit-sup-contact">
+                <input id="edit-sup-contact" name="contactPerson" defaultValue={supplier.contactPerson || ''} className="erp-form-input" />
+              </ErpFormField>
+              <ErpFormField label="Contact Number" htmlFor="edit-sup-phone">
+                <input id="edit-sup-phone" name="contactNumber" defaultValue={supplier.contactNumber || ''} className="erp-form-input" />
+              </ErpFormField>
+              <ErpFormField label="Email" htmlFor="edit-sup-email">
+                <input id="edit-sup-email" name="email" type="email" defaultValue={supplier.email || ''} className="erp-form-input" />
+              </ErpFormField>
+              <ErpFormField label="Terms of Payment" htmlFor="edit-sup-terms">
+                <select id="edit-sup-terms" name="paymentTerms" defaultValue={supplier.paymentTerms || ''} className="erp-form-select">
+                  <option value="">-- Select Terms --</option>
+                  <option value="CASH ON DELIVERY">CASH ON DELIVERY</option>
+                  <option value="DATED CHECK ON DELIVERY">DATED CHECK ON DELIVERY</option>
+                  <option value="PDC 30">PDC 30</option>
+                  <option value="PDC 45">PDC 45</option>
+                  <option value="PDC 60">PDC 60</option>
+                  <option value="PDC 90">PDC 90</option>
+                  <option value="PDC 180">PDC 180</option>
+                  <option value="BANK TRANSFER">BANK TRANSFER</option>
+                  <option value="GCASH">GCASH</option>
+                </select>
+              </ErpFormField>
+              <ErpFormField label="VAT Setting" htmlFor="edit-sup-vat" required spanFull>
+                <select id="edit-sup-vat" name="isVatable" defaultValue={supplier.isVatable ? 'true' : 'false'} required className="erp-form-select">
+                  <option value="true">VAT Registered</option>
+                  <option value="false">NON-VAT</option>
+                </select>
+              </ErpFormField>
+            </div>
+            <ErpFormActions align="between">
+              <Link href="/procurement/suppliers" className="erp-btn erp-btn-secondary">
+                Cancel
+              </Link>
+              <button type="submit" disabled={isPending} className="erp-btn erp-btn-primary">
+                {isPending ? 'Updating...' : 'Update Supplier'}
+              </button>
+            </ErpFormActions>
+          </ErpFormSection>
+        </form>
       </div>
-
-      <form onSubmit={handleSubmit} style={{ backgroundColor: 'var(--bg-secondary)', padding: '30px', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
-        
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Supplier Name *</label>
-            <input name="name" defaultValue={supplier.name} required style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-dark)', color: 'var(--text-primary)' }} />
-          </div>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>TIN</label>
-            <input name="tin" defaultValue={supplier.tin || ''} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-dark)', color: 'var(--text-primary)' }} />
-          </div>
-        </div>
-
-        <div style={{ marginBottom: '20px' }}>
-          <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Address</label>
-          <input name="address" defaultValue={supplier.address || ''} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-dark)', color: 'var(--text-primary)' }} />
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Contact Person</label>
-            <input name="contactPerson" defaultValue={supplier.contactPerson || ''} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-dark)', color: 'var(--text-primary)' }} />
-          </div>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Contact Number</label>
-            <input name="contactNumber" defaultValue={supplier.contactNumber || ''} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-dark)', color: 'var(--text-primary)' }} />
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '30px' }}>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Email</label>
-            <input name="email" type="email" defaultValue={supplier.email || ''} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-dark)', color: 'var(--text-primary)' }} />
-          </div>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>Terms of Payment</label>
-            <select name="paymentTerms" defaultValue={supplier.paymentTerms || ''} style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-dark)', color: 'var(--text-primary)' }}>
-              <option value="">-- Select Terms --</option>
-              <option value="CASH ON DELIVERY">CASH ON DELIVERY</option>
-              <option value="DATED CHECK ON DELIVERY">DATED CHECK ON DELIVERY</option>
-              <option value="PDC 30">PDC 30</option>
-              <option value="PDC 45">PDC 45</option>
-              <option value="PDC 60">PDC 60</option>
-              <option value="PDC 90">PDC 90</option>
-              <option value="PDC 180">PDC 180</option>
-              <option value="BANK TRANSFER">BANK TRANSFER</option>
-              <option value="GCASH">GCASH</option>
-            </select>
-          </div>
-        </div>
-
-        <div style={{ marginBottom: '30px' }}>
-          <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-secondary)' }}>VAT Setting *</label>
-          <select name="isVatable" defaultValue={supplier.isVatable ? "true" : "false"} required style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid var(--glass-border)', backgroundColor: 'var(--bg-dark)', color: 'var(--text-primary)' }}>
-            <option value="true">VAT Registered</option>
-            <option value="false">NON-VAT</option>
-          </select>
-        </div>
-
-        <button type="submit" disabled={isPending} style={{ backgroundColor: 'var(--accent-color)', color: '#000', padding: '12px 24px', borderRadius: '8px', border: 'none', fontWeight: 'bold', width: '100%', cursor: isPending ? 'not-allowed' : 'pointer', opacity: isPending ? 0.7 : 1 }}>
-          {isPending ? 'Updating...' : 'Update Supplier'}
-        </button>
-      </form>
-    </div>
+    </ErpModuleShell>
   );
 }

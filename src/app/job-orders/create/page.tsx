@@ -3,7 +3,7 @@ import JobOrderFormClient from './JobOrderFormClient';
 import { prisma } from '@/lib/prisma';
 import { resolveAuthoritativeProjectScope } from '@/lib/project-scope';
 import { getActiveProjectScope } from '@/lib/uboq/module-scope';
-import styles from '../../page.module.css';
+import { ErpModuleShell } from '@/components/erp';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,21 +22,22 @@ export default async function CreateJobOrderPage() {
   }));
 
   return (
-    <div className={styles.dashboardContainer}>
-      <header className={styles.header}>
-        <div className={styles.headerTitle}>
-          <h1>Create Job Order</h1>
-          <p>Create a short-form subcontract for limited, specific, short-duration works.</p>
-        </div>
-      </header>
-
-      <div style={{ backgroundColor: '#fff', padding: '24px', borderRadius: '8px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
-        <JobOrderFormClient
-          projects={projects}
-          subcontractors={subcontractors}
-          activeProject={resolvedScope.activeProject}
-        />
-      </div>
-    </div>
+    <ErpModuleShell
+      title="Create Job Order"
+      subtitle="Issue a short-form subcontract for specific, bounded, short-duration site works."
+      scopeLabel={resolvedScope.activeProject?.name}
+      scopeMode={resolvedScope.activeProject ? 'Project Scope' : undefined}
+      breadcrumbs={[
+        { label: 'Job Orders', href: '/job-orders' },
+        { label: 'Create Job Order' },
+      ]}
+      testId="create-job-order-page"
+    >
+      <JobOrderFormClient
+        projects={projects}
+        subcontractors={subcontractors}
+        activeProject={resolvedScope.activeProject}
+      />
+    </ErpModuleShell>
   );
 }

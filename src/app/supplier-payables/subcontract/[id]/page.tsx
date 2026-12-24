@@ -58,11 +58,8 @@ export default async function SubcontractPayableDetailsPage({
 
   return (
     <div className={styles.container} style={{ maxWidth: '1000px', margin: '0 auto', paddingBottom: '60px' }}>
-      <header className={styles.header} style={{ marginBottom: '30px' }}>
+      <header className={styles.header} style={{ marginBottom: '24px' }}>
         <div>
-          <Link href="/supplier-payables" style={{ color: 'var(--text-secondary)', textDecoration: 'none', marginBottom: '10px', display: 'inline-block' }}>
-            ← Back to Payables
-          </Link>
           <h1>Subcontract Payment Voucher</h1>
           <p style={{ color: 'var(--text-secondary)', marginTop: '5px' }}>
             Process and endorse check issuance or bank transfer for subcontractor accomplishments.

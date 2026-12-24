@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import GeneratePOForm from './GeneratePOForm';
 import AccessRestrictedScreen from '@/components/navigation/AccessRestrictedScreen';
+import { ErpModuleShell, ErpFormSection, ErpFormActions } from '@/components/erp';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +22,37 @@ export default async function NewPurchaseOrderPage({ searchParams }: { searchPar
   const mrId = params.mrId;
 
   if (!mrId) {
-    return <div style={{ padding: '40px', color: '#ef4444' }}>Error: Material Request ID is required to generate a PO.</div>;
+    return (
+      <ErpModuleShell
+        title="Generate Purchase Order"
+        subtitle="Purchase Orders must be created from an approved Material Request or Canvass."
+        breadcrumbs={[
+          { label: 'Dashboard', href: '/' },
+          { label: 'Procurement', href: '/procurement' },
+          { label: 'Purchase Orders', href: '/procurement/purchase-orders' },
+          { label: 'Generate PO' },
+        ]}
+      >
+        <div className="erp-form-layout-1col">
+          <ErpFormSection
+            title="Select an Approved Material Request First"
+            subtitle="Open an approved Material Request or Canvass record to generate a linked Purchase Order."
+          >
+            <div className="erp-alert erp-alert-warning" role="alert">
+              A Material Request reference is required before generating a Purchase Order.
+            </div>
+            <ErpFormActions align="between">
+              <Link href="/procurement/purchase-orders" className="erp-btn erp-btn-secondary">
+                View Purchase Orders
+              </Link>
+              <Link href="/material-requests" className="erp-btn erp-btn-primary">
+                Select Approved Material Request →
+              </Link>
+            </ErpFormActions>
+          </ErpFormSection>
+        </div>
+      </ErpModuleShell>
+    );
   }
 
   const load = async () => {
@@ -52,18 +83,19 @@ export default async function NewPurchaseOrderPage({ searchParams }: { searchPar
   }
 
   return (
-    <div style={{ padding: '40px 20px', maxWidth: '1200px', margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: '20px' }}>
-        <Link href="/procurement/purchase-orders" style={{ color: 'var(--accent-color)', textDecoration: 'none', fontWeight: 'bold', marginRight: '20px' }}>&larr; Back</Link>
-        <h1 style={{ color: 'var(--text-primary)', margin: 0 }}>Generate Purchase Order</h1>
-      </div>
-
-      <div style={{ backgroundColor: 'var(--bg-secondary)', padding: '20px', borderRadius: '12px', border: '1px solid var(--glass-border)', marginBottom: '30px' }}>
-        <h3 style={{ margin: '0 0 10px 0', color: 'var(--text-secondary)' }}>Based on Material Request: <strong style={{ color: 'var(--text-primary)' }}>{mr.mrNumber}</strong></h3>
-        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>Project: <strong style={{ color: 'var(--text-primary)' }}>{mr.project.name}</strong></p>
-      </div>
-
+    <ErpModuleShell
+      title="Generate Purchase Order"
+      subtitle={`Based on Material Request ${mr.mrNumber} · ${mr.project.name}`}
+      scopeLabel={mr.project.name}
+      scopeMode="Project"
+      breadcrumbs={[
+        { label: 'Dashboard', href: '/' },
+        { label: 'Procurement', href: '/procurement' },
+        { label: 'Purchase Orders', href: '/procurement/purchase-orders' },
+        { label: mr.mrNumber },
+      ]}
+    >
       <GeneratePOForm mr={mr} suppliers={suppliers} />
-    </div>
+    </ErpModuleShell>
   );
 }

@@ -1,16 +1,22 @@
+import { ErpModuleShell } from '@/components/erp';
 import TemplateUploadCenter from './TemplateUploadCenter';
 
-export default async function PowBoqUploadPage({ params }: { params: { id: string } }) {
+export default async function PowBoqUploadPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  
+
   return (
-    <div className="p-8 max-w-6xl mx-auto min-h-screen bg-gray-50/50">
-      <div className="mb-8">
-        <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">Upload Center</h1>
-        <p className="text-gray-500 mt-2">Program of Works & Bill of Quantities</p>
-      </div>
-      
+    <ErpModuleShell
+      title="POW & BOQ Template Upload Center"
+      subtitle="Upload the official Master Program of Works & Bill of Quantities Excel workbook to preserve formatting and extract structured ERP data."
+      breadcrumbs={[
+        { label: 'Dashboard', href: '/' },
+        { label: 'Projects', href: '/projects' },
+        { label: 'Project Workspace', href: `/projects/${id}` },
+        { label: 'POW & BOQ Upload' },
+      ]}
+      testId="pow-boq-upload-page"
+    >
       <TemplateUploadCenter projectId={id} />
-    </div>
+    </ErpModuleShell>
   );
 }

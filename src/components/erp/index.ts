@@ -11,6 +11,15 @@ export { default as ErpPermissionMatrix, type MatrixPermissionRow } from './ErpP
 export { default as ErpActionMenu, type ErpActionMenuItem } from './ErpActionMenu';
 export { default as ErpSetupStepper, type SetupStepItem } from './ErpSetupStepper';
 export {
+  ErpFormLayout,
+  ErpFormSection,
+  ErpFormField,
+  ErpFinancialSummaryCard,
+  ErpFormActions,
+  ErpConfirmDialog,
+  type FinancialSummaryRow,
+} from './ErpFormPrimitives';
+export {
   formatPhp,
   formatNumber,
   formatInteger,
