@@ -519,7 +519,14 @@ h1, h2, h3 {
   flex-wrap: wrap;
   gap: 10px;
 }
-.erp-toolbar-left,
+.erp-toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
 .erp-toolbar-right {
   display: flex;
   align-items: center;

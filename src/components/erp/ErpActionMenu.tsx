@@ -33,10 +33,27 @@ export default function ErpActionMenu({
   testId?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+
+  const computePos = () => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const menuWidth = 228;
+    const estHeight = Math.min(340, items.length * 36 + 24);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openAbove = spaceBelow < estHeight && rect.top > estHeight;
+    const top = openAbove ? Math.max(8, rect.top - estHeight - 6) : Math.min(window.innerHeight - 40, rect.bottom + 6);
+    const rawLeft = align === 'right' ? rect.right - menuWidth : rect.left;
+    const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rawLeft));
+    setMenuPos({ top, left });
+  };
 
   useEffect(() => {
     if (!open) return;
+    computePos();
     const onDocClick = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -45,19 +62,26 @@ export default function ErpActionMenu({
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const onScrollResize = () => computePos();
     document.addEventListener('mousedown', onDocClick);
     document.addEventListener('keydown', onEsc);
+    window.addEventListener('resize', onScrollResize);
+    window.addEventListener('scroll', onScrollResize, true);
     return () => {
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onEsc);
+      window.removeEventListener('resize', onScrollResize);
+      window.removeEventListener('scroll', onScrollResize, true);
     };
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, align, items.length]);
 
   if (!items || items.length === 0) return null;
 
   return (
     <div ref={rootRef} style={{ position: 'relative', display: 'inline-block' }} data-testid={testId}>
       <button
+        ref={btnRef}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -83,16 +107,18 @@ export default function ErpActionMenu({
         <div
           role="menu"
           style={{
-            position: 'absolute',
-            top: 'calc(100% + 6px)',
-            [align]: 0,
-            minWidth: '215px',
+            position: 'fixed',
+            top: menuPos ? `${menuPos.top}px` : undefined,
+            left: menuPos ? `${menuPos.left}px` : undefined,
+            width: '228px',
+            maxHeight: '70vh',
+            overflowY: 'auto',
             backgroundColor: '#0f172a',
-            border: '1px solid rgba(148, 163, 184, 0.28)',
+            border: '1px solid rgba(148, 163, 184, 0.3)',
             borderRadius: '10px',
             padding: '6px',
-            boxShadow: '0 14px 32px rgba(0, 0, 0, 0.55)',
-            zIndex: 60,
+            boxShadow: '0 16px 36px rgba(0, 0, 0, 0.65)',
+            zIndex: 120,
             display: 'flex',
             flexDirection: 'column',
             gap: '2px',
@@ -105,7 +131,7 @@ export default function ErpActionMenu({
               justifyContent: 'space-between',
               gap: '8px',
               width: '100%',
-              padding: '8px 10px',
+              padding: '7px 10px',
               borderRadius: '6px',
               fontSize: '0.8rem',
               fontWeight: 600,

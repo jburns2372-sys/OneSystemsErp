@@ -189,15 +189,15 @@ export default function ProjectDirectoryClient({
 
       <div className="erp-table-wrap">
         <div className="erp-table-scroll">
-          <table className="erp-table" data-testid="projects-directory-table">
+          <table className="erp-table" data-testid="projects-directory-table" style={{ fontSize: '0.8rem' }}>
             <thead>
               <tr>
-                <th>Project Name</th>
-                <th>Contractor Company</th>
-                <th>Project Manager</th>
-                <th style={{ textAlign: 'right' }}>Contract Value</th>
-                <th style={{ textAlign: 'right' }}>Revised Contract</th>
-                <th style={{ textAlign: 'right' }}>Materials Budget</th>
+                <th>Project</th>
+                <th>Company</th>
+                <th>Manager</th>
+                <th style={{ textAlign: 'right' }}>Contract</th>
+                <th style={{ textAlign: 'right' }}>Revised</th>
+                <th style={{ textAlign: 'right' }}>Materials</th>
                 <th>Progress</th>
                 <th>Timeline</th>
                 <th>Status</th>
@@ -220,27 +220,26 @@ export default function ProjectDirectoryClient({
               ) : (
                 filtered.map((project) => (
                   <tr key={project.id} data-testid={`project-row-${project.id}`}>
-                    <td style={{ minWidth: '210px' }}>
+                    <td style={{ maxWidth: '215px' }}>
                       <Link
                         href={`/projects/${project.id}`}
-                        style={{ color: '#f8fafc', fontWeight: 700, textDecoration: 'none', display: 'block' }}
+                        style={{ color: '#f8fafc', fontWeight: 700, textDecoration: 'none', display: 'block', lineHeight: 1.3 }}
                       >
                         {project.name}
                       </Link>
-                      <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                        {project.contractNumber ? `${project.contractNumber} · ` : ''}
-                        {project.location || 'No site specified'}
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                        {project.contractNumber || '—'}
                       </div>
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <div style={{ fontWeight: 600, color: '#e2e8f0', fontSize: '0.82rem' }}>
+                    <td style={{ maxWidth: '150px' }}>
+                      <div style={{ fontWeight: 700, color: '#38bdf8', fontSize: '0.74rem' }}>
+                        {project.companyCode || 'UNASSIGNED'}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: '#cbd5e1', lineHeight: 1.25 }}>
                         {project.companyName || 'Unassigned'}
                       </div>
-                      {project.companyCode && (
-                        <div style={{ fontSize: '0.72rem', color: '#38bdf8' }}>{project.companyCode}</div>
-                      )}
                     </td>
-                    <td>
+                    <td style={{ maxWidth: '130px' }}>
                       <ManagerAssigner
                         projectId={project.id}
                         currentManager={project.effectiveManager}
@@ -248,21 +247,21 @@ export default function ProjectDirectoryClient({
                         canEdit={canAssignManager}
                       />
                     </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: '#cbd5e1' }}>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: '#cbd5e1', fontSize: '0.78rem' }}>
                       {project.originalContract > 0 ? formatPhp(project.originalContract) : 'Pending'}
                     </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: '0.78rem' }}>
                       <div style={{ fontWeight: 700, color: '#f8fafc' }}>
                         {project.revisedContract > 0 ? formatPhp(project.revisedContract) : 'Pending'}
                       </div>
                       {project.approvedVoNet !== 0 && (
-                        <div style={{ fontSize: '0.72rem', color: '#a78bfa' }}>
+                        <div style={{ fontSize: '0.7rem', color: '#a78bfa' }}>
                           VO {formatPhp(project.approvedVoNet, { signed: true })}
                         </div>
                       )}
                     </td>
                     <td
-                      style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
+                      style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: '0.78rem' }}
                       data-testid={`project-materials-budget-${project.id}`}
                     >
                       {project.contractorMaterialsBudget !== null ? (
@@ -270,19 +269,19 @@ export default function ProjectDirectoryClient({
                           <div style={{ fontWeight: 700, color: '#34d399' }}>
                             {formatPhp(project.contractorMaterialsBudget)}
                           </div>
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                            {project.materialsCount} materials
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                            {project.materialsCount} items
                           </div>
                         </>
                       ) : (
-                        <span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Pending benchmark</span>
+                        <span style={{ color: '#94a3b8', fontSize: '0.74rem' }}>Pending</span>
                       )}
                     </td>
-                    <td style={{ minWidth: '105px' }}>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#f8fafc', marginBottom: '4px' }}>
+                    <td style={{ width: '78px' }}>
+                      <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#f8fafc', marginBottom: '3px' }}>
                         {project.progressPct.toFixed(1)}%
                       </div>
-                      <div style={{ height: '6px', borderRadius: '999px', background: 'rgba(148,163,184,0.2)', overflow: 'hidden' }}>
+                      <div style={{ height: '5px', borderRadius: '999px', background: 'rgba(148,163,184,0.2)', overflow: 'hidden' }}>
                         <div
                           style={{
                             width: `${Math.min(100, Math.max(0, project.progressPct))}%`,
@@ -292,7 +291,7 @@ export default function ProjectDirectoryClient({
                         />
                       </div>
                     </td>
-                    <td style={{ fontSize: '0.78rem', color: '#cbd5e1', whiteSpace: 'nowrap' }}>
+                    <td style={{ fontSize: '0.72rem', color: '#cbd5e1', whiteSpace: 'nowrap' }}>
                       <div>{formatHumanDateUtc(project.startDate, 'Pending')}</div>
                       <div style={{ color: 'var(--text-secondary)' }}>
                         → {formatHumanDateUtc(project.targetCompletionDate, 'Pending')}
