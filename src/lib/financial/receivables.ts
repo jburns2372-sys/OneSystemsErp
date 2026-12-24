@@ -46,6 +46,16 @@ export const RECEIVABLE_ACTIVE_BILLING_STATUSES = [
   'PAID',
 ] as const;
 
+const RECEIVABLE_ACTIVE_BILLING_STATUS_SET = new Set<string>(RECEIVABLE_ACTIVE_BILLING_STATUSES);
+
+export function isEligibleReceivableBillingStatus(status?: string | null): boolean {
+  const st = String(status || '').trim().toUpperCase();
+  // When callers omit status on already-filtered projections, treat as eligible;
+  // when status is supplied, strictly enforce approved/active statuses (exclude DRAFT/REJECTED/CANCELLED/SUBMITTED).
+  if (!st) return true;
+  return RECEIVABLE_ACTIVE_BILLING_STATUS_SET.has(st);
+}
+
 export interface BillingDeductionInput {
   netAmountDue?: unknown;
   retention?: unknown;
@@ -184,7 +194,9 @@ export function computeSingleBillingReceivable(
 export function computeReceivablesSummary(
   billings: ReceivableBillingInput[] | null | undefined
 ): ReceivablesSummary {
-  const list = Array.isArray(billings) ? billings : [];
+  const list = (Array.isArray(billings) ? billings : []).filter((b) =>
+    isEligibleReceivableBillingStatus(b?.status)
+  );
   let grossBilled = 0;
   let retentionHeld = 0;
   let withholdingTax = 0;

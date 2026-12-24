@@ -53,6 +53,7 @@ export default async function FinanceHub() {
       }
     >
       <ErpKpiStrip
+        minCardWidth={210}
         items={[
           { label: 'Revised Contract', value: formatPhp(totalRevised), sublabel: `Original ${formatPhp(totalOriginal)}`, accent: 'cyan' },
           { label: 'Actual Cost (Accrual)', value: formatPhp(totalActual), sublabel: 'Matches Project Summary basis', accent: 'red' },

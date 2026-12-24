@@ -394,8 +394,10 @@ h1, h2, h3 {
   min-width: 0;
 }
 
-.erp-kpi-grid {
+.erp-kpi-grid,
+.erp-kpi-strip {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: var(--sp-3);
   width: 100%;
 }
@@ -411,6 +413,12 @@ h1, h2, h3 {
   min-width: 0;
   transition: border-color 0.15s, transform 0.15s;
 }
+.erp-kpi-card.erp-kpi-cyan { border-top-color: #22d3ee; }
+.erp-kpi-card.erp-kpi-blue { border-top-color: #60a5fa; }
+.erp-kpi-card.erp-kpi-green { border-top-color: #34d399; }
+.erp-kpi-card.erp-kpi-amber { border-top-color: #fbbf24; }
+.erp-kpi-card.erp-kpi-red { border-top-color: #f87171; }
+.erp-kpi-card.erp-kpi-purple { border-top-color: #a78bfa; }
 .erp-kpi-card.interactive:hover {
   border-color: var(--glass-border-highlight);
   transform: translateY(-1px);
@@ -423,17 +431,20 @@ h1, h2, h3 {
   color: var(--text-secondary);
 }
 .erp-kpi-value {
-  font-size: 1.28rem;
+  font-size: clamp(1rem, 1.32vw, 1.24rem);
   font-weight: 700;
   line-height: 1.25;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.erp-kpi-sublabel {
+.erp-kpi-sublabel,
+.erp-kpi-sub {
   font-size: 0.74rem;
   color: var(--text-muted);
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .erp-card {
