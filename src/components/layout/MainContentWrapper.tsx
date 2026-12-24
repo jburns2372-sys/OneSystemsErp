@@ -29,15 +29,16 @@ export default function MainContentWrapper({
     return <>{children}</>;
   }
 
-  const isExecutive = pathname.startsWith('/executive');
   const isSecurity = pathname.startsWith('/admin/security');
   const isRootDashboard = pathname === '/';
 
-  const showMainSidebar = !isExecutive;
-  const showTopbar = showMainSidebar && !isSecurity;
-  const sidebarWidthVar = showMainSidebar ? 'var(--sidebar-width)' : '0px';
-  const removePadding = isExecutive || isSecurity;
-  const showUniversalBackBar = !isExecutive && !isRootDashboard;
+  // Unified dark ERP shell across ALL modules including Executive Command Center (Section 62.18.9 V5.0 — UX-12).
+  // Eliminates nested white sidebar, double TRAINING ONLY banners, double AI buttons & duplicate Back controls.
+  const showMainSidebar = true;
+  const showTopbar = !isSecurity;
+  const sidebarWidthVar = 'var(--sidebar-width)';
+  const removePadding = isSecurity;
+  const showUniversalBackBar = !isRootDashboard;
 
   return (
     <Suspense fallback={null}>

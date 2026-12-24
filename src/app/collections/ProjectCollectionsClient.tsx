@@ -483,7 +483,6 @@ export default function ProjectCollectionsClient({
                 : 'Project Scope'}
             </span>
           </div>
-          <Link href="/finance" className={styles.returnLink}>← Return to Finance</Link>
           <p className={styles.subtitle}>
             {activeProject
               ? `${activeProject.name} — ${activeProject.client}`

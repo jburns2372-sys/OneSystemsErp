@@ -317,18 +317,34 @@ export default function SchedulingHubClient({
             <span>
               Status: <strong style={{ color: '#34d399' }}>{schedule?.workflowStatus || 'NO SCHEDULE YET'}</strong>
             </span>
-            {liveProjection?.freshness && (
-              <>
-                <span>·</span>
-                <span data-testid="schedule-freshness-badge">
-                  Sync:{' '}
-                  <strong style={{ color: liveProjection.freshness.status === 'FRESH' ? '#34d399' : '#fbbf24' }}>
-                    {liveProjection.freshness.status}
-                  </strong>
-                  {liveProjection.freshness.lastImpactEvent ? ` (${liveProjection.freshness.lastImpactEvent})` : ''}
-                </span>
-              </>
-            )}
+            {liveProjection?.freshness && (() => {
+              const rawStatus = String(liveProjection.freshness.status || '').toUpperCase();
+              const rawEvent = String(liveProjection.freshness.lastImpactEvent || '');
+              const humanEventMap: Record<string, string> = {
+                DELIVERY_ACCEPTED: 'New Delivery',
+                ACCOMPLISHMENT_APPROVED: 'Approved Progress',
+                VARIATION_ORDER_APPROVED: 'Approved Variation',
+                MATERIAL_ISSUANCE_COMPLETED: 'Material Issuance',
+                PO_APPROVED: 'Approved PO',
+                BASELINE_ACTIVATED: 'Baseline Activated',
+              };
+              const humanEvent = humanEventMap[rawEvent] || (rawEvent ? rawEvent.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '');
+              const isFresh = rawStatus === 'FRESH';
+              return (
+                <>
+                  <span>·</span>
+                  <span
+                    data-testid="schedule-freshness-badge"
+                    title={`Raw schedule sync status: ${rawStatus}${rawEvent ? ` (${rawEvent})` : ''}`}
+                  >
+                    Schedule Sync:{' '}
+                    <strong style={{ color: isFresh ? '#34d399' : '#fbbf24' }}>
+                      {isFresh ? 'Up to Date' : `Refresh Pending${humanEvent ? ` — ${humanEvent}` : ''}`}
+                    </strong>
+                  </span>
+                </>
+              );
+            })()}
             <span>·</span>
             <span data-testid="actor-project-role-badge">
               Your Role: <strong style={{ color: '#e2e8f0' }}>{actorProjectRole.replace(/_/g, ' ')}</strong>

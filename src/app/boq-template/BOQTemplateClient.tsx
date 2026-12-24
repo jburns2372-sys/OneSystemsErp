@@ -139,7 +139,6 @@ export default function BOQTemplateClient({ projects }: { projects: { id: string
     <div className={styles.container}>
       <header className={styles.header}>
         <div>
-          <Link href="/projects" className={styles.backLink}>&larr; Back to Projects</Link>
           <h1 className={styles.title}>BOQ Template Center</h1>
           <p className={styles.subtitle}>Download the official blank BOQ Excel template, encode data offline, and upload the completed template back to the ERP.</p>
         </div>

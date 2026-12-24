@@ -9,6 +9,7 @@ import {
   ErpDataTable,
   ErpStatusBadge,
   ErpDetailDrawer,
+  ErpActionMenu,
   formatDateManila,
   type ErpColumn,
   type ErpTabItem,
@@ -131,15 +132,27 @@ export default function DocumentDashboardClient({
       label: 'Actions',
       align: 'right',
       render: (d) => (
-        <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-          <button type="button" className="erp-btn erp-btn-ghost erp-btn-xs" onClick={(e) => { e.stopPropagation(); setSelectedDoc(d); }}>
-            Details
+        <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+          <button type="button" className="erp-btn erp-btn-secondary erp-btn-xs" onClick={() => setSelectedDoc(d)}>
+            Open
           </button>
-          {d.canDownload !== false && (
-            <a href={d.downloadUrl} className="erp-btn erp-btn-secondary erp-btn-xs" onClick={(e) => e.stopPropagation()}>
-              Download
-            </a>
-          )}
+          <ErpActionMenu
+            iconOnly
+            label="More document actions"
+            items={[
+              {
+                id: 'details',
+                label: 'View Metadata & Checksum',
+                onClick: () => setSelectedDoc(d),
+              },
+              ...(d.canDownload !== false
+                ? [{ id: 'download', label: 'Download Verified File', href: d.downloadUrl }]
+                : []),
+              ...(d.projectVaultUrl
+                ? [{ id: 'vault', label: 'Open Project Vault', href: d.projectVaultUrl }]
+                : []),
+            ]}
+          />
         </div>
       ),
     },

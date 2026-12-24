@@ -437,21 +437,6 @@ export default async function ProjectUboqWorkbenchPage({
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <Link
-            href={`/projects/${project.id}`}
-            style={{
-              padding: '7px 12px',
-              borderRadius: '8px',
-              background: 'rgba(15, 23, 42, 0.7)',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              color: '#e2e8f0',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            &larr; Back to Project
-          </Link>
-          <Link
             href={`/projects/${project.id}/documents`}
             style={{
               padding: '7px 13px',

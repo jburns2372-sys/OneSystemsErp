@@ -30,53 +30,54 @@ export default function ExecutiveAICenterClient() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 100px)', gap: '20px' }}>
-      
-      {/* Header */}
+    <div style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 200px)', gap: '16px' }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: '1.875rem', fontWeight: 700, color: '#111827' }}>AI Intelligence Center</h1>
-        <p style={{ margin: '4px 0 0', color: '#6b7280' }}>Query the ERP using natural language. I cross-reference BOQs, evidence packs, and billing logs.</p>
+        <h1 className="erp-page-title" style={{ margin: 0 }}>AI Intelligence Center</h1>
+        <p className="erp-page-subtitle" style={{ margin: '4px 0 0' }}>
+          Query authorized project BOQs, progress billings, procurement benchmarks, and validation records in natural language.
+        </p>
       </div>
 
-      {/* Main Chat Area */}
-      <div style={{ flex: 1, backgroundColor: 'white', borderRadius: '12px', border: '1px solid #e5e7eb', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
-        
-        {/* Chat History */}
-        <div style={{ flex: 1, padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      <div className="erp-card" style={{ flex: 1, padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: '460px' }}>
+        <div style={{ flex: 1, padding: '20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
           {messages.map((msg, idx) => (
-            <div key={idx} style={{ display: 'flex', gap: '16px', flexDirection: msg.role === 'user' ? 'row-reverse' : 'row' }}>
-              <div style={{ 
-                width: '40px', 
-                height: '40px', 
-                borderRadius: '50%', 
-                backgroundColor: msg.role === 'user' ? '#111827' : '#2563eb', 
-                color: 'white', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center', 
-                fontWeight: 600,
-                flexShrink: 0
-              }}>
+            <div key={idx} style={{ display: 'flex', gap: '12px', flexDirection: msg.role === 'user' ? 'row-reverse' : 'row' }}>
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  backgroundColor: msg.role === 'user' ? '#334155' : 'var(--accent-color)',
+                  color: msg.role === 'user' ? '#f8fafc' : '#020617',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 700,
+                  fontSize: '0.78rem',
+                  flexShrink: 0,
+                }}
+              >
                 {msg.role === 'user' ? 'EX' : 'AI'}
               </div>
-              <div style={{ 
-                maxWidth: '75%', 
-                backgroundColor: msg.role === 'user' ? '#f3f4f6' : '#eff6ff', 
-                padding: '16px', 
-                borderRadius: '12px',
-                border: msg.role === 'user' ? '1px solid #e5e7eb' : '1px solid #bfdbfe',
-                color: '#374151',
-                lineHeight: '1.6'
-              }}>
-                {/* Simple markdown parsing for bold */}
-                {msg.content.split('**').map((text, i) => i % 2 === 1 ? <strong key={i}>{text}</strong> : text)}
-                
+              <div
+                style={{
+                  maxWidth: '78%',
+                  backgroundColor: msg.role === 'user' ? 'rgba(56, 189, 248, 0.14)' : 'rgba(255, 255, 255, 0.04)',
+                  padding: '14px 16px',
+                  borderRadius: '10px',
+                  border: msg.role === 'user' ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid var(--glass-border)',
+                  color: 'var(--text-primary)',
+                  lineHeight: 1.6,
+                  fontSize: '0.9rem',
+                }}
+              >
+                {msg.content.split('**').map((text, i) => (i % 2 === 1 ? <strong key={i}>{text}</strong> : text))}
                 {msg.role === 'assistant' && idx > 0 && (
-                  <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #bfdbfe', display: 'flex', gap: '8px' }}>
-                    <button style={{ fontSize: '0.75rem', padding: '4px 8px', backgroundColor: 'white', border: '1px solid #93c5fd', borderRadius: '4px', cursor: 'pointer', color: '#1d4ed8' }}>
-                      Generate PDF Report
-                    </button>
-                    <Link href="/executive/validation" style={{ fontSize: '0.75rem', padding: '4px 8px', backgroundColor: 'white', border: '1px solid #93c5fd', borderRadius: '4px', cursor: 'pointer', color: '#1d4ed8', textDecoration: 'none' }}>
+                  <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--glass-border)', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <Link href="/reports" className="erp-btn erp-btn-secondary erp-btn-xs">
+                      Open Reports Center
+                    </Link>
+                    <Link href="/executive/validation" className="erp-btn erp-btn-ghost erp-btn-xs">
                       View Validation Details
                     </Link>
                   </div>
@@ -85,65 +86,56 @@ export default function ExecutiveAICenterClient() {
             </div>
           ))}
           {isTyping && (
-            <div style={{ display: 'flex', gap: '16px' }}>
-               <div style={{ width: '40px', height: '40px', borderRadius: '50%', backgroundColor: '#2563eb', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600 }}>AI</div>
-               <div style={{ backgroundColor: '#eff6ff', padding: '16px', borderRadius: '12px', border: '1px solid #bfdbfe', color: '#374151', display: 'flex', alignItems: 'center' }}>
-                 <span style={{ fontStyle: 'italic', color: '#60a5fa' }}>Searching ERP databases...</span>
-               </div>
+            <div style={{ display: 'flex', gap: '12px' }}>
+              <div style={{ width: '36px', height: '36px', borderRadius: '50%', backgroundColor: 'var(--accent-color)', color: '#020617', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.78rem' }}>
+                AI
+              </div>
+              <div style={{ backgroundColor: 'rgba(255,255,255,0.04)', padding: '14px 16px', borderRadius: '10px', border: '1px solid var(--glass-border)', color: 'var(--accent-color)', fontStyle: 'italic', fontSize: '0.88rem' }}>
+                Querying authorized ERP records...
+              </div>
             </div>
           )}
         </div>
 
-        {/* Input Area */}
-        <div style={{ padding: '20px', borderTop: '1px solid #e5e7eb', backgroundColor: '#f9fafb' }}>
-          <div style={{ display: 'flex', gap: '12px' }}>
-            <input 
-              type="text" 
+        <div style={{ padding: '16px', borderTop: '1px solid var(--glass-border)', backgroundColor: 'rgba(2, 6, 23, 0.45)' }}>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <input
+              type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-              placeholder="e.g., Which projects are currently at high risk for overbilling?"
-              style={{ 
-                flex: 1, 
-                padding: '16px', 
-                borderRadius: '8px', 
-                border: '1px solid #d1d5db',
-                fontSize: '1rem',
-                color: '#000000',
-                backgroundColor: '#ffffff',
-                outline: 'none'
-              }}
+              placeholder="e.g., Which projects have unbilled accomplishments or open procurement commitments?"
+              className="erp-input"
+              style={{ flex: '1 1 280px' }}
             />
-            <button 
+            <button
+              type="button"
               onClick={handleSend}
               disabled={!query.trim() || isTyping}
-              style={{ 
-                padding: '0 32px', 
-                backgroundColor: query.trim() && !isTyping ? '#111827' : '#9ca3af', 
-                color: 'white', 
-                border: 'none', 
-                borderRadius: '8px', 
-                fontWeight: 600, 
-                fontSize: '1rem',
-                cursor: query.trim() && !isTyping ? 'pointer' : 'not-allowed',
-                transition: 'background-color 0.2s'
-              }}
+              className="erp-btn erp-btn-primary"
             >
               Ask AI
             </button>
           </div>
-          <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-            <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>SUGGESTED:</span>
-            <button style={{ fontSize: '0.75rem', color: '#2563eb', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>Show delayed projects</button>
-            <span style={{ color: '#d1d5db' }}>|</span>
-            <button style={{ fontSize: '0.75rem', color: '#2563eb', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>Subcontractor billing exposure</button>
-            <span style={{ color: '#d1d5db' }}>|</span>
-            <button style={{ fontSize: '0.75rem', color: '#2563eb', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>Analyze safety risks from CCTV</button>
+          <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 700, letterSpacing: '0.04em' }}>SUGGESTED:</span>
+            {[
+              'Show delayed projects',
+              'Subcontractor billing exposure',
+              'Summarize net collectible receivables',
+            ].map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => setQuery(prompt)}
+                className="erp-btn erp-btn-ghost erp-btn-xs"
+              >
+                {prompt}
+              </button>
+            ))}
           </div>
         </div>
-
       </div>
-
     </div>
   );
 }

@@ -39,10 +39,12 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     }
   }, [isCollapsed, isMobile]);
 
+  type SidebarGroupId = 'COMMAND' | 'SUPPLY' | 'COMMERCIAL' | 'ADMIN';
   interface SidebarLink {
     name: string;
     href: string;
     icon: string;
+    group: SidebarGroupId;
     moduleKey?: string;
     adminOnly?: boolean;
     directorTeamOnly?: boolean;
@@ -50,30 +52,37 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
     subItems?: { name: string; href: string }[];
   }
 
+  const GROUP_LABELS: Record<SidebarGroupId, string> = {
+    COMMAND: 'Command',
+    SUPPLY: 'Site & Supply Chain',
+    COMMERCIAL: 'Progress & Commercial',
+    ADMIN: 'Intelligence & Admin',
+  };
+
   const roleUpper = String(user?.role || '').toUpperCase();
   const isDirectorTeamViewer = !permissions?.IS_ADMIN && roleUpper === 'PROJECT_DIRECTOR';
 
   const links: SidebarLink[] = [
-    { name: 'Dashboard', href: '/', icon: '⌂', moduleKey: 'DASHBOARD' },
-    { name: 'Executive', href: '/executive/home', icon: '👑', moduleKey: 'PROJECT_MANAGEMENT', executiveOnly: true },
-    { name: 'Projects', href: '/projects', icon: '🏗️', moduleKey: 'PROJECT_MANAGEMENT' },
-    { name: 'Procurement', href: '/procurement', icon: '🛒', moduleKey: 'PROCUREMENT' },
-    { name: 'Inventory', href: '/inventory', icon: '📦', moduleKey: 'INVENTORY' },
-    { name: 'Material Issuance', href: '/material-issuance', icon: '📤', moduleKey: 'MATERIAL_ISSUANCE' },
-    { name: 'Finance', href: '/finance', icon: '💰', moduleKey: 'FINANCE' },
-    { name: 'Subcontracting', href: '/subcontracting', icon: '👷', moduleKey: 'SUBCONTRACTING' },
-    { name: 'Accomplishments', href: '/accomplishments', icon: '📈', moduleKey: 'ACCOMPLISHMENTS' },
-    { name: 'Project Scheduling', href: '/scheduling', icon: '📅', moduleKey: 'PROJECT_MANAGEMENT' },
-    { name: 'Payroll', href: '/payroll', icon: '👥', moduleKey: 'PAYROLL' },
-    { name: 'Equipment', href: '/equipment', icon: '🚜', moduleKey: 'EQUIPMENT' },
-    { name: 'Variation Orders', href: '/variation-orders', icon: '🔄', moduleKey: 'VARIATION_ORDERS' },
-    { name: 'Reports', href: '/reports', icon: '📊', moduleKey: 'REPORTS' },
-    { name: 'Documents', href: '/documents', icon: '📂', moduleKey: 'DOCUMENTS' },
-    { name: 'Knowledge Center', href: '/knowledge-center', icon: '🧠', moduleKey: 'KNOWLEDGE_CENTER' },
-    { name: 'Users', href: '/users', icon: '👤', moduleKey: 'SYSTEM_ROLES', adminOnly: true },
-    { name: 'Project Team Directory', href: '/users', icon: '👥', directorTeamOnly: true },
-    { name: 'Security (SOC)', href: '/admin/security', icon: '🛡️', moduleKey: 'SYSTEM_SETTINGS', adminOnly: true },
-    { name: 'Settings', href: '/settings', icon: '⚙️', moduleKey: 'SYSTEM_SETTINGS' },
+    { name: 'Dashboard', href: '/', icon: '⌂', group: 'COMMAND', moduleKey: 'DASHBOARD' },
+    { name: 'Executive', href: '/executive/home', icon: '👑', group: 'COMMAND', moduleKey: 'PROJECT_MANAGEMENT', executiveOnly: true },
+    { name: 'Projects', href: '/projects', icon: '🏗️', group: 'COMMAND', moduleKey: 'PROJECT_MANAGEMENT' },
+    { name: 'Procurement', href: '/procurement', icon: '🛒', group: 'SUPPLY', moduleKey: 'PROCUREMENT' },
+    { name: 'Inventory', href: '/inventory', icon: '📦', group: 'SUPPLY', moduleKey: 'INVENTORY' },
+    { name: 'Material Issuance', href: '/material-issuance', icon: '📤', group: 'SUPPLY', moduleKey: 'MATERIAL_ISSUANCE' },
+    { name: 'Equipment', href: '/equipment', icon: '🚜', group: 'SUPPLY', moduleKey: 'EQUIPMENT' },
+    { name: 'Accomplishments', href: '/accomplishments', icon: '📈', group: 'COMMERCIAL', moduleKey: 'ACCOMPLISHMENTS' },
+    { name: 'Project Scheduling', href: '/scheduling', icon: '📅', group: 'COMMERCIAL', moduleKey: 'PROJECT_MANAGEMENT' },
+    { name: 'Variation Orders', href: '/variation-orders', icon: '🔄', group: 'COMMERCIAL', moduleKey: 'VARIATION_ORDERS' },
+    { name: 'Subcontracting', href: '/subcontracting', icon: '👷', group: 'COMMERCIAL', moduleKey: 'SUBCONTRACTING' },
+    { name: 'Finance', href: '/finance', icon: '💰', group: 'COMMERCIAL', moduleKey: 'FINANCE' },
+    { name: 'Payroll', href: '/payroll', icon: '👥', group: 'COMMERCIAL', moduleKey: 'PAYROLL' },
+    { name: 'Reports', href: '/reports', icon: '📊', group: 'ADMIN', moduleKey: 'REPORTS' },
+    { name: 'Documents', href: '/documents', icon: '📂', group: 'ADMIN', moduleKey: 'DOCUMENTS' },
+    { name: 'Knowledge Center', href: '/knowledge-center', icon: '🧠', group: 'ADMIN', moduleKey: 'KNOWLEDGE_CENTER' },
+    { name: 'Users', href: '/users', icon: '👤', group: 'ADMIN', moduleKey: 'SYSTEM_ROLES', adminOnly: true },
+    { name: 'Project Team Directory', href: '/users', icon: '👥', group: 'ADMIN', directorTeamOnly: true },
+    { name: 'Security (SOC)', href: '/admin/security', icon: '🛡️', group: 'ADMIN', moduleKey: 'SYSTEM_SETTINGS', adminOnly: true },
+    { name: 'Settings', href: '/settings', icon: '⚙️', group: 'ADMIN', moduleKey: 'SYSTEM_SETTINGS' },
   ];
 
   const visibleLinks = links.filter(link => {
@@ -96,28 +105,29 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
       {isMobile && (
         <button
           onClick={() => setMobileOpen(!mobileOpen)}
+          aria-label="Toggle navigation menu"
           style={{
             position: 'fixed',
-            top: '12px',
-            left: '15px',
+            top: '44px',
+            left: '12px',
             zIndex: 101,
             backgroundColor: 'var(--accent-color)',
             border: 'none',
-            color: '#000',
-            padding: '8px 14px',
+            color: '#020617',
+            padding: '7px 12px',
             borderRadius: '6px',
             cursor: 'pointer',
-            boxShadow: '0 0 12px var(--accent-glow)',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.45)',
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: '6px',
             justifyContent: 'center',
-            fontSize: '1.2rem',
+            fontSize: '1.05rem',
             fontWeight: 'bold',
             transition: 'all 0.2s ease'
           }}
         >
-          ☰ <span style={{ fontSize: '0.9rem', textTransform: 'uppercase' }}>Menu</span>
+          ☰ <span style={{ fontSize: '0.82rem', textTransform: 'uppercase' }}>Menu</span>
         </button>
       )}
 
@@ -177,13 +187,30 @@ export default function Sidebar({ permissions = {}, user }: { permissions?: Reco
         </button>
       </div>
 
-      <nav style={{ flex: 1, padding: '10px', display: 'flex', flexDirection: 'column', gap: '4px', overflowY: 'auto', overflowX: 'hidden' }}>
-        {visibleLinks.map((link) => {
+      <nav style={{ flex: 1, padding: '10px', display: 'flex', flexDirection: 'column', gap: '3px', overflowY: 'auto', overflowX: 'hidden' }}>
+        {visibleLinks.map((link, idx) => {
+          const prevGroup = idx > 0 ? visibleLinks[idx - 1].group : null;
+          const showGroupHeader = !isCollapsed && link.group !== prevGroup;
           const isActive = (link.href === '/finance' && isCollectionsRoute) || pathname === link.href || (link.href !== '/' && (pathname || '').startsWith(link.href) && (!link.subItems || link.subItems.every(sub => !(pathname || '').startsWith(sub.href))));
           const hasActiveSub = link.subItems?.some(sub => (pathname || '').startsWith(sub.href));
 
           return (
             <div key={link.name}>
+              {showGroupHeader && (
+                <div
+                  style={{
+                    fontSize: '0.66rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.09em',
+                    textTransform: 'uppercase',
+                    color: '#64748b',
+                    padding: idx === 0 ? '4px 12px 4px' : '12px 12px 4px',
+                    userSelect: 'none',
+                  }}
+                >
+                  {GROUP_LABELS[link.group]}
+                </div>
+              )}
               <Link 
                 href={link.href} 
                 onClick={() => { markSidebarModuleSwitch(); if (isMobile) setMobileOpen(false); }}

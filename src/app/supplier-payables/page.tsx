@@ -78,9 +78,6 @@ export default async function UnifiedPayablesPage() {
     <div className={styles.container} style={{ maxWidth: '1400px', margin: '0 auto', paddingBottom: '60px' }}>
       <header className={styles.header}>
         <div>
-          <Link href="/finance" style={{ color: 'var(--text-secondary)', textDecoration: 'none', marginBottom: '10px', display: 'inline-block' }}>
-            ← Back to Finance Hub
-          </Link>
           <h1>Unified Finance Payables</h1>
           <p style={{ color: 'var(--text-secondary)', marginTop: '5px' }}>Track and process outstanding balances for Suppliers, Subcontractors, and Job Orders.</p>
         </div>

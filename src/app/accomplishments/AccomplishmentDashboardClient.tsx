@@ -227,61 +227,62 @@ export default function AccomplishmentDashboardClient({
             overflowX: 'auto',
           }}
         >
-          <table data-testid="portfolio-accomplishments-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
+          <table data-testid="portfolio-accomplishments-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
             <thead>
               <tr style={{ background: 'rgba(0,0,0,0.35)', borderBottom: '1px solid var(--glass-border)', color: '#94a3b8', textAlign: 'left' }}>
-                <th style={{ padding: '14px 16px' }}>Project / Contract</th>
-                <th style={{ padding: '14px 16px' }}>Status</th>
-                <th style={{ padding: '14px 16px', textAlign: 'right' }}>Original Contract</th>
-                <th style={{ padding: '14px 16px', textAlign: 'right' }}>Revised Contract</th>
-                <th style={{ padding: '14px 16px', textAlign: 'right' }}>Approved Progress</th>
-                <th style={{ padding: '14px 16px', textAlign: 'right' }}>Gross Billed</th>
-                <th style={{ padding: '14px 16px', textAlign: 'right' }}>Collected</th>
-                <th style={{ padding: '14px 16px', textAlign: 'right' }}>Outstanding</th>
-                <th style={{ padding: '14px 16px', textAlign: 'right' }}>Open</th>
+                <th style={{ padding: '11px 12px' }}>Project / Contract</th>
+                <th style={{ padding: '11px 10px' }}>Status</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right' }}>Original Contract</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right' }}>Revised Contract</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right' }}>Approved Progress</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right' }}>Gross Billed</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right' }}>Collected</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right' }}>Net Collectible AR</th>
+                <th style={{ padding: '11px 12px', textAlign: 'right' }}>Open</th>
               </tr>
             </thead>
             <tbody>
               {workspace.portfolioRows.map((row) => (
                 <tr key={row.projectId} data-testid={`portfolio-row-${row.projectId}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                  <td style={{ padding: '14px 16px' }}>
+                  <td style={{ padding: '11px 12px' }}>
                     <div style={{ fontWeight: 700, color: '#fff' }}>{row.name}</div>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '2px' }}>
+                    <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '2px' }}>
                       {row.contractNumber || row.projectId.slice(0, 8)} · {row.accomplishmentCount} claim(s) · {row.billingCount} billing(s)
                     </div>
                   </td>
-                  <td style={{ padding: '14px 16px' }}>
+                  <td style={{ padding: '11px 10px' }}>
                     <StatusPill status={row.status} />
                   </td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right', color: '#cbd5e1' }}>{php(row.originalContractAmount)}</td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right', color: '#38bdf8', fontWeight: 600 }}>{php(row.revisedContractAmount)}</td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                    <div style={{ fontWeight: 700, color: '#34d399' }}>{php(row.approvedAccomplishmentValue)}</div>
-                    <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#cbd5e1', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(row.originalContractAmount)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#38bdf8', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(row.revisedContractAmount)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontWeight: 700, color: '#34d399', whiteSpace: 'nowrap' }}>{php(row.approvedAccomplishmentValue)}</div>
+                    <div style={{ fontSize: '0.74rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>
                       {pct(row.approvedFinancialProgressPct)} of revised
                     </div>
                   </td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right', color: '#93c5fd', fontWeight: 600 }}>{php(row.grossBilledAmount)}</td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right', color: '#4ade80', fontWeight: 600 }}>{php(row.totalCollected)}</td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right', color: '#fbbf24', fontWeight: 700 }}>{php(row.outstandingReceivables)}</td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#93c5fd', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(row.grossBilledAmount)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#4ade80', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(row.totalCollected)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#fbbf24', fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(row.outstandingReceivables)}</td>
+                  <td style={{ padding: '11px 12px', textAlign: 'right' }}>
                     <Link
                       href={`/accomplishments?projectId=${row.projectId}`}
                       data-testid={`portfolio-drilldown-${row.projectId}`}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
-                        padding: '8px 14px',
+                        gap: '4px',
+                        padding: '6px 12px',
                         borderRadius: '8px',
                         background: '#2563eb',
                         color: '#fff',
                         fontWeight: 700,
-                        fontSize: '0.8rem',
+                        fontSize: '0.78rem',
                         textDecoration: 'none',
+                        whiteSpace: 'nowrap',
                       }}
                     >
-                      Open Workspace →
+                      Open →
                     </Link>
                   </td>
                 </tr>
@@ -294,6 +295,22 @@ export default function AccomplishmentDashboardClient({
                 </tr>
               )}
             </tbody>
+            {workspace.portfolioRows.length > 0 && (
+              <tfoot>
+                <tr style={{ background: 'rgba(15,23,42,0.75)', borderTop: '1px solid rgba(56,189,248,0.28)', fontWeight: 700 }}>
+                  <td colSpan={2} style={{ padding: '11px 12px', color: '#38bdf8' }}>
+                    Portfolio Totals ({workspace.portfolioRows.length} projects)
+                  </td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#e2e8f0', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(pt.originalContractTotal)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#38bdf8', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(pt.revisedContractTotal)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#34d399', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(pt.approvedAccomplishmentTotal)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#93c5fd', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(pt.grossBilledTotal)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#4ade80', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(pt.totalCollected)}</td>
+                  <td style={{ padding: '11px 10px', textAlign: 'right', color: '#fbbf24', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{php(pt.outstandingReceivables)}</td>
+                  <td style={{ padding: '11px 12px' }} />
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>

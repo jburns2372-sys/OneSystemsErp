@@ -84,9 +84,6 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
     <div className={styles.container} style={{ maxWidth: '1400px', margin: '0 auto' }}>
       <header className={styles.header}>
         <div>
-          <Link href="/inventory" style={{ color: 'var(--text-secondary)', textDecoration: 'none', marginBottom: '10px', display: 'inline-block' }}>
-            ← Back to Inventory Hub
-          </Link>
           <h1>Site Stocks & Materials</h1>
           <p style={{ color: 'var(--text-secondary)', marginTop: '5px' }}>{items.length} of {result.rows.length} material lines · Approved deliveries less issued quantities</p>
           {result.limited && <p role="status">Limited project list. Select a project to see its inventory.</p>}

@@ -19,18 +19,22 @@ export default function ValidationDetailClient({ project, validationRecords, val
   ];
 
   const getRiskColors = (level: string) => {
-    switch(level) {
-      case 'GREEN': return { bg: '#d1fae5', text: '#065f46', border: '#34d399' };
-      case 'YELLOW': return { bg: '#fef3c7', text: '#92400e', border: '#fbbf24' };
-      case 'ORANGE': return { bg: '#ffedd5', text: '#9a3412', border: '#fdba74' };
-      case 'RED': return { bg: '#fef2f2', text: '#991b1b', border: '#fca5a5' };
-      default: return { bg: '#f3f4f6', text: '#374151', border: '#d1d5db' };
+    switch (level) {
+      case 'GREEN':
+        return { bg: 'rgba(16, 185, 129, 0.14)', text: '#6ee7b7', border: 'rgba(16, 185, 129, 0.45)' };
+      case 'YELLOW':
+        return { bg: 'rgba(245, 158, 11, 0.14)', text: '#fcd34d', border: 'rgba(245, 158, 11, 0.45)' };
+      case 'ORANGE':
+        return { bg: 'rgba(249, 115, 22, 0.14)', text: '#fdba74', border: 'rgba(249, 115, 22, 0.45)' };
+      case 'RED':
+        return { bg: 'rgba(239, 68, 68, 0.14)', text: '#fca5a5', border: 'rgba(239, 68, 68, 0.45)' };
+      default:
+        return { bg: 'rgba(148, 163, 184, 0.12)', text: '#cbd5e1', border: 'rgba(148, 163, 184, 0.35)' };
     }
   };
 
   const riskColors = getRiskColors(validationScore?.riskLevel || 'GRAY');
 
-  // Filter records by the active tab and selected billing
   let activeRecords = validationRecords;
   if (activeTab !== 'OVERVIEW') {
     activeRecords = activeRecords.filter((r: any) => r.moduleSource === activeTab);
@@ -42,45 +46,39 @@ export default function ValidationDetailClient({ project, validationRecords, val
   const selectedBillingObj = billings.find((b: any) => b.id === selectedBillingId);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <Link href="/executive/validation" style={{ fontSize: '0.875rem', color: '#6b7280', textDecoration: 'none', marginBottom: '8px', display: 'inline-block' }}>
-            ← Back to Validation Dashboard
-          </Link>
-          <h1 style={{ margin: 0, fontSize: '1.5rem', lineHeight: 1.3, fontWeight: 700, color: '#111827' }}>
+          <h1 className="erp-page-title" style={{ margin: 0 }}>
             {project.name}
           </h1>
-          <p style={{ margin: '4px 0 0', color: '#6b7280' }}>Contractor/Client: {project.client}</p>
+          <p className="erp-page-subtitle" style={{ margin: '4px 0 0' }}>
+            Contractor / Client: {project.client}
+          </p>
         </div>
-        <div style={{ display: 'flex', gap: '12px' }}>
-          <div style={{ 
-            backgroundColor: riskColors.bg, 
-            color: riskColors.text, 
+        <div
+          style={{
+            backgroundColor: riskColors.bg,
+            color: riskColors.text,
             border: `1px solid ${riskColors.border}`,
             padding: '8px 16px',
             borderRadius: '8px',
             display: 'flex',
-            alignItems: 'center',
-            gap: '12px'
-          }}>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase' }}>Project Risk Level</span>
-              <span style={{ fontSize: '1.125rem', fontWeight: 700 }}>{validationScore?.riskLevel || 'GRAY'}</span>
-            </div>
-          </div>
+            flexDirection: 'column',
+          }}
+        >
+          <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Project Risk Level</span>
+          <span style={{ fontSize: '1.05rem', fontWeight: 800 }}>{validationScore?.riskLevel || 'UNRATED'}</span>
         </div>
       </div>
 
-      {/* Accomplishment Selector */}
-      <div style={{ padding: '16px', backgroundColor: 'white', borderRadius: '8px', border: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', gap: '16px' }}>
-        <span style={{ fontWeight: 600, color: '#374151' }}>Select Accomplishment / Billing:</span>
-        <select 
-          value={selectedBillingId} 
+      <div className="erp-card" style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+        <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.86rem' }}>Select Accomplishment / Billing:</span>
+        <select
+          value={selectedBillingId}
           onChange={(e) => setSelectedBillingId(e.target.value)}
-          style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #d1d5db', outline: 'none', backgroundColor: '#f9fafb', fontSize: '0.9rem', color: '#111827', minWidth: '350px' }}
+          className="erp-select"
+          style={{ minWidth: 'min(350px, 100%)' }}
         >
           {billings.length === 0 && <option value="ALL">No Billings Available in ERP</option>}
           {billings.length > 0 && <option value="ALL">View Entire Project (All Billings)</option>}
@@ -91,35 +89,30 @@ export default function ValidationDetailClient({ project, validationRecords, val
           ))}
         </select>
         {selectedBillingId !== 'ALL' && selectedBillingObj && (
-           <span style={{ fontSize: '0.875rem', color: '#10b981', fontWeight: 500 }}>
-             Currently viewing matrix specifically for {selectedBillingObj.billingNumber}
-           </span>
+          <span style={{ fontSize: '0.82rem', color: '#34d399', fontWeight: 600 }}>
+            Viewing matrix for {selectedBillingObj.billingNumber}
+          </span>
         )}
       </div>
 
-      {/* Main Layout: Left content, Right approval panel */}
-      <div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        
-        {/* Left Content */}
-        <div style={{ flex: '1 1 500px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          
-          {/* Tabs */}
-          <div style={{ display: 'flex', borderBottom: '1px solid #e5e7eb', overflowX: 'auto' }}>
-            {tabs.map(tab => (
+      <div style={{ display: 'flex', gap: '20px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 500px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', borderBottom: '1px solid var(--glass-border)', overflowX: 'auto', gap: '4px' }}>
+            {tabs.map((tab) => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
                 style={{
-                  padding: '12px 16px',
+                  padding: '10px 14px',
                   backgroundColor: 'transparent',
                   border: 'none',
-                  borderBottom: activeTab === tab.id ? '2px solid #2563eb' : '2px solid transparent',
-                  color: activeTab === tab.id ? '#2563eb' : '#6b7280',
-                  fontWeight: activeTab === tab.id ? 600 : 500,
-                  fontSize: '0.875rem',
+                  borderBottom: activeTab === tab.id ? '2px solid var(--accent-color)' : '2px solid transparent',
+                  color: activeTab === tab.id ? 'var(--accent-color)' : 'var(--text-secondary)',
+                  fontWeight: activeTab === tab.id ? 700 : 500,
+                  fontSize: '0.84rem',
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
-                  transition: 'all 0.2s'
                 }}
               >
                 {tab.label}
@@ -127,53 +120,51 @@ export default function ValidationDetailClient({ project, validationRecords, val
             ))}
           </div>
 
-          {/* Tab Content */}
-          <div style={{ backgroundColor: 'white', padding: '24px', borderRadius: '12px', border: '1px solid #e5e7eb', minHeight: '400px' }}>
-            
+          <div className="erp-card" style={{ minHeight: '320px' }}>
             {activeTab === 'OVERVIEW' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#111827' }}>Executive Summary</h3>
-                <p style={{ margin: 0, color: '#4b5563', lineHeight: '1.6' }}>
-                  Project accomplishment is reported at <strong>{validationScore?.reportedProgress.toFixed(1)}%</strong>, while AI-supported validation indicates only <strong>{validationScore?.aiValidatedProgress.toFixed(1)}%</strong> evidence-backed progress.
-                  The variance is mainly due to missing geotagged photo evidence and lack of recent drone coverage.
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                <h3 className="erp-section-title" style={{ margin: 0 }}>Executive Validation Summary</h3>
+                <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: '0.9rem' }}>
+                  Project accomplishment is reported at <strong style={{ color: 'var(--text-primary)' }}>{(validationScore?.reportedProgress ?? 0).toFixed(1)}%</strong>, while AI-supported validation indicates <strong style={{ color: 'var(--text-primary)' }}>{(validationScore?.aiValidatedProgress ?? 0).toFixed(1)}%</strong> evidence-backed progress.
                 </p>
-                <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '20px' }}>
-                  <h4 style={{ margin: '0 0 12px', color: '#374151' }}>Evidence Completeness</h4>
-                  <div style={{ width: '100%', height: '8px', backgroundColor: '#f3f4f6', borderRadius: '4px' }}>
-                    <div style={{ width: `${validationScore?.evidenceCompletenessScore}%`, height: '100%', backgroundColor: '#10b981', borderRadius: '4px' }} />
+                <div style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '16px' }}>
+                  <h4 style={{ margin: '0 0 10px', color: 'var(--text-primary)', fontSize: '0.9rem' }}>Evidence Completeness</h4>
+                  <div style={{ width: '100%', height: '8px', backgroundColor: 'rgba(148,163,184,0.2)', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ width: `${validationScore?.evidenceCompletenessScore ?? 0}%`, height: '100%', backgroundColor: '#10b981', borderRadius: '4px' }} />
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: '#6b7280', marginTop: '8px' }}>{validationScore?.evidenceCompletenessScore.toFixed(0)}% of required evidence types are present.</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
+                    {(validationScore?.evidenceCompletenessScore ?? 0).toFixed(0)}% of required evidence types are present.
+                  </div>
                 </div>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 {activeRecords.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '40px', color: '#9ca3af' }}>
-                    <div style={{ fontSize: '3rem', marginBottom: '16px' }}>📂</div>
-                    <p>No validation records found for {activeTab}.</p>
+                  <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
+                    <p style={{ margin: 0 }}>No validation records found for {activeTab}.</p>
                   </div>
                 ) : (
                   activeRecords.map((record: any) => {
                     const rc = getRiskColors(record.riskLevel);
                     return (
-                      <div key={record.id} style={{ padding: '16px', borderRadius: '8px', border: '1px solid #e5e7eb', display: 'flex', gap: '16px' }}>
+                      <div key={record.id} style={{ padding: '14px', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'rgba(255,255,255,0.02)', display: 'flex', gap: '14px' }}>
                         {record.evidenceFileUrl && (
-                          <div style={{ width: '120px', height: '120px', backgroundColor: '#f3f4f6', borderRadius: '8px', overflow: 'hidden' }}>
+                          <div style={{ width: '110px', height: '110px', backgroundColor: '#0f172a', borderRadius: '8px', overflow: 'hidden', flexShrink: 0 }}>
                             <img src={record.evidenceFileUrl} alt="Evidence" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                           </div>
                         )}
                         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span style={{ fontSize: '0.875rem', color: '#6b7280' }}>Recorded: {new Date(record.createdAt).toLocaleDateString()}</span>
-                            <span style={{ padding: '2px 8px', borderRadius: '4px', backgroundColor: rc.bg, color: rc.text, fontSize: '0.75rem', fontWeight: 600 }}>
-                              Score: {record.aiConfidenceScore} | {record.riskLevel}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Recorded: {new Date(record.createdAt).toLocaleDateString()}</span>
+                            <span style={{ padding: '2px 8px', borderRadius: '4px', backgroundColor: rc.bg, color: rc.text, border: `1px solid ${rc.border}`, fontSize: '0.74rem', fontWeight: 700 }}>
+                              Score: {record.aiConfidenceScore} · {record.riskLevel}
                             </span>
                           </div>
-                          <p style={{ margin: 0, fontSize: '0.95rem', color: '#374151', lineHeight: '1.5' }}>
+                          <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                             {record.aiFindings}
                           </p>
                           {record.recommendation && (
-                            <div style={{ marginTop: 'auto', fontSize: '0.875rem', fontWeight: 600, color: '#4f46e5' }}>
+                            <div style={{ marginTop: 'auto', fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-color)' }}>
                               Recommendation: {record.recommendation}
                             </div>
                           )}
@@ -184,54 +175,36 @@ export default function ValidationDetailClient({ project, validationRecords, val
                 )}
               </div>
             )}
-
           </div>
         </div>
 
-        {/* Right Approval Panel */}
-        <div style={{ flex: '1 1 300px', maxWidth: '340px', backgroundColor: 'white', padding: '24px', borderRadius: '12px', border: '1px solid #e5e7eb', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', position: 'sticky', top: '80px' }}>
-          <h3 style={{ margin: '0 0 16px', fontSize: '1.1rem', color: '#111827' }}>Executive Action Panel</h3>
-          
-          <div style={{ backgroundColor: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '20px' }}>
-            <div style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600, marginBottom: '4px' }}>AI Recommendation</div>
-            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#334155' }}>
+        <div className="erp-card" style={{ flex: '1 1 280px', maxWidth: '340px', position: 'sticky', top: '80px', display: 'grid', gap: '14px' }}>
+          <h3 className="erp-section-title" style={{ margin: 0 }}>Executive Action Panel</h3>
+          <div style={{ background: 'rgba(255,255,255,0.03)', padding: '12px', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700, marginBottom: '4px' }}>AI Recommendation</div>
+            <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               {validationScore?.executiveRecommendation || 'Hold for Additional Evidence'}
             </div>
-            <p style={{ margin: '8px 0 0', fontSize: '0.875rem', color: '#475569' }}>
+            <p style={{ margin: '6px 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
               {validationScore?.requiredAction || 'Variance detected requires site re-inspection.'}
             </p>
             {selectedBillingId !== 'ALL' && selectedBillingObj && (
-              <p style={{ margin: '8px 0 0', fontSize: '0.75rem', color: '#10b981', fontWeight: 600 }}>
-                Applying action to: {selectedBillingObj.billingNumber}
+              <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: '#34d399', fontWeight: 600 }}>
+                Target: {selectedBillingObj.billingNumber}
               </p>
             )}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <button style={{ padding: '10px', width: '100%', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>
-              Approve
-            </button>
-            <button style={{ padding: '10px', width: '100%', backgroundColor: '#f59e0b', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>
-              Conditionally Approve
-            </button>
-            <button style={{ padding: '10px', width: '100%', backgroundColor: '#6366f1', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>
-              Require Revalidation
-            </button>
-            <button style={{ padding: '10px', width: '100%', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>
-              Hold / Reject
-            </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <Link href={`/projects/${project.id}?tab=accomplishments`} className="erp-btn erp-btn-primary erp-btn-sm" style={{ justifyContent: 'center' }}>
+              Review Accomplishments &amp; Billing →
+            </Link>
+            <Link href={`/projects/${project.id}?tab=awarded-boq`} className="erp-btn erp-btn-secondary erp-btn-sm" style={{ justifyContent: 'center' }}>
+              Review Awarded BOQ →
+            </Link>
           </div>
-
-          <div style={{ marginTop: '24px', borderTop: '1px solid #e5e7eb', paddingTop: '16px' }}>
-            <button style={{ padding: '10px', width: '100%', backgroundColor: 'white', color: '#374151', border: '1px solid #d1d5db', borderRadius: '6px', fontWeight: 600, cursor: 'pointer', display: 'flex', justifyContent: 'center', gap: '8px' }}>
-              <span>📄</span> Generate Evidence Pack
-            </button>
-          </div>
-
         </div>
-
       </div>
-
     </div>
   );
 }

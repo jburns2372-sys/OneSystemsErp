@@ -369,13 +369,18 @@ export default async function ProjectDetailsPage({
   if (hasBOQ) {
     const hasVariations = project.variationOrders && project.variationOrders.length > 0;
     
-    let customHtml = '<table><thead><tr style="background: #e0e0e0; font-weight: bold;"><th>Item No.</th><th>Description</th><th>Unit</th>';
+    let customHtml = '<table><thead><tr style="background: #0f172a; color: #38bdf8; font-weight: bold;"><th>Item No.</th><th>Description</th><th>Unit</th>';
     if (hasVariations) {
       customHtml += '<th>Original Qty</th><th>Deductive Qty</th><th>Additive Qty</th><th>Revised Qty</th><th>Unit Cost</th><th>Original Total Cost</th><th>Deductive Amount</th><th>Additive Amount</th><th>Revised Total Cost</th>';
     } else {
       customHtml += '<th>Qty</th><th>Unit Cost</th><th>Total Cost</th>';
     }
     customHtml += '</tr></thead><tbody>';
+
+    let boqOriginalGrandTotal = 0;
+    let boqDeductiveGrandTotal = 0;
+    let boqAdditiveGrandTotal = 0;
+    let boqRevisedGrandTotal = 0;
 
     for (const item of project.awardedBoqItems) {
       const originalQty = item.quantity || 0;
@@ -393,6 +398,12 @@ export default async function ProjectDetailsPage({
       const displayUnitCost = displayQty > 0 ? displayTotalCost / displayQty : 0;
       
       const isHeader = !item.quantity && !item.totalCost && !item.revisedContractAmount;
+      if (!isHeader) {
+        boqOriginalGrandTotal += originalTotalCost;
+        boqDeductiveGrandTotal += deductiveAmount;
+        boqAdditiveGrandTotal += additiveAmount;
+        boqRevisedGrandTotal += displayTotalCost;
+      }
       const isVariation = item.description.includes('(VO)') || voQty !== 0 || voAmount !== 0;
       
       const rowStyle = isVariation ? 'color: #3b82f6; font-weight: 500; background-color: rgba(59, 130, 246, 0.05);' : '';
@@ -422,7 +433,12 @@ export default async function ProjectDetailsPage({
       
       customHtml += `</tr>`;
     }
-    customHtml += '</tbody></table>';
+    const fmtPhp = (v: number) => '₱ ' + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (hasVariations) {
+      customHtml += `</tbody><tfoot><tr style="background: #0f172a; color: #38bdf8; font-weight: bold;"><td colSpan="8" style="text-align: right;">Grand Total:</td><td>${fmtPhp(boqOriginalGrandTotal)}</td><td style="color: #fca5a5;">${boqDeductiveGrandTotal > 0 ? '-' + fmtPhp(boqDeductiveGrandTotal) : '₱ 0.00'}</td><td style="color: #6ee7b7;">${boqAdditiveGrandTotal > 0 ? '+' + fmtPhp(boqAdditiveGrandTotal) : '₱ 0.00'}</td><td>${fmtPhp(boqRevisedGrandTotal)}</td></tr></tfoot></table>`;
+    } else {
+      customHtml += `</tbody><tfoot><tr style="background: #0f172a; color: #38bdf8; font-weight: bold;"><td colSpan="5" style="text-align: right;">Grand Total:</td><td>${fmtPhp(boqOriginalGrandTotal)}</td></tr></tfoot></table>`;
+    }
     htmlTable = customHtml;
 
     // Generate Consolidated HTML Table for Schedule Verification

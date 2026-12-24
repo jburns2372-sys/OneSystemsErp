@@ -18,12 +18,6 @@ export default function PayrollSettingsClient({
 
   return (
     <div>
-      <div style={{ marginBottom: '20px' }}>
-        <Link href="/payroll" style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', fontWeight: 'bold' }}>
-          ← Back to Payroll Dashboard
-        </Link>
-      </div>
-
       <div style={{ display: 'flex', gap: '15px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '20px' }}>
         <div style={{ display: 'flex', gap: '10px', background: 'rgba(0,0,0,0.2)', padding: '5px', borderRadius: '12px', border: '1px solid var(--glass-border)', width: '100%', overflowX: 'auto' }}>
           <button 

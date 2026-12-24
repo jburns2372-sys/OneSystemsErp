@@ -146,12 +146,6 @@ export default async function ProjectDocumentsPage({
 
         <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
           <Link
-            href={`/projects/${projectId}`}
-            style={{padding:'7px 12px',borderRadius:8,background:'rgba(15,23,42,0.7)',border:'1px solid rgba(148,163,184,0.3)',color:'#e2e8f0',fontSize:'0.82rem',fontWeight:600,textDecoration:'none'}}
-          >
-            &larr; Back to Project
-          </Link>
-          <Link
             href={`/projects/${projectId}/uboq`}
             style={{padding:'7px 13px',borderRadius:8,background:'rgba(56,189,248,0.14)',border:'1px solid rgba(56,189,248,0.45)',color:'#38bdf8',fontSize:'0.82rem',fontWeight:700,textDecoration:'none'}}
           >
