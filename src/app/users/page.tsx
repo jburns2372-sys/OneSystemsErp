@@ -140,7 +140,9 @@ export default async function UsersPage() {
   }
 
   // Strictly exclude password, passwordHash, tokens, and secrets!
-  const [users, roles, rbacRoles, modules, permissions, assignments, auditLogs, companyDisc, companyAssignments] = await Promise.all([
+  // ProjectUserAssignment is protected by PostgreSQL FORCE RLS — query per authorized project
+  // inside signed withUboqRlsContext so real project assignments are accurately reconciled.
+  const [users, roles, rbacRoles, modules, permissions, perProjectAssignments, auditLogs, companyDisc, companyAssignments] = await Promise.all([
     prisma.user.findMany({
       select: {
         id: true,
@@ -161,20 +163,30 @@ export default async function UsersPage() {
     prisma.role.findMany({ orderBy: { roleName: 'asc' } }),
     prisma.module.findMany({ orderBy: { moduleName: 'asc' } }),
     prisma.rolePermission.findMany(),
-    prisma.projectUserAssignment.findMany({
-      select: {
-        id: true,
-        userId: true,
-        projectId: true,
-        projectRole: true,
-        accessLevel: true,
-        assignmentStatus: true,
-        dateAssigned: true,
-        user: { select: { id: true, name: true, email: true, role: true } },
-        project: { select: { id: true, name: true, contractNumber: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    }),
+    Promise.all(
+      projects.map((p) =>
+        withUboqRlsContext(
+          { projectId: p.id, userId: actor.userId, sessionVersion: actor.sessionVersion },
+          () =>
+            prisma.projectUserAssignment.findMany({
+              where: { projectId: p.id },
+              select: {
+                id: true,
+                userId: true,
+                projectId: true,
+                projectRole: true,
+                accessLevel: true,
+                assignmentStatus: true,
+                dateAssigned: true,
+                createdAt: true,
+                user: { select: { id: true, name: true, email: true, role: true } },
+                project: { select: { id: true, name: true, contractNumber: true } },
+              },
+              orderBy: { createdAt: 'desc' },
+            })
+        ).catch(() => [])
+      )
+    ),
     prisma.auditLog.findMany({
       where: {
         moduleName: { in: ['USER_MANAGEMENT', 'SECURITY', 'RBAC', 'AUTH', 'SYSTEM_ROLES', 'COMPANY_MANAGEMENT'] },
@@ -207,6 +219,18 @@ export default async function UsersPage() {
       })
     ).catch(() => []),
   ]);
+
+  const assignmentMap = new Map<string, any>();
+  for (const list of perProjectAssignments) {
+    for (const row of list) {
+      if (!assignmentMap.has(row.id)) {
+        assignmentMap.set(row.id, row);
+      }
+    }
+  }
+  const assignments = Array.from(assignmentMap.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
 
   const moduleById = new Map(modules.map((m) => [m.id, m.moduleName]));
   const enrichedPermissions = permissions.map((p: any) => ({

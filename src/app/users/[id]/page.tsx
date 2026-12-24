@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
+import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
 import { getSystemRoles } from '@/app/actions/user';
 import { ErpModuleShell, formatRoleLabel } from '@/components/erp';
 import EditUserClient from './EditUserClient';
@@ -47,12 +48,6 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
       status: true,
       department: true,
       lastLoginAt: true,
-      projectAssignments: {
-        include: {
-          project: { select: { id: true, name: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      },
     },
   });
 
@@ -80,6 +75,27 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
       })
     ).catch(() => []),
   ]);
+
+  // ProjectUserAssignment is protected by PostgreSQL FORCE RLS — query per authorized project
+  // under signed withUboqRlsContext so user project assignments display accurately.
+  const perProjectUserAssignments = await Promise.all(
+    discovered.projects.map((p) =>
+      withUboqRlsContext(
+        { projectId: p.id, userId: actor.userId, sessionVersion: actor.sessionVersion },
+        () =>
+          prisma.projectUserAssignment.findMany({
+            where: { userId: user.id, projectId: p.id },
+            include: {
+              project: { select: { id: true, name: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+          })
+      ).catch(() => [])
+    )
+  );
+  const userProjectAssignments = perProjectUserAssignments
+    .flat()
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
   const availableProjects = discovered.projects
     .filter((p) => !['COMPLETED', 'ARCHIVED'].includes(String(p.status || '').toUpperCase()))
     .map((p) => ({ id: p.id, name: p.name }));
@@ -119,7 +135,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
         projectAccessContent={
           <ProjectAccessClient
             userId={user.id}
-            assignments={user.projectAssignments}
+            assignments={userProjectAssignments}
             availableProjects={availableProjects}
           />
         }

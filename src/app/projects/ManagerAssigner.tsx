@@ -76,8 +76,10 @@ export default function ManagerAssigner({
             color: currentManager ? 'var(--text-primary)' : 'var(--accent-color)',
             textDecoration: 'underline',
             textDecorationStyle: 'dotted',
-            textUnderlineOffset: '4px',
-            fontWeight: 'bold'
+            textUnderlineOffset: '2px',
+            fontWeight: 'bold',
+            lineHeight: 1.45,
+            display: 'inline-block',
           }}
           title="Click to assign a new manager"
         >
