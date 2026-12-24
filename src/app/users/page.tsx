@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { verifyOperationalSession } from '@/lib/dal/auth';
 import { listAuthorizedProjectsBasic } from '@/lib/uboq/project-discovery';
 import { withUboqRlsContext } from '@/lib/uboq/project-ownership';
+import { listAuthorizedCompanies, withCompanyRlsContext } from '@/lib/company-scope';
 import { getSystemRoles } from '@/app/actions/user';
 import UserAccessCenterClient from './UserAccessCenterClient';
 
@@ -139,7 +140,7 @@ export default async function UsersPage() {
   }
 
   // Strictly exclude password, passwordHash, tokens, and secrets!
-  const [users, roles, rbacRoles, modules, permissions, assignments, auditLogs] = await Promise.all([
+  const [users, roles, rbacRoles, modules, permissions, assignments, auditLogs, companyDisc, companyAssignments] = await Promise.all([
     prisma.user.findMany({
       select: {
         id: true,
@@ -176,7 +177,7 @@ export default async function UsersPage() {
     }),
     prisma.auditLog.findMany({
       where: {
-        moduleName: { in: ['USER_MANAGEMENT', 'SECURITY', 'RBAC', 'AUTH', 'SYSTEM_ROLES'] },
+        moduleName: { in: ['USER_MANAGEMENT', 'SECURITY', 'RBAC', 'AUTH', 'SYSTEM_ROLES', 'COMPANY_MANAGEMENT'] },
       },
       select: {
         id: true,
@@ -190,6 +191,21 @@ export default async function UsersPage() {
       orderBy: { createdAt: 'desc' },
       take: 100,
     }).catch(() => []),
+    listAuthorizedCompanies(actor).catch(() => ({ companies: [], isGlobalAdmin: false, usedDiscoveryRpc: false })),
+    withCompanyRlsContext(actor, () =>
+      prisma.companyUserAssignment.findMany({
+        select: {
+          id: true,
+          userId: true,
+          companyId: true,
+          companyRole: true,
+          accessLevel: true,
+          status: true,
+          company: { select: { id: true, code: true, legalName: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      })
+    ).catch(() => []),
   ]);
 
   const moduleById = new Map(modules.map((m) => [m.id, m.moduleName]));
@@ -206,6 +222,8 @@ export default async function UsersPage() {
       modules={modules}
       permissions={enrichedPermissions}
       assignments={assignments}
+      companyAssignments={companyAssignments}
+      companies={companyDisc.companies.map((c) => ({ id: c.id, code: c.code, legalName: c.legalName }))}
       projects={projects}
       auditLogs={auditLogs}
       currentAdminId={actor.userId}

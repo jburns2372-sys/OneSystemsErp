@@ -18,6 +18,8 @@ const FIRST_PARTY_AUTH_COOKIES = new Set([
   'next-auth.session-token',
   '__Secure-next-auth.session-token',
   'activeProjectId',
+  'activeCompanyId',
+  'companyScopeMode',
 ]);
 
 export interface InternalAuthClaims {
@@ -25,6 +27,7 @@ export interface InternalAuthClaims {
   role: string;
   sv: number;
   pid: string | null;
+  cid?: string | null;
   sim: string | null;
   iat: number;
   exp: number;
@@ -173,6 +176,11 @@ export async function buildAuthenticatedBackendRequest(
       ? rawCookiePid
       : undefined;
   const activeProjectId = formProject || boundProjectActionTarget || normalizedCookiePid;
+  const rawCookieCid = (cookieStore.get('activeCompanyId')?.value || '').trim();
+  const activeCompanyId =
+    rawCookieCid && !['ALL', 'ALL_COMPANIES'].includes(rawCookieCid.toUpperCase())
+      ? rawCookieCid
+      : undefined;
   const rawSimulatedRole = cookieStore.get('simulatedRole')?.value || undefined;
   const allowedSimulatedRole =
     rawSimulatedRole && PRIVILEGED_SIMULATION_ROLES.has(actor.role)
@@ -184,6 +192,7 @@ export async function buildAuthenticatedBackendRequest(
   headers.delete('x-internal-auth');
   headers.delete('x-user-session');
   headers.delete('x-simulated-role');
+  headers.delete('x-active-company-id');
   headers.delete('x-vercel-protection-bypass');
   headers.delete('x-vercel-set-bypass-cookie');
 
@@ -198,6 +207,7 @@ export async function buildAuthenticatedBackendRequest(
     role: actor.role,
     sv: actor.sessionVersion,
     pid: activeProjectId || null,
+    cid: activeCompanyId || null,
     sim: allowedSimulatedRole || null,
     iat: nowSec,
     exp: nowSec + 60,
@@ -207,6 +217,9 @@ export async function buildAuthenticatedBackendRequest(
   headers.set('x-user-session', actor.id);
   if (activeProjectId) {
     headers.set('x-active-project-id', activeProjectId);
+  }
+  if (activeCompanyId) {
+    headers.set('x-active-company-id', activeCompanyId);
   }
   if (allowedSimulatedRole) {
     headers.set('x-simulated-role', allowedSimulatedRole);

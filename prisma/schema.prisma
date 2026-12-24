@@ -110,6 +110,7 @@ model User {
   employerPayrollAuthorities EmployerPayrollAuthority[]
   uboqRoundTripPackagesIssued UboqSignedRoundTripPackage[] @relation("UboqRoundTripPackagesIssued")
   uboqRoundTripSubmissions    UboqRoundTripImportSubmission[] @relation("UboqRoundTripSubmissionsByActor")
+  companyAssignments          CompanyUserAssignment[]
 }
 
 model SystemRole {
@@ -236,7 +237,11 @@ model Project {
   employerOwnershipVerifiedAt     DateTime?
   employer                       Employer? @relation(fields: [employerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
+  companyId                      String?
+  company                        Company?  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
   @@index([employerId])
+  @@index([companyId])
 }
 
 model ProjectUserAssignment {
@@ -435,11 +440,16 @@ model Supplier {
   plantLocation   String?
   isVatable       Boolean             @default(true)
   isSeedData      Boolean             @default(false)
+  companyId       String?
+  isSharedAuthorized Boolean          @default(false)
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
+  company         Company?            @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   accountsPayable AccountsPayable[]
   purchaseOrders  PurchaseOrder[]
   quotations      SupplierQuotation[]
+
+  @@index([companyId])
 }
 
 model MaterialRequest {
@@ -857,6 +867,12 @@ model Worker {
   employerOwnershipEvidenceRef    String?
   employerOwnershipVerifiedAt     DateTime?
   employer                       Employer? @relation(fields: [employerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  companyId                      String?
+  isSharedAuthorized             Boolean   @default(false)
+  company                        Company?  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([companyId])
 
   @@index([employerId])
 }
@@ -1843,13 +1859,18 @@ model Subcontractor {
   safetyRecords         Json?
   evaluationRating      Int?
   remarks               String?
+  companyId             String?
+  isSharedAuthorized    Boolean                @default(false)
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
+  company               Company?               @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   backCharges           BackCharge[]
   jobOrders             JobOrder[]
   subcontractBillings   SubcontractBilling[]
   packages              SubcontractPackage[]
   subcontractorBOQItems SubcontractorBOQItem[]
+
+  @@index([companyId])
 }
 
 model ProgramOfWorks {
@@ -2176,9 +2197,14 @@ model PayrollBankAccount {
   approvedById            String?
   dateCreated             DateTime                @default(now())
   remarks                 String?
+  companyId               String?
+  isSharedAuthorized      Boolean                 @default(false)
+  company                 Company?                @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   paymentBatches          PaymentBatch[]
   ledgers                 PayrollBankLedger[]
   fundingRequests         PayrollFundingRequest[]
+
+  @@index([companyId])
 }
 
 model PayrollBankLedger {
@@ -3018,6 +3044,9 @@ model Equipment {
   chassisNumber      String?
   engineNumber       String?
   fuelType           String?                 @default("DIESEL")
+  companyId          String?
+  isSharedAuthorized Boolean                 @default(false)
+  company            Company?                @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   aiValidations      EquipmentAIValidation[]
   deployments        EquipmentDeployment[]
   maintenances       EquipmentMaintenance[]
@@ -3026,6 +3055,8 @@ model Equipment {
   fleetEvents        FleetEvent[]
   fleetTrips         FleetTrip[]
   hikvisionDevice    HikvisionDevice?
+
+  @@index([companyId])
 }
 
 model EquipmentDeployment {
@@ -5606,12 +5637,16 @@ model ProjectProfitabilityPolicy {
   isActive               Boolean   @default(true)
   approvedById           String?
   approvedAt             DateTime?
+  companyId              String?
+  isSharedAuthorized     Boolean   @default(false)
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
   project Project? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([projectId])
+  @@index([companyId])
 }
 
 model ProjectCostScenario {
@@ -6014,6 +6049,7 @@ model Employer {
   workers                  Worker[]
   projects                 Project[]
   payrollPeriods           PayrollPeriod[]
+  companies                Company[]
 }
 
 model EmployerPayrollAuthority {
@@ -6214,4 +6250,105 @@ model PaymentIssuanceRequest {
 
   @@index([projectId, status])
   @@index([payableId, status])
+}
+
+model Company {
+  id                            String                       @id @default(cuid())
+  code                          String                       @unique
+  legalName                     String
+  tradeName                     String?
+  logoUrl                       String?
+  secRegistrationNumber         String?
+  tin                           String?
+  taxRegistrationType           String                       @default("VAT")
+  registeredAddress             String?
+  businessAddress               String?
+  contactEmail                  String?
+  contactPhone                  String?
+  authorizedRepresentativesJson Json                         @default("[]")
+  fiscalYearStartMonth          Int                          @default(1)
+  defaultCurrency               String                       @default("PHP")
+  taxConfigJson                 Json                         @default("{}")
+  documentNumberingConfigJson   Json                         @default("{}")
+  approvalPoliciesJson          Json                         @default("{}")
+  status                        String                       @default("ACTIVE")
+  isDefault                     Boolean                      @default(false)
+  employerId                    String?
+  createdById                   String?
+  createdAt                     DateTime                     @default(now())
+  updatedAt                     DateTime                     @updatedAt
+  archivedAt                    DateTime?
+
+  employer                      Employer?                    @relation(fields: [employerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  projects                      Project[]
+  userAssignments               CompanyUserAssignment[]
+  bankAccounts                  CompanyBankAccount[]
+  configurations                SystemConfiguration[]
+  suppliers                     Supplier[]
+  subcontractors                Subcontractor[]
+  equipments                    Equipment[]
+  workers                       Worker[]
+  payrollBankAccounts           PayrollBankAccount[]
+  profitabilityPolicies         ProjectProfitabilityPolicy[]
+
+  @@index([status])
+  @@index([employerId])
+}
+
+model CompanyUserAssignment {
+  id           String   @id @default(cuid())
+  companyId    String
+  userId       String
+  companyRole  String   @default("COMPANY_STAFF")
+  accessLevel  String   @default("STANDARD")
+  status       String   @default("ACTIVE")
+  assignedById String?
+  remarks      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([companyId, userId])
+  @@index([userId, status])
+  @@index([companyId, status])
+}
+
+model CompanyBankAccount {
+  id                       String   @id @default(cuid())
+  companyId                String
+  bankName                 String
+  branchName               String?
+  accountName              String
+  accountNumberMasked      String
+  accountNumberHash        String?
+  accountType              String   @default("CHECKING")
+  currency                 String   @default("PHP")
+  isPrimary                Boolean  @default(false)
+  isActive                 Boolean  @default(true)
+  restrictedToFinanceAdmin Boolean  @default(true)
+  createdById              String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([companyId, isActive])
+}
+
+model SystemConfiguration {
+  id          String   @id @default(cuid())
+  scopeType   String   @default("SYSTEM_WIDE")
+  companyId   String?
+  sectionKey  String
+  configJson  Json     @default("{}")
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([scopeType, sectionKey])
+  @@index([companyId, sectionKey])
 }

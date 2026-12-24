@@ -38,16 +38,18 @@ export async function getFinancialReport() {
   const __session = await verifySession();
   const sessionId = __session?.id || '';
   const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const activeCompanyId = cookieStore.get('activeCompanyId')?.value || null;
 
   // Call the AWS backend through the fetchWithAuth proxy
   const response = await fetchWithAuth('/reportActions/getFinancialReport', {
     method: 'POST',
-    body: JSON.stringify({ sessionId, activeProjectId })
+    body: JSON.stringify({ sessionId, activeProjectId, activeCompanyId })
   });
 
-  // Return all reconciled report totals including supplier/subcontract payable breakdown
+  // Return all reconciled report totals including company-level breakdown & supplier/subcontract payables
   return {
     projectFinancials: response.projectFinancials,
+    companyBreakdown: response.companyBreakdown ?? [],
     globalOutstandingPayables: response.globalOutstandingPayables,
     globalSupplierPayables: response.globalSupplierPayables ?? 0,
     globalSubcontractPayables: response.globalSubcontractPayables ?? 0
@@ -60,10 +62,11 @@ export async function getProjectReport() {
   const __session = await verifySession();
   const sessionId = __session?.id || '';
   const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const activeCompanyId = cookieStore.get('activeCompanyId')?.value || null;
 
   const response = await fetchWithAuth('/reportActions/getProjectReport', {
     method: 'POST',
-    body: JSON.stringify({ sessionId, activeProjectId })
+    body: JSON.stringify({ sessionId, activeProjectId, activeCompanyId })
   });
 
   // The backend is expected to return { success: true, data: reportArray }
@@ -76,10 +79,11 @@ export async function getInventoryReport() {
   const __session = await verifySession();
   const sessionId = __session?.id || '';
   const activeProjectId = cookieStore.get('activeProjectId')?.value || null;
+  const activeCompanyId = cookieStore.get('activeCompanyId')?.value || null;
 
   const response = await fetchWithAuth('/reportActions/getInventoryReport', {
     method: 'POST',
-    body: JSON.stringify({ sessionId, activeProjectId })
+    body: JSON.stringify({ sessionId, activeProjectId, activeCompanyId })
   });
 
   // The backend is expected to return { success: true, data: reportArray }

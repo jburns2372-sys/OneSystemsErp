@@ -194,6 +194,7 @@ export async function getCompanyOverview(projectId?: string) {
 
     const overviewSelect = {
       id: true,
+      companyId: true,
       status: true,
       contractAmount: true,
       vatRate: true,
@@ -342,9 +343,16 @@ export async function getCompanyOverview(projectId?: string) {
 
     const ACTIVE_EXEC_STATUSES = ['ACTIVE', 'ONGOING', 'STARTED', 'PLANNING'];
     const isAllScope = isConsolidatedScopeValue(projectId);
+    const rawActiveCompanyId = ((await cookies()).get('activeCompanyId')?.value || '').trim();
+    const activeCompanyId =
+      rawActiveCompanyId && !['ALL', 'ALL_COMPANIES'].includes(rawActiveCompanyId.toUpperCase())
+        ? rawActiveCompanyId
+        : null;
     const projectFilter: any = { status: { in: ACTIVE_EXEC_STATUSES } };
     if (!isAllScope && projectId) {
       projectFilter.id = projectId;
+    } else if (activeCompanyId) {
+      projectFilter.companyId = activeCompanyId;
     }
     if (!isSuperAdmin) {
       projectFilter.userAssignments = {
@@ -372,8 +380,9 @@ export async function getCompanyOverview(projectId?: string) {
           if (!isAllScope && projectId && pid !== projectId) return null;
           const row = await prisma.project.findUnique({ where: { id: pid }, select: overviewSelect });
           if (!row) return null;
-          // In consolidated scope, exclude ARCHIVED projects; when a specific project is selected, allow viewing it
+          // In consolidated scope, exclude ARCHIVED projects & respect activeCompanyId filter
           if (isAllScope && !ACTIVE_EXEC_STATUSES.includes(String(row.status || '').toUpperCase())) return null;
+          if (isAllScope && activeCompanyId && row.companyId !== activeCompanyId) return null;
           return row;
         },
         fetchAllNonRls: () =>
@@ -667,6 +676,8 @@ export async function getProjectPortfolio() {
     const portfolioSelect = {
       id: true,
       name: true,
+      companyId: true,
+      company: { select: { id: true, code: true, legalName: true } },
       contractNumber: true,
       client: true,
       status: true,
@@ -793,7 +804,14 @@ export async function getProjectPortfolio() {
           }),
       }
     );
-    const projects = [...discoveredPortfolio.projects].sort((a, b) => (b.contractAmount || 0) - (a.contractAmount || 0));
+    const rawPortfolioCid = ((await cookies()).get('activeCompanyId')?.value || '').trim();
+    const activePortfolioCid =
+      rawPortfolioCid && !['ALL', 'ALL_COMPANIES'].includes(rawPortfolioCid.toUpperCase())
+        ? rawPortfolioCid
+        : null;
+    const projects = [...discoveredPortfolio.projects]
+      .filter((p: any) => !activePortfolioCid || p.companyId === activePortfolioCid)
+      .sort((a, b) => (b.contractAmount || 0) - (a.contractAmount || 0));
 
     const result = projects.map((p: any) => {
       const totalVOs = (p.variationOrders || []).reduce((sum: number, vo: any) => sum + Number(vo.netVariationAmount || 0), 0);

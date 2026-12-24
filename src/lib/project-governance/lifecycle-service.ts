@@ -295,6 +295,8 @@ export async function getGovernanceWorkspaceContext() {
               status: true,
               contractAmount: true,
               uboqGovernanceEnabled: true,
+              companyId: true,
+              company: { select: { id: true, code: true, legalName: true } },
               userAssignments: {
                 where: { userId: actor.id, assignmentStatus: { in: ['active', 'ACTIVE'] } },
                 select: { projectRole: true, accessLevel: true },
@@ -312,6 +314,9 @@ export async function getGovernanceWorkspaceContext() {
             status: p.status,
             contractAmount: p.contractAmount,
             uboqGovernanceEnabled: p.uboqGovernanceEnabled,
+            companyId: p.companyId ?? null,
+            companyCode: p.company?.code ?? null,
+            companyName: p.company?.legalName ?? null,
           };
         },
         fetchAllNonRls: async (isGlobalAdmin) => {
@@ -328,9 +333,26 @@ export async function getGovernanceWorkspaceContext() {
                   },
                 },
             orderBy: { createdAt: 'desc' },
-            select: { id: true, name: true, status: true, contractAmount: true, uboqGovernanceEnabled: true },
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              contractAmount: true,
+              uboqGovernanceEnabled: true,
+              companyId: true,
+              company: { select: { id: true, code: true, legalName: true } },
+            },
           });
-          return rows;
+          return rows.map((p) => ({
+            id: p.id,
+            name: p.name,
+            status: p.status,
+            contractAmount: p.contractAmount,
+            uboqGovernanceEnabled: p.uboqGovernanceEnabled,
+            companyId: p.companyId ?? null,
+            companyCode: p.company?.code ?? null,
+            companyName: p.company?.legalName ?? null,
+          }));
         },
       }
     ),

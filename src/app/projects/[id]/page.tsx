@@ -45,7 +45,10 @@ import ProjectReportsTab from './ProjectReportsTab';
 import ProjectAuditTrailTab from './ProjectAuditTrailTab';
 import ProjectAIAssistantTab from './ProjectAIAssistantTab';
 import ProjectStatusOverride from './ProjectStatusOverride';
-import { ErpActionMenu, ErpSetupStepper, type SetupStepItem } from '@/components/erp';
+import ProjectWorkspaceActionsMenu from './ProjectWorkspaceActionsMenu';
+import { ErpSetupStepper, type SetupStepItem } from '@/components/erp';
+import { listAuthorizedCompanies } from '@/lib/company-scope';
+import { listEligibleProjectManagers } from '@/lib/projects/manager-eligibility';
 
 // V5.0 Consolidated 5-Group Project Workspace Navigation (replaces 7 groups + 4 noisy header pills)
 // Preserves 100% of legacy ?tab= deep links!
@@ -154,6 +157,7 @@ export default async function ProjectDetailsPage({
       prisma.project.findUnique({
         where: { id },
         include: {
+          company: { select: { id: true, code: true, legalName: true } },
           manager: { select: { id: true, name: true, email: true, role: true } },
           materialRequests: true,
           awardedBoqItems: { orderBy: { createdAt: 'asc' } },
@@ -563,6 +567,18 @@ export default async function ProjectDetailsPage({
     },
   ];
 
+  const isGlobalSuperAdmin = ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(actor.role.toUpperCase());
+  const canEditProject =
+    isGlobalSuperAdmin ||
+    ['PROJECT_DIRECTOR', 'PROJECT_MANAGER'].includes(actor.role.toUpperCase());
+  const canAssignManager = isGlobalSuperAdmin || actor.role.toUpperCase() === 'PROJECT_DIRECTOR';
+  const [companyListRes, eligibleMgrs] = await Promise.all([
+    canEditProject
+      ? listAuthorizedCompanies(actor).catch(() => ({ companies: [], isGlobalAdmin: false, usedDiscoveryRpc: false }))
+      : Promise.resolve({ companies: [], isGlobalAdmin: false, usedDiscoveryRpc: false }),
+    canAssignManager ? listEligibleProjectManagers(prisma).catch(() => []) : Promise.resolve([]),
+  ]);
+
   return (
     <div className="erp-page" data-testid="project-workspace-page">
       {/* Compact Single-Row Project Workspace Header (removes duplicate Back button & 4 loud header pills) */}
@@ -591,6 +607,11 @@ export default async function ProjectDetailsPage({
             <ProjectStatusOverride projectId={project.id} currentStatus={project.status} />
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', marginTop: '5px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            {(project as any).company?.legalName && (
+              <span data-testid="project-workspace-company">
+                <strong>Contractor:</strong> {(project as any).company.legalName} ({(project as any).company.code})
+              </span>
+            )}
             <span><strong>PM:</strong> {effectiveProjectManager?.name || 'Unassigned'}</span>
             {project.location && <span><strong>Site:</strong> {project.location}</span>}
             {project.startDate && (
@@ -616,19 +637,29 @@ export default async function ProjectDetailsPage({
             </div>
           </div>
 
-          <ErpActionMenu
-            label="Project Tools"
-            variant="secondary"
-            size="sm"
-            testId="project-tools-menu"
-            items={[
-              { id: 'scheduling', label: 'WBS / Gantt / PERT-CPM Schedule', href: `/projects/${project.id}/scheduling` },
-              { id: 'doc-intake', label: 'Document Vault & Intake', href: `/projects/${project.id}/documents`, badge: `${projectSourceDocs.length}` },
-              { id: 'uboq-workbench', label: 'BOQ Verification Workbench', href: `/projects/${project.id}/uboq`, dividerBefore: true },
-              { id: 'uboq-templates', label: 'Universal BOQ Reports (T0–T12)', href: `/projects/${project.id}/uboq/templates` },
-              { id: 'mrf-create', label: 'Create Material Request (MRF)', href: `/material-requests/create?projectId=${encodeURIComponent(project.id)}`, dividerBefore: true },
-              { id: 'collections', label: 'Project Collections (AR)', href: `/collections?projectId=${encodeURIComponent(project.id)}` },
-            ]}
+          <ProjectWorkspaceActionsMenu
+            project={{
+              id: project.id,
+              name: project.name,
+              client: project.client ?? null,
+              location: project.location ?? null,
+              contractNumber: project.contractNumber ?? null,
+              projectCategory: project.projectCategory ?? null,
+              description: cleanDescription || null,
+              managerId: project.managerId ?? effectiveProjectManager?.id ?? null,
+              companyId: (project as any).companyId ?? null,
+            }}
+            docCount={projectSourceDocs.length}
+            companies={companyListRes.companies.map((c) => ({
+              id: c.id,
+              code: c.code,
+              legalName: c.legalName,
+              status: c.status,
+            }))}
+            managers={eligibleMgrs.map((m) => ({ id: m.id, name: m.name, role: m.role }))}
+            canEditProject={canEditProject}
+            canAssignManager={canAssignManager}
+            isGlobalSuperAdmin={isGlobalSuperAdmin}
           />
         </div>
       </header>

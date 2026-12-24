@@ -1,6 +1,7 @@
 export const CONSOLIDATED_COMPANY_SCOPE = 'ALL_COMPANY' as const;
 export const CONSOLIDATED_ASSIGNED_SCOPE = 'ALL_ASSIGNED' as const;
 export const LEGACY_ALL_SCOPE = 'ALL' as const;
+export const ALL_COMPANIES_SCOPE = 'ALL_COMPANIES' as const;
 
 export type ProjectScopeMode = 'ALL_COMPANY' | 'ALL_ASSIGNED' | 'PROJECT';
 
@@ -8,12 +9,20 @@ export interface ProjectOptionSummary {
   id: string;
   name: string;
   status: string;
+  companyId?: string | null;
+  companyCode?: string | null;
+  companyName?: string | null;
   contractNumber?: string | null;
   location?: string | null;
   contractAmount?: number;
   originalContractDuration?: number | null;
   startDate?: Date | string | null;
   endDate?: Date | string | null;
+}
+
+export function isAllCompaniesScopeValue(raw?: string | null): boolean {
+  const normalized = (raw ?? '').trim().toUpperCase();
+  return normalized === '' || normalized === 'ALL' || normalized === ALL_COMPANIES_SCOPE;
 }
 
 const CONSOLIDATED_SET = new Set<string>([

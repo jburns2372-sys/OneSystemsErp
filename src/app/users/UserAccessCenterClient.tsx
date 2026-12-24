@@ -44,6 +44,8 @@ export default function UserAccessCenterClient({
   modules,
   permissions,
   assignments,
+  companyAssignments = [],
+  companies = [],
   projects,
   auditLogs,
   currentAdminId,
@@ -55,6 +57,8 @@ export default function UserAccessCenterClient({
   modules: any[];
   permissions: any[];
   assignments: any[];
+  companyAssignments?: any[];
+  companies?: Array<{ id: string; code: string; legalName: string }>;
   projects: Array<{ id: string; name: string; contractNumber?: string | null; status?: string | null }>;
   auditLogs: any[];
   currentAdminId: string;
@@ -83,6 +87,16 @@ export default function UserAccessCenterClient({
     }
     return map;
   }, [assignments]);
+
+  const companyAssignmentsByUser = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const ca of companyAssignments) {
+      const list = map.get(ca.userId) || [];
+      list.push(ca);
+      map.set(ca.userId, list);
+    }
+    return map;
+  }, [companyAssignments]);
 
   const metrics = useMemo(() => {
     const active = users.filter((u) => String(u.status || 'ACTIVE').toUpperCase() === 'ACTIVE').length;
@@ -187,6 +201,25 @@ export default function UserAccessCenterClient({
           <ErpStatusBadge label={formatRoleLabel(u.role)} tone="info" size="xs" />
         </span>
       ),
+    },
+    {
+      key: 'companies',
+      label: 'Contractor Companies',
+      render: (u) => {
+        const isGlobal = ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(String(u.role || '').toUpperCase());
+        const activeC = (companyAssignmentsByUser.get(u.id) || []).filter((c) => String(c.status || '').toUpperCase() === 'ACTIVE');
+        if (isGlobal) {
+          return <span style={{ color: '#67e8f9', fontSize: '0.76rem', fontWeight: 600 }}>All Companies ({companies.length || 'Global'})</span>;
+        }
+        if (activeC.length === 0) {
+          return <span style={{ color: '#94a3b8', fontSize: '0.76rem' }}>None</span>;
+        }
+        return (
+          <span style={{ fontSize: '0.76rem', color: '#e2e8f0' }}>
+            {activeC.map((c) => c.company?.code || c.company?.legalName || 'Company').join(', ')}
+          </span>
+        );
+      },
     },
     {
       key: 'projects',

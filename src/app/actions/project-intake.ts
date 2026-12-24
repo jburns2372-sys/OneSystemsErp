@@ -19,6 +19,8 @@ import {
   canActorAssignProjectManager,
   validateSelectedProjectManager,
 } from '@/lib/projects/manager-eligibility';
+import { assertActorAuthorizedForCompany, listAuthorizedCompanies } from '@/lib/company-scope';
+import { revalidatePath } from 'next/cache';
 
 export type ProjectCreateResult =
   | {
@@ -272,9 +274,19 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
   const contractNumber = String(formData.get('contractNumber') ?? '').trim();
   const sector = String(formData.get('sector') ?? '').trim();
   const description = String(formData.get('description') ?? '').trim();
+  const rawCompanyId = String(formData.get('companyId') ?? '').trim();
   const employerId = String(formData.get('employerId') ?? '').trim() || null;
   const submissionToken = String(formData.get('submissionToken') ?? '').trim();
   const confirmSimilarName = String(formData.get('confirmSimilarName') ?? '').trim().toLowerCase() === 'true';
+
+  if (!rawCompanyId) {
+    return { error: 'Select the responsible Contractor Company for this project.' };
+  }
+  const companyCheck = await assertActorAuthorizedForCompany(actor, rawCompanyId, { requireActive: true });
+  if (!companyCheck.ok) {
+    return { error: companyCheck.error };
+  }
+  const validatedCompanyId = companyCheck.company.id;
 
   // Optional Section B (Project Manager) & Section C (Project Timeline)
   const rawManagerId = String(formData.get('managerId') ?? '').trim();
@@ -428,16 +440,21 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
           ${projectId}, ${name}, ${client || null}, ${location || null},
           ${contractNumber || null}, ${sector}, ${description || null})`;
 
-        // Atomically persist validated manager and/or initial proposed timeline within
-        // the exact same signed RLS transaction so partial failures always roll back.
+        // Atomically persist authoritative contractor company, validated manager, and initial timeline
+        // within the exact same signed RLS transaction so partial failures always roll back.
+        const updateData: {
+          companyId: string;
+          contractor: string;
+          managerId?: string;
+          startDate?: Date;
+          endDate?: Date;
+          originalContractDuration?: number;
+          originalCompletionDate?: Date;
+        } = {
+          companyId: validatedCompanyId,
+          contractor: companyCheck.company.legalName,
+        };
         if (hasExtendedProfileFields) {
-          const updateData: {
-            managerId?: string;
-            startDate?: Date;
-            endDate?: Date;
-            originalContractDuration?: number;
-            originalCompletionDate?: Date;
-          } = {};
           if (validatedManagerId) {
             updateData.managerId = validatedManagerId;
           }
@@ -453,6 +470,8 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
             // until an authorized schedule revision or time extension occurs.
             updateData.endDate = timeline.targetCompletionDate;
           }
+        }
+        if (tx.project && typeof tx.project.update === 'function') {
           await tx.project.update({
             where: { id: projectId },
             data: updateData,
@@ -503,4 +522,134 @@ export async function createProjectProfile(formData: FormData): Promise<ProjectC
   }
 
   return work;
+}
+
+export async function updateProjectProfile(input: {
+  projectId: string;
+  name: string;
+  client?: string | null;
+  location?: string | null;
+  contractNumber?: string | null;
+  sector?: string;
+  description?: string | null;
+  managerId?: string | null;
+  companyId?: string | null;
+}): Promise<{ success: boolean; error?: string }> {
+  const actor = await verifyOperationalSession();
+  if (!actor) return { success: false, error: 'Please sign in again.' };
+
+  try {
+    const cookieStore = await cookies();
+    const rawSim = cookieStore.get('simulatedRole')?.value || null;
+    const accessContext = resolveEffectiveHeaderAccessContext(actor.role, rawSim);
+    if (accessContext.isSimulating) {
+      return { success: false, error: 'Editing projects is disabled while Role Preview is active.' };
+    }
+  } catch {
+    // non-request context
+  }
+
+  const mayEdit = await prisma.rolePermission.findFirst({
+    where: {
+      moduleName: 'PROJECT_MANAGEMENT',
+      OR: [{ canEditDraft: true }, { canApprove: true }],
+      role: { roleCode: actor.role, isActive: true },
+    },
+    select: { id: true },
+  });
+  if (!mayEdit && !['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PROJECT_DIRECTOR'].includes(actor.role.toUpperCase())) {
+    return { success: false, error: 'Your role is not authorized to edit project profiles.' };
+  }
+
+  const projectId = String(input.projectId || '').trim();
+  const name = String(input.name || '').trim();
+  if (!projectId) return { success: false, error: 'Project ID is required.' };
+  if (name.length < 3 || name.length > 180) {
+    return { success: false, error: 'Project name must be 3–180 characters.' };
+  }
+
+  const sector = input.sector ? String(input.sector).trim().toUpperCase() : undefined;
+  if (sector && !['GOVERNMENT', 'CORPORATE', 'PRIVATE'].includes(sector)) {
+    return { success: false, error: 'Invalid sector value.' };
+  }
+
+  let validatedManagerId: string | null | undefined = undefined;
+  if (input.managerId !== undefined) {
+    const trimmedMgr = String(input.managerId || '').trim();
+    if (!trimmedMgr) {
+      validatedManagerId = null;
+    } else {
+      const canAssign = await canActorAssignProjectManager(prisma, { role: actor.role });
+      if (!canAssign) {
+        return { success: false, error: 'Your role cannot reassign the Project Manager.' };
+      }
+      const mgrCheck = await validateSelectedProjectManager(prisma, trimmedMgr);
+      if ('error' in mgrCheck) return { success: false, error: mgrCheck.error };
+      validatedManagerId = mgrCheck.manager.id;
+    }
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await applyProjectRlsSessionVars(tx, {
+        projectId,
+        userId: actor.userId,
+        sessionVersion: actor.sessionVersion,
+      });
+
+      const existing = await tx.project.findUnique({
+        where: { id: projectId },
+        select: { id: true, name: true, companyId: true, client: true, location: true, contractNumber: true, projectCategory: true, managerId: true },
+      });
+      if (!existing) {
+        throw new Error('Project not found or you do not have access to edit this project.');
+      }
+
+      const updateData: Record<string, any> = {
+        name,
+        client: input.client !== undefined ? (input.client?.trim() || null) : undefined,
+        location: input.location !== undefined ? (input.location?.trim() || null) : undefined,
+        contractNumber: input.contractNumber !== undefined ? (input.contractNumber?.trim() || null) : undefined,
+        projectCategory: sector ?? undefined,
+        description: input.description !== undefined ? (input.description?.trim() || null) : undefined,
+      };
+      if (validatedManagerId !== undefined) {
+        updateData.managerId = validatedManagerId;
+      }
+
+      // Company ownership transfer requires explicit Super Administrator authority + active target company
+      if (input.companyId && input.companyId !== existing.companyId) {
+        if (!['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(actor.role.toUpperCase())) {
+          throw new Error('Only a System/Super Administrator can transfer project company ownership.');
+        }
+        const { companies } = await listAuthorizedCompanies(actor);
+        const targetComp = companies.find((c) => c.id === input.companyId && String(c.status).toUpperCase() === 'ACTIVE');
+        if (!targetComp) {
+          throw new Error('Target contractor company must be registered and ACTIVE.');
+        }
+        updateData.companyId = targetComp.id;
+        updateData.contractor = targetComp.legalName;
+      }
+
+      await tx.project.update({ where: { id: projectId }, data: updateData });
+      await tx.auditLog.create({
+        data: {
+          userId: actor.userId,
+          userRole: actor.role,
+          moduleName: 'PROJECT_MANAGEMENT',
+          actionType: 'PROJECT_PROFILE_UPDATE',
+          transactionId: projectId,
+          oldValue: JSON.stringify({ name: existing.name, companyId: existing.companyId, managerId: existing.managerId }),
+          newValue: JSON.stringify({ name, companyId: updateData.companyId ?? existing.companyId, managerId: updateData.managerId ?? existing.managerId }),
+        },
+      });
+    });
+
+    revalidatePath('/projects');
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath('/', 'layout');
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to update project profile.' };
+  }
 }

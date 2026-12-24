@@ -20,6 +20,9 @@ export default async function Topbar() {
     project: {
       name: string;
       status: string;
+      companyId?: string | null;
+      companyCode?: string | null;
+      companyName?: string | null;
       contractNumber?: string | null;
       location?: string | null;
       contractAmount: number;
@@ -28,9 +31,18 @@ export default async function Topbar() {
     projectRole: string;
     accessLevel: string;
   }> = [];
+  let authorizedCompanies: Array<{
+    id: string;
+    code: string;
+    legalName: string;
+    status: string;
+  }> = [];
   let accessContext = resolveEffectiveHeaderAccessContext(null, null);
   let activeScopeValue = 'ALL_ASSIGNED';
   let activeProjectId: string | null = null;
+  let activeCompanyId: string | null = null;
+  let companyScopeValue = 'ALL_COMPANIES';
+  let canViewAllCompaniesOption = false;
   let staleCookieDetected = false;
 
   if (sessionId) {
@@ -41,12 +53,24 @@ export default async function Topbar() {
       const scope = await resolveAuthoritativeProjectScope();
       activeScopeValue = scope.scopeValue;
       activeProjectId = scope.activeProjectId;
+      activeCompanyId = scope.activeCompanyId;
+      companyScopeValue = scope.companyScope.scopeValue;
+      canViewAllCompaniesOption = scope.companyScope.canViewAllCompaniesOption;
       staleCookieDetected = scope.staleCookieDetected;
+      authorizedCompanies = scope.authorizedCompanies.map((c) => ({
+        id: c.id,
+        code: c.code,
+        legalName: c.legalName,
+        status: c.status,
+      }));
       assignments = scope.authorizedProjects.map((p) => ({
         projectId: p.id,
         project: {
           name: p.name,
           status: p.status,
+          companyId: p.companyId ?? null,
+          companyCode: p.companyCode ?? null,
+          companyName: p.companyName ?? null,
           contractNumber: p.contractNumber ?? null,
           location: p.location ?? null,
           contractAmount: p.contractAmount ?? 0,
@@ -80,6 +104,10 @@ export default async function Topbar() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap' }}>
 
             <ActiveProjectSelector
+              companies={authorizedCompanies}
+              activeCompanyId={activeCompanyId}
+              companyScopeValue={companyScopeValue}
+              canViewAllCompaniesOption={canViewAllCompaniesOption}
               assignments={assignments}
               activeProjectId={activeProjectId}
               activeScopeValue={activeScopeValue}

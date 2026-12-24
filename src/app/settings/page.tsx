@@ -1,96 +1,201 @@
-'use client';
-
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { toast } from 'sonner';
-import { useState, useEffect } from 'react';
-import { getCurrentUserRole } from '@/app/actions/systemResetActions';
-import ProjectGovernancePanel from './ProjectGovernancePanel';
-import { ErpModuleShell } from '@/components/erp';
+import { verifyOperationalSession } from '@/lib/dal/auth';
+import { prisma } from '@/lib/prisma';
+import { listAuthorizedCompanies, withCompanyRlsContext } from '@/lib/company-scope';
+import { listAuthorizedProjects } from '@/lib/uboq/project-discovery';
+import SettingsWorkspaceClient, {
+  type SettingsSectionId,
+  type SystemConfigRow,
+} from './SettingsWorkspaceClient';
+import type { CompanyWorkspaceRecord } from './CompanyManagementSection';
 
-export default function SettingsPage() {
-  const [loading, setLoading] = useState(false);
-  const [userRole, setUserRole] = useState<string | null>(null);
+export const dynamic = 'force-dynamic';
 
-  useEffect(() => {
-    getCurrentUserRole().then((role) => setUserRole(role));
-  }, []);
+const VALID_SECTIONS = new Set<SettingsSectionId>([
+  'companies',
+  'general',
+  'business',
+  'lifecycle',
+  'backup',
+  'notifications',
+]);
 
-  const handleSave = () => {
-    setLoading(true);
-    setTimeout(() => {
-      toast.success('System settings saved successfully.');
-      setLoading(false);
-    }, 300);
-  };
+const VALID_OPS = new Set(['RESET_TRANSACTIONS', 'DELETE_PROJECT', 'ARCHIVE_PROJECT', 'RECOVER_PROJECT']);
+const BANK_READER_ROLES = new Set([
+  'SUPER_ADMIN',
+  'SYSTEM_ADMIN',
+  'PRESIDENT',
+  'VP_OPERATIONS',
+  'PROJECT_DIRECTOR',
+  'DIRECTORS',
+  'FINANCE_OFFICER',
+  'ACCOUNTANT',
+]);
 
-  const isAdmin = userRole === 'SUPER_ADMIN' || userRole === 'SYSTEM_ADMIN';
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ section?: string; projectId?: string; op?: string }>;
+}) {
+  const actor = await verifyOperationalSession();
+  if (!actor) {
+    redirect('/login');
+  }
+
+  const sp = await searchParams;
+  const rawSection = String(sp?.section || '').trim().toLowerCase() as SettingsSectionId;
+  const initialSection: SettingsSectionId = VALID_SECTIONS.has(rawSection) ? rawSection : 'companies';
+  const initialProjectId = sp?.projectId ? String(sp.projectId).trim() : null;
+  const rawOp = sp?.op ? String(sp.op).trim().toUpperCase() : '';
+  const initialOperation = VALID_OPS.has(rawOp) ? (rawOp as any) : null;
+
+  const roleUpper = actor.role.toUpperCase();
+  const isGlobalSuperAdmin = ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(roleUpper);
+
+  // Check whether actor is authorized for Settings (Global Admin, Company Admin, or Project Director for lifecycle)
+  const { companies: authorizedCompanies } = await listAuthorizedCompanies(actor).catch(() => ({
+    companies: [],
+    isGlobalAdmin: false,
+    usedDiscoveryRpc: false,
+  }));
+  const isAnyCompanyAdmin = authorizedCompanies.some((c) => c.companyRole === 'COMPANY_ADMIN');
+  const isProjectDirector = ['PROJECT_DIRECTOR', 'DIRECTORS'].includes(roleUpper);
+
+  if (!isGlobalSuperAdmin && !isAnyCompanyAdmin && !isProjectDirector && initialSection !== 'lifecycle') {
+    return (
+      <div className="erp-card" style={{ maxWidth: '680px', margin: '32px auto' }} data-testid="settings-access-restricted">
+        <h1 style={{ margin: '0 0 8px', color: '#fca5a5', fontSize: '1.2rem' }}>Settings Access Restricted</h1>
+        <p className="erp-empty-inline" style={{ lineHeight: 1.55 }}>
+          System and Company Settings are restricted to System Administrators, Company Administrators, and assigned Project Directors (for Project Lifecycle Management).
+        </p>
+        <div style={{ marginTop: '14px', display: 'flex', gap: '8px' }}>
+          <Link href="/projects" className="erp-btn erp-btn-secondary erp-btn-sm">Return to Projects</Link>
+          <Link href="/settings?section=lifecycle" className="erp-btn erp-btn-ghost erp-btn-sm">View Lifecycle Policy</Link>
+        </div>
+      </div>
+    );
+  }
+
+  const canViewBankAccounts = BANK_READER_ROLES.has(roleUpper) || isAnyCompanyAdmin;
+
+  const [companyDetails, configs, projDisc, assignableUsers] = await Promise.all([
+    withCompanyRlsContext(actor, () =>
+      prisma.company.findMany({
+        include: {
+          userAssignments: {
+            include: { user: { select: { id: true, name: true, email: true, role: true } } },
+            orderBy: { createdAt: 'desc' },
+          },
+          bankAccounts: canViewBankAccounts
+            ? {
+                select: {
+                  id: true,
+                  bankName: true,
+                  branchName: true,
+                  accountName: true,
+                  accountNumberMasked: true,
+                  accountType: true,
+                  currency: true,
+                  isPrimary: true,
+                  isActive: true,
+                },
+                orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
+              }
+            : false,
+        },
+        orderBy: [{ isDefault: 'desc' }, { legalName: 'asc' }],
+      })
+    ).catch(() => []),
+    withCompanyRlsContext(actor, () =>
+      prisma.systemConfiguration.findMany({ orderBy: { sectionKey: 'asc' } })
+    ).catch(() => []),
+    listAuthorizedProjects(
+      prisma,
+      { userId: actor.userId, sessionVersion: actor.sessionVersion },
+      {
+        fetchById: (pid) =>
+          prisma.project.findUnique({
+            where: { id: pid },
+            select: { id: true, name: true, contractNumber: true, status: true, contractAmount: true, companyId: true },
+          }),
+        fetchAllNonRls: () =>
+          prisma.project.findMany({
+            select: { id: true, name: true, contractNumber: true, status: true, contractAmount: true, companyId: true },
+          }),
+      }
+    ).catch(() => ({ projects: [] as any[] })),
+    isGlobalSuperAdmin || isAnyCompanyAdmin
+      ? prisma.user
+          .findMany({
+            where: { status: 'ACTIVE' },
+            select: { id: true, name: true, email: true, role: true },
+            orderBy: { name: 'asc' },
+            take: 200,
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  const projectsByCompany = new Map<string, any[]>();
+  for (const p of projDisc.projects) {
+    if (!p?.companyId) continue;
+    const list = projectsByCompany.get(p.companyId) || [];
+    list.push({
+      id: p.id,
+      name: p.name,
+      contractNumber: p.contractNumber ?? null,
+      status: p.status,
+      contractAmount: Number(p.contractAmount || 0),
+    });
+    projectsByCompany.set(p.companyId, list);
+  }
+
+  const mappedCompanies: CompanyWorkspaceRecord[] = (companyDetails as any[]).map((c) => ({
+    id: c.id,
+    code: c.code,
+    legalName: c.legalName,
+    tradeName: c.tradeName ?? null,
+    logoUrl: c.logoUrl ?? null,
+    secRegistrationNumber: c.secRegistrationNumber ?? null,
+    tin: c.tin ?? null,
+    taxRegistrationType: c.taxRegistrationType || 'VAT',
+    registeredAddress: c.registeredAddress ?? null,
+    businessAddress: c.businessAddress ?? null,
+    contactEmail: c.contactEmail ?? null,
+    contactPhone: c.contactPhone ?? null,
+    authorizedRepresentativesJson: Array.isArray(c.authorizedRepresentativesJson) ? c.authorizedRepresentativesJson : [],
+    fiscalYearStartMonth: c.fiscalYearStartMonth || 1,
+    defaultCurrency: c.defaultCurrency || 'PHP',
+    taxConfigJson: (c.taxConfigJson && typeof c.taxConfigJson === 'object' ? c.taxConfigJson : {}) as Record<string, any>,
+    documentNumberingConfigJson: (c.documentNumberingConfigJson && typeof c.documentNumberingConfigJson === 'object' ? c.documentNumberingConfigJson : {}) as Record<string, any>,
+    approvalPoliciesJson: (c.approvalPoliciesJson && typeof c.approvalPoliciesJson === 'object' ? c.approvalPoliciesJson : {}) as Record<string, any>,
+    status: c.status,
+    isDefault: Boolean(c.isDefault),
+    projects: projectsByCompany.get(c.id) || [],
+    userAssignments: Array.isArray(c.userAssignments) ? c.userAssignments : [],
+    bankAccounts: Array.isArray(c.bankAccounts) ? c.bankAccounts : [],
+  }));
+
+  const mappedConfigs: SystemConfigRow[] = (configs as any[]).map((cfg) => ({
+    id: cfg.id,
+    scopeType: cfg.scopeType === 'COMPANY' ? 'COMPANY' : 'SYSTEM_WIDE',
+    companyId: cfg.companyId ?? null,
+    sectionKey: cfg.sectionKey,
+    configJson: (cfg.configJson && typeof cfg.configJson === 'object' ? cfg.configJson : {}) as Record<string, any>,
+  }));
 
   return (
-    <ErpModuleShell
-      title="Settings & Governance"
-      subtitle="Application configuration, user administration links, security operations, and governed project lifecycle management."
-      breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Settings' }]}
-      testId="settings-page"
-      actions={
-        isAdmin ? (
-          <button type="button" className="erp-btn erp-btn-primary erp-btn-sm" onClick={handleSave} disabled={loading}>
-            {loading ? 'Saving…' : 'Save Changes'}
-          </button>
-        ) : undefined
-      }
-    >
-      {/* Consistent cross-links between Users, SOC, and Compliance Reports (§20) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px' }}>
-        <Link href="/users" className="erp-card" style={{ textDecoration: 'none', borderTop: '2px solid #22d3ee' }}>
-          <h3 style={{ margin: 0, fontSize: '0.94rem', color: 'var(--text-primary)' }}>User &amp; Access Management</h3>
-          <p className="erp-empty-inline">Directory, roles matrix, project assignments, and account lifecycle.</p>
-          <span style={{ color: '#22d3ee', fontSize: '0.78rem', fontWeight: 700 }}>Open Users →</span>
-        </Link>
-        <Link href="/admin/security" className="erp-card" style={{ textDecoration: 'none', borderTop: '2px solid #a78bfa' }}>
-          <h3 style={{ margin: 0, fontSize: '0.94rem', color: 'var(--text-primary)' }}>Security Operations Center</h3>
-          <p className="erp-empty-inline">Monitoring, alerts, session integrity, and security posture.</p>
-          <span style={{ color: '#a78bfa', fontSize: '0.78rem', fontWeight: 700 }}>Open Security (SOC) →</span>
-        </Link>
-        <Link href="/reports?group=compliance" className="erp-card" style={{ textDecoration: 'none', borderTop: '2px solid #34d399' }}>
-          <h3 style={{ margin: 0, fontSize: '0.94rem', color: 'var(--text-primary)' }}>Compliance &amp; Audit Reports</h3>
-          <p className="erp-empty-inline">Document registers, user directory, assignments, and audit trails.</p>
-          <span style={{ color: '#34d399', fontSize: '0.78rem', fontWeight: 700 }}>Open Reports →</span>
-        </Link>
-        <Link href="/system-audit" className="erp-card" style={{ textDecoration: 'none', borderTop: '2px solid #fbbf24' }}>
-          <h3 style={{ margin: 0, fontSize: '0.94rem', color: 'var(--text-primary)' }}>System Audit Trail</h3>
-          <p className="erp-empty-inline">Immutable record of system changes and workflow approvals.</p>
-          <span style={{ color: '#fbbf24', fontSize: '0.78rem', fontWeight: 700 }}>Open Audit Trail →</span>
-        </Link>
-      </div>
-
-      {userRole === 'SUPER_ADMIN' && (
-        <section className="erp-card">
-          <h2 className="erp-section-title">General Configuration</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              COMPANY NAME
-              <input type="text" defaultValue="JEJORS CONSTRUCTION CORPORATION" />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              DEFAULT CURRENCY
-              <select defaultValue="PHP">
-                <option value="PHP">PHP (₱)</option>
-                <option value="USD">USD ($)</option>
-              </select>
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              SYSTEM THEME
-              <select defaultValue="dark">
-                <option value="dark">High-Tech Dark (Active)</option>
-                <option value="light">Corporate Light (Planned)</option>
-              </select>
-            </label>
-          </div>
-        </section>
-      )}
-
-      {/* Governed Project-Specific Reset, Deletion, Archive & Recovery Management */}
-      <ProjectGovernancePanel />
-    </ErpModuleShell>
+    <SettingsWorkspaceClient
+      initialSection={initialSection}
+      initialProjectId={initialProjectId}
+      initialOperation={initialOperation}
+      companies={mappedCompanies}
+      assignableUsers={assignableUsers}
+      configs={mappedConfigs}
+      isGlobalSuperAdmin={isGlobalSuperAdmin}
+      canViewBankAccounts={canViewBankAccounts}
+      scopeLabel={`${mappedCompanies.length} Authorized ${mappedCompanies.length === 1 ? 'Company' : 'Companies'}`}
+    />
   );
 }

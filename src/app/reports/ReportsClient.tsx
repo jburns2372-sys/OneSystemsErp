@@ -47,6 +47,7 @@ export default function ReportsClient({
   const [compView, setCompView] = useState<'DOCUMENTS' | 'USERS' | 'ASSIGNMENTS' | 'AUDIT'>('DOCUMENTS');
 
   const finRows: any[] = Array.isArray(financialData?.projectFinancials) ? financialData.projectFinancials : [];
+  const companyBreakdown: any[] = Array.isArray(financialData?.companyBreakdown) ? financialData.companyBreakdown : [];
   const totalRevised = finRows.reduce((s, r) => s + Number(r.revisedContract ?? r.budget ?? 0), 0);
   const totalActual = finRows.reduce((s, r) => s + Number(r.actualCostConsumedAccrual ?? r.expenses ?? 0), 0);
   const totalLedger = finRows.reduce((s, r) => s + Number(r.deliveredLedgerTotal ?? 0), 0);
@@ -172,12 +173,63 @@ export default function ReportsClient({
 
       {/* GROUP 1 & 2: EXECUTIVE & FINANCIAL */}
       {(group === 'executive' || group === 'financial') && (
-        <div className="erp-table-wrap" data-testid="reports-financial-table">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {companyBreakdown.length > 0 && (
+            <div className="erp-table-wrap" data-testid="reports-company-breakdown">
+              <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--glass-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <strong style={{ color: '#f8fafc', fontSize: '0.9rem' }}>Company-Level Consolidated Breakdown</strong>
+                  <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                    Independent legal-entity ledgers retained — zero double counting across contractor companies.
+                  </div>
+                </div>
+                <ErpStatusBadge label={`${companyBreakdown.length} ${companyBreakdown.length === 1 ? 'Company' : 'Companies'}`} tone="info" size="xs" />
+              </div>
+              <div className="erp-table-scroll">
+                <table className="erp-table">
+                  <thead>
+                    <tr>
+                      <th>Contractor Company</th>
+                      <th style={{ textAlign: 'center' }}>Projects</th>
+                      <th style={{ textAlign: 'right' }}>Revised Contract</th>
+                      <th style={{ textAlign: 'right' }}>Actual Cost (Accrual)</th>
+                      <th style={{ textAlign: 'right' }}>Gross Billed</th>
+                      <th style={{ textAlign: 'right' }}>Collected</th>
+                      <th style={{ textAlign: 'right' }}>Net Collectible AR</th>
+                      <th style={{ textAlign: 'right' }}>Outstanding Payables</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {companyBreakdown.map((c: any) => (
+                      <tr key={c.companyId || c.companyCode}>
+                        <td>
+                          <strong style={{ color: '#f8fafc' }}>{c.companyName}</strong>
+                          <span style={{ marginLeft: '6px', fontSize: '0.72rem', color: '#38bdf8' }}>({c.companyCode})</span>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>{c.projectCount}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatPhp(c.revisedContract)}</td>
+                        <td style={{ textAlign: 'right', color: '#fca5a5' }}>{formatPhp(c.actualCostConsumedAccrual)}</td>
+                        <td style={{ textAlign: 'right' }}>{formatPhp(c.totalBilled)}</td>
+                        <td style={{ textAlign: 'right', color: '#34d399' }}>{formatPhp(c.totalCollected)}</td>
+                        <td style={{ textAlign: 'right', color: '#fbbf24' }}>{formatPhp(c.receivables)}</td>
+                        <td style={{ textAlign: 'right', color: Number(c.totalOutstandingLiabilities || 0) > 0 ? '#fbbf24' : '#34d399' }}>
+                          {formatPhp(c.totalOutstandingLiabilities)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="erp-table-wrap" data-testid="reports-financial-table">
           <div className="erp-table-scroll">
             <table className="erp-table">
               <thead>
                 <tr>
                   <th>Project</th>
+                  <th>Company</th>
                   <th>Status</th>
                   <th style={{ textAlign: 'right' }}>Original Contract</th>
                   <th style={{ textAlign: 'right' }}>Approved VOs</th>
@@ -191,10 +243,11 @@ export default function ReportsClient({
               </thead>
               <tbody>
                 {filteredFin.length === 0 ? (
-                  <tr><td colSpan={10} className="erp-table-empty">No project financial rows match your filter.</td></tr>
+                  <tr><td colSpan={11} className="erp-table-empty">No project financial rows match your filter.</td></tr>
                 ) : filteredFin.map((r) => (
                   <tr key={r.projectId}>
                     <td><Link href={`/projects/${r.projectId}`} style={{ color: '#67e8f9', fontWeight: 600 }}>{r.projectName}</Link></td>
+                    <td style={{ fontSize: '0.78rem', color: '#cbd5e1', whiteSpace: 'nowrap' }}>{r.companyCode || '—'}</td>
                     <td><ErpStatusBadge label={r.status} size="xs" /></td>
                     <td style={{ textAlign: 'right' }}>{formatPhp(r.originalContract ?? r.budget)}</td>
                     <td style={{ textAlign: 'right', color: '#a78bfa' }}>{formatPhp(r.approvedVariations ?? 0, { signed: true })}</td>
@@ -211,7 +264,7 @@ export default function ReportsClient({
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={2}>Totals ({filteredFin.length} projects · PHP)</td>
+                  <td colSpan={3}>Totals ({filteredFin.length} projects · PHP)</td>
                   <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.originalContract ?? r.budget ?? 0), 0))}</td>
                   <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.approvedVariations ?? 0), 0), { signed: true })}</td>
                   <td style={{ textAlign: 'right' }}>{formatPhp(filteredFin.reduce((s, r) => s + Number(r.revisedContract ?? r.budget ?? 0), 0))}</td>
@@ -224,6 +277,7 @@ export default function ReportsClient({
               </tfoot>
             </table>
           </div>
+        </div>
         </div>
       )}
 

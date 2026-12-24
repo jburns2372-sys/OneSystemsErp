@@ -49,6 +49,11 @@ export async function GET(request: Request) {
         activeProjectId: scope.activeProjectId,
         activeProject: scope.activeProject,
         authorizedProjects: scope.authorizedProjects,
+        activeCompanyId: scope.activeCompanyId,
+        activeCompany: scope.activeCompany,
+        authorizedCompanies: scope.authorizedCompanies,
+        companyScopeMode: scope.companyScope.mode,
+        companyScopeValue: scope.companyScope.scopeValue,
         staleCookieDetected: scope.staleCookieDetected,
       },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }

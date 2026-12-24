@@ -9,6 +9,8 @@ import { ErpModuleShell, formatRoleLabel } from '@/components/erp';
 import EditUserClient from './EditUserClient';
 import UserTabs from './UserTabs';
 import ProjectAccessClient from './ProjectAccessClient';
+import CompanyAccessClient from './CompanyAccessClient';
+import { listAuthorizedCompanies, withCompanyRlsContext } from '@/lib/company-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,17 +60,32 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
     notFound();
   }
 
-  const roles = await getSystemRoles();
-  const discovered = actor
-    ? await listAuthorizedProjectsBasic(
-        prisma,
-        { userId: actor.userId, sessionVersion: actor.sessionVersion },
-        { fallbackActiveProjectId: activeProjectId, orderByName: true }
-      )
-    : { projects: [] };
+  const [roles, discovered, companyDisc, companyAssignments] = await Promise.all([
+    getSystemRoles(),
+    actor
+      ? listAuthorizedProjectsBasic(
+          prisma,
+          { userId: actor.userId, sessionVersion: actor.sessionVersion },
+          { fallbackActiveProjectId: activeProjectId, orderByName: true }
+        )
+      : Promise.resolve({ projects: [] }),
+    listAuthorizedCompanies(actor).catch(() => ({ companies: [], isGlobalAdmin: false, usedDiscoveryRpc: false })),
+    withCompanyRlsContext(actor, () =>
+      prisma.companyUserAssignment.findMany({
+        where: { userId: user.id },
+        include: {
+          company: { select: { id: true, code: true, legalName: true, status: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      })
+    ).catch(() => []),
+  ]);
   const availableProjects = discovered.projects
     .filter((p) => !['COMPLETED', 'ARCHIVED'].includes(String(p.status || '').toUpperCase()))
     .map((p) => ({ id: p.id, name: p.name }));
+  const availableCompanies = companyDisc.companies
+    .filter((c) => String(c.status || '').toUpperCase() !== 'ARCHIVED')
+    .map((c) => ({ id: c.id, code: c.code, legalName: c.legalName, status: c.status }));
 
   return (
     <ErpModuleShell
@@ -90,6 +107,13 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
               email: user.email || '',
               role: user.role,
             }}
+          />
+        }
+        companyAccessContent={
+          <CompanyAccessClient
+            userId={user.id}
+            assignments={companyAssignments}
+            availableCompanies={availableCompanies}
           />
         }
         projectAccessContent={

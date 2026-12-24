@@ -2,54 +2,50 @@
 
 import React, { useState } from 'react';
 
-export default function UserTabs({ 
-  profileContent, 
-  projectAccessContent 
-}: { 
-  profileContent: React.ReactNode, 
-  projectAccessContent: React.ReactNode 
+export default function UserTabs({
+  profileContent,
+  companyAccessContent,
+  projectAccessContent,
+}: {
+  profileContent: React.ReactNode;
+  companyAccessContent?: React.ReactNode;
+  projectAccessContent: React.ReactNode;
 }) {
-  const [activeTab, setActiveTab] = useState<'profile' | 'projects'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'companies' | 'projects'>('profile');
 
   return (
     <div>
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', borderBottom: '1px solid var(--glass-border)' }}>
+      <nav aria-label="User Configuration Tabs" className="erp-tabs" style={{ marginBottom: '18px' }}>
         <button
+          type="button"
+          className={`erp-tab ${activeTab === 'profile' ? 'active' : ''}`}
           onClick={() => setActiveTab('profile')}
-          style={{
-            padding: '10px 20px',
-            backgroundColor: 'transparent',
-            color: activeTab === 'profile' ? 'var(--accent-color)' : 'var(--text-secondary)',
-            border: 'none',
-            borderBottom: activeTab === 'profile' ? '2px solid var(--accent-color)' : '2px solid transparent',
-            fontWeight: 'bold',
-            cursor: 'pointer',
-            fontSize: '1rem',
-            transition: 'all 0.2s'
-          }}
         >
           User Profile
         </button>
+        {companyAccessContent && (
+          <button
+            type="button"
+            className={`erp-tab ${activeTab === 'companies' ? 'active' : ''}`}
+            data-testid="user-tab-company-access"
+            onClick={() => setActiveTab('companies')}
+          >
+            Company Access
+          </button>
+        )}
         <button
+          type="button"
+          className={`erp-tab ${activeTab === 'projects' ? 'active' : ''}`}
+          data-testid="user-tab-project-access"
           onClick={() => setActiveTab('projects')}
-          style={{
-            padding: '10px 20px',
-            backgroundColor: 'transparent',
-            color: activeTab === 'projects' ? 'var(--accent-color)' : 'var(--text-secondary)',
-            border: 'none',
-            borderBottom: activeTab === 'projects' ? '2px solid var(--accent-color)' : '2px solid transparent',
-            fontWeight: 'bold',
-            cursor: 'pointer',
-            fontSize: '1rem',
-            transition: 'all 0.2s'
-          }}
         >
           Project Access
         </button>
-      </div>
+      </nav>
 
       <div>
         {activeTab === 'profile' && profileContent}
+        {activeTab === 'companies' && companyAccessContent}
         {activeTab === 'projects' && projectAccessContent}
       </div>
     </div>

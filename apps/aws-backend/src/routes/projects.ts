@@ -347,13 +347,35 @@ router.get('/dashboard-stats', async (req, res) => {
         // Role simulation is strictly narrowing: if an admin simulates an ordinary role, restrict to assignedIds.
         // For real non-admin roles, discoveredIds is already authorized by phase9_list_authorized_project_ids;
         // intersect with assignedIds when present (or use discoveredIds directly when role is project manager via managerId).
-        const effectiveAuthorizedIds = isEffAdmin
+        let effectiveAuthorizedIds = isEffAdmin
           ? discoveredIds
           : verifiedSimRoleForStats
             ? discoveredIds.filter((id) => assignedIds.includes(id))
             : assignedIds.length > 0
               ? discoveredIds.filter((id) => assignedIds.includes(id))
               : discoveredIds;
+
+        // Multi-company scope filter: when a specific activeCompanyId is active, restrict portfolio stats strictly to that company
+        const rawActiveCompanyId = String(
+          (req as any).pbacContext?.activeCompanyId || req.headers['x-active-company-id'] || ''
+        ).trim();
+        const activeCompanyId =
+          rawActiveCompanyId && !['ALL', 'ALL_COMPANIES'].includes(rawActiveCompanyId.toUpperCase())
+            ? rawActiveCompanyId
+            : undefined;
+        if (activeCompanyId && effectiveAuthorizedIds.length > 0) {
+          const companyChecked = await Promise.all(
+            effectiveAuthorizedIds.map(async (pid) => {
+              const p = await backendRlsStorage
+                .run({ userId: user.id, sessionVersion: sv, projectId: pid }, () =>
+                  prisma.project.findUnique({ where: { id: pid }, select: { id: true, companyId: true } })
+                )
+                .catch(() => null);
+              return p && p.companyId === activeCompanyId ? pid : null;
+            })
+          );
+          effectiveAuthorizedIds = companyChecked.filter((id): id is string => Boolean(id));
+        }
 
         if (activeProjectId && !effectiveAuthorizedIds.includes(activeProjectId)) {
           if (hasSignedPid) {

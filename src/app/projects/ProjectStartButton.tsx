@@ -65,14 +65,25 @@ function formatRoleLabel(role: string): string {
   return role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+export interface EligibleCompanyOption {
+  id: string;
+  code: string;
+  legalName: string;
+  status: string;
+}
+
 export interface ProjectStartButtonProps {
   eligibleManagers?: EligibleProjectManager[];
   canAssignManager?: boolean;
+  authorizedCompanies?: EligibleCompanyOption[];
+  defaultCompanyId?: string | null;
 }
 
 export default function ProjectStartButton({
   eligibleManagers = [],
   canAssignManager = true,
+  authorizedCompanies = [],
+  defaultCompanyId = null,
 }: ProjectStartButtonProps) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
@@ -82,7 +93,15 @@ export default function ProjectStartButton({
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
   const [submissionToken, setSubmissionToken] = useState<string>('');
 
+  const activeCompanies = useMemo(
+    () => authorizedCompanies.filter((c) => String(c.status || 'ACTIVE').toUpperCase() === 'ACTIVE'),
+    [authorizedCompanies]
+  );
+
   // Section A — Project Information
+  const [companyId, setCompanyId] = useState(
+    defaultCompanyId || (activeCompanies.length === 1 ? activeCompanies[0].id : '')
+  );
   const [name, setName] = useState('');
   const [sector, setSector] = useState('');
   const [client, setClient] = useState('');
@@ -190,6 +209,7 @@ export default function ProjectStartButton({
     setSubmitting(false);
     inFlightRef.current = false;
     setSubmissionToken(generateSubmissionToken());
+    setCompanyId(defaultCompanyId || (activeCompanies.length === 1 ? activeCompanies[0].id : ''));
     setName('');
     setSector('');
     setClient('');
@@ -284,6 +304,11 @@ export default function ProjectStartButton({
       return;
     }
 
+    if (!companyId) {
+      setError('Please select the responsible Contractor Company for this project.');
+      return;
+    }
+
     if ('error' in timelinePreview) {
       setError(timelinePreview.error);
       return;
@@ -299,6 +324,7 @@ export default function ProjectStartButton({
     if (similarNameWarning) {
       formData.set('confirmSimilarName', 'true');
     }
+    formData.set('companyId', companyId);
     formData.set('name', name.trim());
     formData.set('sector', sector);
     formData.set('client', client.trim());
@@ -479,6 +505,34 @@ export default function ProjectStartButton({
                         autoFocus
                         disabled={submitting}
                       />
+                    </div>
+
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <label htmlFor="project-contractor-company" style={labelStyle}>
+                        Contractor Company *
+                      </label>
+                      <select
+                        id="project-contractor-company"
+                        name="companyId"
+                        data-testid="create-project-company-select"
+                        required
+                        value={companyId}
+                        onChange={(e) => {
+                          setCompanyId(e.target.value);
+                          setError('');
+                        }}
+                        style={inputStyle}
+                        disabled={submitting}
+                      >
+                        <option value="" disabled>
+                          Select responsible contractor company
+                        </option>
+                        {activeCompanies.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.legalName} ({c.code})
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div>

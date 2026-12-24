@@ -6,8 +6,13 @@ const prisma = backendPrisma;
 
 const router = Router();
 const GLOBAL_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PRESIDENT', 'VP_OPERATIONS']);
-const CONSOLIDATED_SCOPE_TOKENS = new Set(['', 'ALL', 'ALL_COMPANY', 'ALL_ASSIGNED']);
+const CONSOLIDATED_SCOPE_TOKENS = new Set(['', 'ALL', 'ALL_COMPANY', 'ALL_ASSIGNED', 'ALL_COMPANIES']);
 function normalizeConcreteProjectId(raw: any): string | null {
+  const s = String(raw || '').trim();
+  if (!s || CONSOLIDATED_SCOPE_TOKENS.has(s.toUpperCase())) return null;
+  return s;
+}
+function normalizeConcreteCompanyId(raw: any): string | null {
   const s = String(raw || '').trim();
   if (!s || CONSOLIDATED_SCOPE_TOKENS.has(s.toUpperCase())) return null;
   return s;
@@ -103,6 +108,9 @@ router.post('/getFinancialReport', async (req, res) => {
   try {
     const userId = requireVerifiedActor(req);
     const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
+    const activeCompanyId = normalizeConcreteCompanyId(
+      req.body?.activeCompanyId || req.headers['x-active-company-id'] || null
+    );
 
     const { user, isSuperAdmin } = await getUserAuthDetails(userId);
     const targetProjectIds = await resolveAuthorizedReportProjectIds(user, isSuperAdmin, activeProjectId);
@@ -118,6 +126,8 @@ router.post('/getFinancialReport', async (req, res) => {
             select: {
               id: true,
               name: true,
+              companyId: true,
+              company: { select: { id: true, code: true, legalName: true } },
               contractNumber: true,
               contractAmount: true,
               vatRate: true,
@@ -157,6 +167,7 @@ router.post('/getFinancialReport', async (req, res) => {
             },
           });
           if (!p) return null;
+          if (activeCompanyId && p.companyId !== activeCompanyId) return null;
 
           const [openPayables, subcontractBillings, approvedPayrolls, pettyCashRows, canonicalAccounts, targetBudgets] =
             await Promise.all([
@@ -331,6 +342,9 @@ router.post('/getFinancialReport', async (req, res) => {
           return {
             projectId: p.id,
             projectName: p.name,
+            companyId: p.companyId || null,
+            companyCode: p.company?.code || 'UNASSIGNED',
+            companyName: p.company?.legalName || 'Unassigned Company',
             contractNumber: p.contractNumber || null,
             status: p.status,
             // Explicitly separated authoritative financial figures (§15 & V5.0 Decision 3)
@@ -375,9 +389,57 @@ router.post('/getFinancialReport', async (req, res) => {
     const globalSubcontractPayables = round2(report.reduce((s: number, r: any) => s + r.subcontractPayables, 0));
     const globalOutstandingPayables = round2(globalSupplierPayables + globalSubcontractPayables);
 
+    // Authoritative Company-Level Breakdown (retains legal-entity separation & prevents double counting)
+    const companyMap = new Map<string, any>();
+    for (const r of report as any[]) {
+      const key = r.companyId || 'UNASSIGNED';
+      if (!companyMap.has(key)) {
+        companyMap.set(key, {
+          companyId: r.companyId || null,
+          companyCode: r.companyCode || 'UNASSIGNED',
+          companyName: r.companyName || 'Unassigned Company',
+          projectCount: 0,
+          originalContract: 0,
+          approvedVariations: 0,
+          revisedContract: 0,
+          actualCostConsumedAccrual: 0,
+          deliveredLedgerTotal: 0,
+          totalBilled: 0,
+          totalRetentionHeld: 0,
+          totalWithholdingTax: 0,
+          totalNetBilled: 0,
+          totalCollected: 0,
+          receivables: 0,
+          supplierPayables: 0,
+          subcontractPayables: 0,
+          totalOutstandingLiabilities: 0,
+        });
+      }
+      const c = companyMap.get(key);
+      c.projectCount += 1;
+      c.originalContract = round2(c.originalContract + Number(r.originalContract || 0));
+      c.approvedVariations = round2(c.approvedVariations + Number(r.approvedVariations || 0));
+      c.revisedContract = round2(c.revisedContract + Number(r.revisedContract || 0));
+      c.actualCostConsumedAccrual = round2(c.actualCostConsumedAccrual + Number(r.actualCostConsumedAccrual || 0));
+      c.deliveredLedgerTotal = round2(c.deliveredLedgerTotal + Number(r.deliveredLedgerTotal || 0));
+      c.totalBilled = round2(c.totalBilled + Number(r.totalBilled || 0));
+      c.totalRetentionHeld = round2(c.totalRetentionHeld + Number(r.totalRetentionHeld || 0));
+      c.totalWithholdingTax = round2(c.totalWithholdingTax + Number(r.totalWithholdingTax || 0));
+      c.totalNetBilled = round2(c.totalNetBilled + Number(r.totalNetBilled || 0));
+      c.totalCollected = round2(c.totalCollected + Number(r.totalCollected || 0));
+      c.receivables = round2(c.receivables + Number(r.receivables || 0));
+      c.supplierPayables = round2(c.supplierPayables + Number(r.supplierPayables || 0));
+      c.subcontractPayables = round2(c.subcontractPayables + Number(r.subcontractPayables || 0));
+      c.totalOutstandingLiabilities = round2(c.totalOutstandingLiabilities + Number(r.totalOutstandingLiabilities || 0));
+    }
+    const companyBreakdown = Array.from(companyMap.values()).sort((a, b) =>
+      String(a.companyName).localeCompare(String(b.companyName))
+    );
+
     res.json({
       success: true,
       projectFinancials: report,
+      companyBreakdown,
       globalOutstandingPayables,
       globalSupplierPayables,
       globalSubcontractPayables,
@@ -393,6 +455,9 @@ router.post('/getProjectReport', async (req, res) => {
   try {
     const userId = requireVerifiedActor(req);
     const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
+    const activeCompanyId = normalizeConcreteCompanyId(
+      req.body?.activeCompanyId || req.headers['x-active-company-id'] || null
+    );
 
     const { user, isSuperAdmin } = await getUserAuthDetails(userId);
     const targetProjectIds = await resolveAuthorizedReportProjectIds(user, isSuperAdmin, activeProjectId);
@@ -405,6 +470,8 @@ router.post('/getProjectReport', async (req, res) => {
             select: {
               id: true,
               name: true,
+              companyId: true,
+              company: { select: { code: true, legalName: true } },
               status: true,
               startDate: true,
               endDate: true,
@@ -416,7 +483,7 @@ router.post('/getProjectReport', async (req, res) => {
         )
       )
     );
-    const projects = perProject.filter(Boolean);
+    const projects = perProject.filter((p) => Boolean(p) && (!activeCompanyId || p.companyId === activeCompanyId));
 
     const report = projects.map((p) => {
       let avgAccomplishment = 0;
@@ -432,6 +499,9 @@ router.post('/getProjectReport', async (req, res) => {
       return {
         projectId: p.id,
         projectName: p.name,
+        companyId: p.companyId || null,
+        companyCode: p.company?.code || null,
+        companyName: p.company?.legalName || null,
         status: p.status,
         startDate: p.startDate,
         endDate: p.endDate,
@@ -451,6 +521,9 @@ router.post('/getInventoryReport', async (req, res) => {
   try {
     const userId = requireVerifiedActor(req);
     const activeProjectId = req.body?.activeProjectId || req.headers['x-active-project-id'] || null;
+    const activeCompanyId = normalizeConcreteCompanyId(
+      req.body?.activeCompanyId || req.headers['x-active-company-id'] || null
+    );
     const { user, isSuperAdmin } = await getUserAuthDetails(userId);
     const targetProjectIds = await resolveAuthorizedReportProjectIds(user, isSuperAdmin, activeProjectId);
 
@@ -460,14 +533,14 @@ router.post('/getInventoryReport', async (req, res) => {
           await prisma.consolidatedBOQItem.findMany({
             where: { projectId: pid },
             include: {
-              project: { select: { name: true, contractNumber: true } },
+              project: { select: { name: true, contractNumber: true, companyId: true, company: { select: { code: true, legalName: true } } } },
               uboqCanonicalAccounts: true,
             },
           })
         )
       )
     );
-    const items = perProjectItems.flat();
+    const items = perProjectItems.flat().filter((it: any) => !activeCompanyId || it.project?.companyId === activeCompanyId);
 
     const report: any[] = [];
     for (const item of items) {

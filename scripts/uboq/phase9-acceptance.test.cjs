@@ -417,8 +417,13 @@ function projectFixture({grant=true,failAssignment=false,session=actor}={}) {
     '@/lib/uboq/project-discovery':{listAuthorizedProjects:async()=>({status:'OK',projects:[]})},
     '@/lib/projects/timeline':timelineMod,
     '@/lib/projects/manager-eligibility':managerMod,
+    '@/lib/company-scope':{
+      assertActorAuthorizedForCompany:async(_a,cid)=>cid==='cmp_jejors_construction'?{ok:true,company:{id:'cmp_jejors_construction',code:'JEJORS',legalName:'Jejors Construction Corporation',status:'ACTIVE'},isGlobalAdmin:true,isCompanyAdmin:true}:{ok:false,error:'Company required',code:'UNAUTHORIZED_COMPANY_ACCESS'},
+      listAuthorizedCompanies:async()=>({companies:[{id:'cmp_jejors_construction',code:'JEJORS',legalName:'Jejors Construction Corporation',status:'ACTIVE'}],isGlobalAdmin:true,usedDiscoveryRpc:false}),
+    },
+    'next/cache':{revalidatePath:()=>{}},
   }).createProjectProfile;
-  const form=()=>{const f=new FormData();f.set('name','Synthetic project');f.set('sector','CORPORATE');return f;};
+  const form=()=>{const f=new FormData();f.set('name','Synthetic project');f.set('sector','CORPORATE');f.set('companyId','cmp_jejors_construction');return f;};
   return {action,form,rows};
 }
 test('project creation binds authenticated context and invokes bounded bootstrap command',async()=>{
@@ -435,7 +440,7 @@ test('project command failure propagates without returning success',async()=>{
 for(const opts of [{grant:false},{session:null}])test('project creation requires session and create grant '+JSON.stringify(opts),async()=>{
   const f=projectFixture(opts);assert.ok((await f.action(f.form())).error);assert.equal(f.rows.commands.length,0);
 });
-for(const [key,value] of [['name','ab'],['sector','UNKNOWN'],['description','x'.repeat(2001)]])test('project rejects invalid '+key,async()=>{
+for(const [key,value] of [['name','ab'],['sector','UNKNOWN'],['description','x'.repeat(2001)],['companyId','']])test('project rejects invalid '+key,async()=>{
   const f=projectFixture();const form=f.form();form.set(key,value);assert.ok((await f.action(form)).error);assert.equal(f.rows.commands.length,0);
 });
 for(const condition of ['stage','document','corrupt'])test('evidence rejects '+condition+' denial before persistence',async()=>{
@@ -933,6 +938,22 @@ function projectListingFixture(realRole, simulatedRole) {
     './ProjectStartButton': () => null,
     './ManagerAssigner': () => null,
     './DeleteProjectButton': () => null,
+    './ProjectDirectoryClient': () => null,
+    '@/lib/company-scope': {
+      resolveAuthoritativeCompanyScope: async () => ({
+        mode: 'ALL_COMPANIES',
+        scopeValue: 'ALL_COMPANIES',
+        scopeLabel: 'All Authorized Companies',
+        isAllCompanies: true,
+        activeCompanyId: null,
+        activeCompany: null,
+        authorizedCompanies: [{ id: 'cmp_jejors_construction', code: 'JEJORS', legalName: 'Jejors Construction Corporation', status: 'ACTIVE', isDefault: true, defaultCurrency: 'PHP', fiscalYearStartMonth: 1, companyRole: null }],
+        authorizedCompanyIds: ['cmp_jejors_construction'],
+        isGlobalAdmin: ['SUPER_ADMIN', 'SYSTEM_ADMIN'].includes(realRole),
+        canViewAllCompaniesOption: true,
+        staleCompanyCookieDetected: false,
+      }),
+    },
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
   };
   return {
@@ -1109,6 +1130,14 @@ test('PR32 Req 1B: createProjectProfile acquires advisory lock and rechecks insi
     '@/lib/uboq/project-discovery': { listAuthorizedProjects: async () => ({ status: 'OK', projects: [] }) },
     '@/lib/projects/timeline': timelineMod,
     '@/lib/projects/manager-eligibility': managerMod,
+    '@/lib/company-scope': {
+      assertActorAuthorizedForCompany: async (_a, cid) =>
+        cid === 'cmp_jejors_construction'
+          ? { ok: true, company: { id: 'cmp_jejors_construction', code: 'JEJORS', legalName: 'Jejors Construction Corporation', status: 'ACTIVE' }, isGlobalAdmin: true, isCompanyAdmin: true }
+          : { ok: false, error: 'Unauthorized company', code: 'UNAUTHORIZED_COMPANY_ACCESS' },
+      listAuthorizedCompanies: async () => ({ companies: [], isGlobalAdmin: true, usedDiscoveryRpc: false }),
+    },
+    'next/cache': { revalidatePath: () => {} },
   }).createProjectProfile;
 
   const makeForm = (name, token) => {
@@ -1117,6 +1146,7 @@ test('PR32 Req 1B: createProjectProfile acquires advisory lock and rechecks insi
     f.set('client', 'UP-Philippine General Hospital');
     f.set('contractNumber', 'PGH-2026-CONC-001');
     f.set('sector', 'GOVERNMENT');
+    f.set('companyId', 'cmp_jejors_construction');
     f.set('submissionToken', token);
     return f;
   };

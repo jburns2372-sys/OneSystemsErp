@@ -72,7 +72,13 @@ function statusColors(status: string): { bg: string; color: string } {
   }
 }
 
-export default function ProjectGovernancePanel() {
+export default function ProjectGovernancePanel({
+  initialProjectId = null,
+  initialOperation = null,
+}: {
+  initialProjectId?: string | null;
+  initialOperation?: OperationType | null;
+} = {}) {
   const [loading, setLoading] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [actor, setActor] = useState<{ id: string; name: string; email: string; role: string } | null>(null);
@@ -82,8 +88,12 @@ export default function ProjectGovernancePanel() {
   const [snapshots, setSnapshots] = useState<any[]>([]);
 
   // Director Request Form State
-  const [selectedProjectId, setSelectedProjectId] = useState('');
-  const [operationType, setOperationType] = useState<OperationType>('RESET_TRANSACTIONS');
+  const [selectedProjectId, setSelectedProjectId] = useState(initialProjectId || '');
+  const [operationType, setOperationType] = useState<OperationType>(
+    initialOperation && ['RESET_TRANSACTIONS', 'DELETE_PROJECT', 'ARCHIVE_PROJECT', 'RECOVER_PROJECT'].includes(initialOperation)
+      ? initialOperation
+      : 'RESET_TRANSACTIONS'
+  );
   const [reasonCategory, setReasonCategory] = useState<ReasonCategory>('TRAINING_RESET');
   const [justification, setJustification] = useState('');
   const [supportingDocsText, setSupportingDocsText] = useState('');
@@ -123,7 +133,7 @@ export default function ProjectGovernancePanel() {
       setProjects(eligibleProjects);
       setRequests(Array.isArray(data.requests) ? data.requests : []);
       setSnapshots(Array.isArray(data.snapshots) ? data.snapshots : []);
-      const inheritedActiveId = scopeData?.success ? scopeData.activeProjectId : null;
+      const inheritedActiveId = initialProjectId || (scopeData?.success ? scopeData.activeProjectId : null);
       if (!selectedProjectId) {
         if (inheritedActiveId && eligibleProjects.some((p: any) => p.id === inheritedActiveId)) {
           setSelectedProjectId(inheritedActiveId);
@@ -136,7 +146,7 @@ export default function ProjectGovernancePanel() {
     } finally {
       setLoading(false);
     }
-  }, [selectedProjectId]);
+  }, [selectedProjectId, initialProjectId]);
 
   useEffect(() => {
     loadContext();
@@ -149,8 +159,16 @@ export default function ProjectGovernancePanel() {
 
   // Include deleted projects from snapshots in selector when operationType === RECOVER_PROJECT
   const selectableProjects = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; status: string }>();
-    for (const p of projects) map.set(p.id, { id: p.id, name: p.name, status: p.status });
+    const map = new Map<string, { id: string; name: string; status: string; companyName?: string | null; companyCode?: string | null }>();
+    for (const p of projects) {
+      map.set(p.id, {
+        id: p.id,
+        name: p.companyCode ? `[${p.companyCode}] ${p.name}` : p.name,
+        status: p.status,
+        companyName: p.companyName ?? null,
+        companyCode: p.companyCode ?? null,
+      });
+    }
     if (operationType === 'RECOVER_PROJECT') {
       for (const s of snapshots) {
         if (!map.has(s.projectId)) {
@@ -326,42 +344,49 @@ export default function ProjectGovernancePanel() {
     return (
       <div
         data-testid="project-governance-denied"
+        className="erp-card"
         style={{
-          marginTop: '2rem',
-          padding: '1.25rem',
-          borderRadius: '8px',
-          background: 'rgba(239, 68, 68, 0.1)',
-          border: '1px solid rgba(239, 68, 68, 0.35)',
-          color: '#fca5a5',
-          fontSize: '0.9rem',
+          marginTop: '1rem',
+          borderColor: 'rgba(245, 158, 11, 0.4)',
+          background: 'rgba(245, 158, 11, 0.08)',
         }}
       >
-        <strong>Project Reset &amp; Deletion Management Restricted:</strong> {accessError}
+        <h3 style={{ margin: '0 0 8px', color: '#fde68a', fontSize: '1rem' }}>
+          Dual-Control Project Lifecycle Authorization Required
+        </h3>
+        <p style={{ margin: '0 0 10px', color: '#e2e8f0', fontSize: '0.88rem', lineHeight: 1.55 }}>
+          {accessError}
+        </p>
+        <div style={{ fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.6 }}>
+          <strong>How to initiate or execute Archive, Reset, Delete, or Restore:</strong>
+          <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+            <li><strong>Step 1 — Request Initiation:</strong> An assigned <strong>Project Director</strong> selects the Company &amp; Project, runs automatic financial/dependency impact analysis, and submits written justification.</li>
+            <li><strong>Step 2 — Independent Approval &amp; Execution:</strong> A separate <strong>Super Administrator</strong> verifies the impact manifest, confirms encrypted AES-256-GCM recovery backup custody, authenticates with step-up password + exact confirmation phrase, and executes with an immutable audit record.</li>
+          </ul>
+        </div>
       </div>
     );
   }
 
   const isDirector = actor?.role === 'PROJECT_DIRECTOR';
   const isSuperAdmin = actor?.role === 'SUPER_ADMIN';
+  const deepLinkedProject = initialProjectId ? projects.find((p) => p.id === initialProjectId) : null;
 
   return (
     <section
       data-testid="project-governance-panel"
       style={{
-        marginTop: '2.5rem',
-        paddingTop: '2rem',
-        borderTop: '1px solid var(--glass-border)',
         display: 'grid',
-        gap: '1.5rem',
+        gap: '1.25rem',
       }}
     >
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-start' }}>
         <div>
-          <h2 style={{ color: '#22d3ee', margin: 0, fontSize: '1.25rem' }}>
+          <h2 style={{ color: '#22d3ee', margin: 0, fontSize: '1.18rem' }}>
             Governed Project Reset, Deletion, Archive &amp; Recovery Management
           </h2>
-          <p style={{ color: '#94a3b8', margin: '6px 0 0', fontSize: '0.88rem', maxWidth: '820px' }}>
+          <p style={{ color: '#94a3b8', margin: '6px 0 0', fontSize: '0.86rem', maxWidth: '860px' }}>
             Project-specific dual-control lifecycle management replacing the retired system-wide Master Reset. Requests
             must be initiated by an assigned <strong>Project Director</strong> with justification and executed exclusively
             by a separate <strong>Super Administrator</strong> after step-up authentication, automatic impact verification,
@@ -373,6 +398,27 @@ export default function ProjectGovernancePanel() {
           <strong style={{ color: '#22d3ee' }}>{environment}</strong>
         </div>
       </div>
+
+      {/* Explicit Role Guidance Banner (Section 62.19 §9) */}
+      {isSuperAdmin && (
+        <div
+          data-testid="governance-role-guidance-superadmin"
+          className="erp-alert erp-alert-info"
+          style={{ display: 'grid', gap: '6px', lineHeight: 1.5 }}
+        >
+          <div>
+            <strong>Super Administrator Role (Approver &amp; Executor):</strong> Under mandatory dual-control segregation of duties, Super Administrators review, approve, reject, return, and execute requests with step-up authentication — they do not self-initiate requests.
+          </div>
+          {deepLinkedProject && (
+            <div style={{ color: '#e2e8f0', fontSize: '0.84rem' }}>
+              Selected from Project Directory: <strong>{deepLinkedProject.name}</strong>
+              {deepLinkedProject.companyName ? ` (${deepLinkedProject.companyName})` : ''} · Requested Action:{' '}
+              <strong>{OPERATION_LABELS[operationType]?.title || operationType}</strong>. Have an assigned{' '}
+              <strong>Project Director</strong> submit the request first; once submitted, it appears in the Super Administrator Review Queue below for step-up approval and verified execution.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ================= PROJECT DIRECTOR REQUEST FORM ================= */}
       {isDirector && (

@@ -17,6 +17,7 @@ export interface AuthenticatedRequest extends Request {
   user?: any;
   pbacContext?: {
     activeProjectId?: string;
+    activeCompanyId?: string;
     simulatedRole?: string;
   };
 }
@@ -26,6 +27,7 @@ interface InternalAuthClaims {
   role: string;
   sv: number;
   pid: string | null;
+  cid?: string | null;
   sim: string | null;
   iat: number;
   exp: number;
@@ -223,10 +225,19 @@ export const requireAuth = async (req: AuthenticatedRequest, res: Response, next
     }
 
     const activeProjectId = primaryProjectId || undefined;
+    const rawCid = String(claims.cid || req.headers['x-active-company-id'] || '').trim();
+    const activeCompanyId =
+      rawCid && !['ALL', 'ALL_COMPANIES'].includes(rawCid.toUpperCase()) ? rawCid : undefined;
+    if (activeCompanyId) {
+      req.headers['x-active-company-id'] = activeCompanyId;
+    } else {
+      delete req.headers['x-active-company-id'];
+    }
 
     req.user = user;
     req.pbacContext = {
       activeProjectId,
+      activeCompanyId,
       simulatedRole: verifiedSimRole,
     };
 

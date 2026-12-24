@@ -89,6 +89,21 @@ export async function setActiveProjectCookie(
   cookieStore.set('projectScopeMode', 'PROJECT', cookieOpts);
   cookieStore.set('executive_projectId', normalized, cookieOpts);
 
+  // Automatically align activeCompanyId to the selected project's authoritative contractor company
+  try {
+    const { withUboqRlsContext } = await import('@/lib/uboq/project-ownership');
+    const proj = await withUboqRlsContext(
+      { userId: actor.userId, sessionVersion: actor.sessionVersion, projectId: normalized },
+      () => prisma.project.findUnique({ where: { id: normalized }, select: { companyId: true } })
+    );
+    if (proj?.companyId) {
+      cookieStore.set('activeCompanyId', proj.companyId, cookieOpts);
+      cookieStore.set('companyScopeMode', 'COMPANY', cookieOpts);
+    }
+  } catch {
+    // non-fatal fallback
+  }
+
   revalidatePath('/', 'layout');
   revalidatePath('/executive', 'layout');
   return { ok: true, scopeValue: normalized };
@@ -106,12 +121,31 @@ export async function getActiveProjectCookie(): Promise<string | null> {
   return raw;
 }
 
+export async function getActiveCompanyCookie(): Promise<string | null> {
+  const cookieStore = await cookies();
+  const raw = (cookieStore.get('activeCompanyId')?.value || '').trim();
+  if (!raw || ['ALL', 'ALL_COMPANIES'].includes(raw.toUpperCase())) {
+    return null;
+  }
+  return raw;
+}
+
 export async function requireActiveProject(): Promise<string> {
   const projectId = await getActiveProjectCookie();
   if (!projectId) {
     throw new Error(
-      'No specific active project selected. Select one specific authorized project from the Project Scope Selector to perform this transaction.'
+      'No specific active project selected. Select a Contractor Company and one specific authorized project from the header scope selectors to perform this transaction.'
     );
   }
   return projectId;
+}
+
+export async function requireExplicitCompanyAndProject(): Promise<{ companyId: string; projectId: string }> {
+  const [companyId, projectId] = await Promise.all([getActiveCompanyCookie(), getActiveProjectCookie()]);
+  if (!companyId || !projectId) {
+    throw new Error(
+      'EXPLICIT_COMPANY_AND_PROJECT_REQUIRED: Consolidated reporting scope cannot create transactions. Select both a Contractor Company and a specific Project first.'
+    );
+  }
+  return { companyId, projectId };
 }
