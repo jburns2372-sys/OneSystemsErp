@@ -9,6 +9,7 @@ import { getUserPermissions } from '@/lib/permissions';
 import MainContentWrapper from '@/components/layout/MainContentWrapper';
 import Topbar from '@/components/layout/Topbar';
 import TrainingEnvironmentBanner from '@/components/layout/TrainingEnvironmentBanner';
+import { BreakGlassBanner } from '@/components/layout/BreakGlassBanner';
 import { Toaster } from 'sonner';
 import FloatingAIAssistant from '@/components/FloatingAIAssistant';
 
@@ -75,6 +76,7 @@ export default async function RootLayout({
     <html lang="en">
       <body className={`${inter.className} ${permissions?.IS_GUEST_USER ? 'is-guest-user' : ''}`}>
         <TrainingEnvironmentBanner />
+        {userId && <BreakGlassBanner />}
         <OfflineSyncProvider>
           <DatePickerEnforcer />
           <MainContentWrapper permissions={permissions} user={user} topbar={userId ? <Topbar /> : null}>

@@ -7,6 +7,7 @@ import { resolveEffectiveHeaderAccessContext } from '@/lib/uboq/ux-helpers';
 import ActiveProjectSelector from './ActiveProjectSelector';
 import ExitRolePreviewButton from './ExitRolePreviewButton';
 import PageTitle from './PageTitle';
+import { OfflineSyncIndicator } from './OfflineSyncIndicator';
 
 export default async function Topbar() {
   const cookieStore = await cookies();
@@ -114,6 +115,8 @@ export default async function Topbar() {
               staleCookieDetected={staleCookieDetected}
               isGlobalProjectReader={accessContext.isGlobalProjectReader}
             />
+
+            <OfflineSyncIndicator />
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '14px', borderLeft: '1px solid var(--glass-border)', paddingLeft: '16px' }}>
               <div style={{ textAlign: 'right' }}>
